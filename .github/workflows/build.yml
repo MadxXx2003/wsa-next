@@ -9,11 +9,11 @@ on:
         type: boolean
         default: false
   pull_request:
-    branches: [ nfc-pcsc-bridge ]
+    branches: [ main ]
     paths:
       - "**"
   push:
-    branches: [ nfc-pcsc-bridge ]
+    branches: [ main, nfc-zip-import ]
     paths:
       - "**"
 
@@ -22,7 +22,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -208,7 +208,7 @@ jobs:
 
   signed-release:
     name: Sign and verify release artifacts
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/nfc-pcsc-bridge'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs:
       - build
       - android-nfc-hal
@@ -246,7 +246,7 @@ jobs:
           path: out/signed-release/**
 
   release:
-    name: Publish WSA-Next 0.2.3
+    name: Publish WSA-Next 0.2.5
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/nfc-pcsc-bridge' && inputs.publish_release == true
     needs:
       - signed-release
@@ -278,8 +278,8 @@ jobs:
       - name: Publish signed Windows installers
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.3
-          name: WSA-Next 0.2.3 — NFC bridge preview
+          tag_name: v0.2.5
+          name: WSA-Next 0.2.5 — NFC bridge preview
           body_path: .github/RELEASE_NOTES.md
           files: |
             dist/windows-x64/WSA-Next.exe
