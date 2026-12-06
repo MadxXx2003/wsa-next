@@ -126,6 +126,7 @@ assert "mTypeAPollEnabled = typeAPollRequested" in commands
 assert "wasActivated = mActivated.exchange(false)" in commands
 assert "case kRfSetListenModeRouting" in commands
 assert "case kRfGetListenModeRouting" in commands
+assert "case kRfT3tPolling" in commands
 assert "kNfceeDiscover" in hal_source
 assert "kAndroidGetCaps" in hal_source
 assert "CoreResetResponse(resetConfig ? 0x01 : 0x00)" in commands
