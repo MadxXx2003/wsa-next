@@ -119,10 +119,11 @@ fi
 # Preserve the service_contexts_file label; file_contexts_file is not readable by servicemanager.
 replace_file "$SERVICE_CONTEXTS" /etc/selinux/system_ext_service_contexts 644 /etc/selinux/system_ext_service_contexts
 
-# Reuse the platform's existing hal_nfc and hal_nfc_server attributes instead of rebuilding the
-# Android SELinux policy from source. init notices the changed CIL hash and compiles the policy
-# fragments on boot. These are the CIL equivalents of:
-#   hal_server_domain(hal_bluetooth_wsa, hal_nfc)
+# Reuse the existing WSA host-bridge domain. The source policy declares
+# hal_server_domain(hal_bluetooth_wsa, hal_nfc) and grants this domain AF_VSOCK
+# listen/accept permissions. For image injection, mirror the macro's three attribute
+# memberships in system_ext_sepolicy.cil; do not create a second NFC-only domain or
+# broaden the socket permissions. init recompiles the policy after the CIL hash changes.
 dump_file /etc/selinux/system_ext_sepolicy.cil "$POLICY"
 python3 - "$POLICY" <<'PY'
 import pathlib
