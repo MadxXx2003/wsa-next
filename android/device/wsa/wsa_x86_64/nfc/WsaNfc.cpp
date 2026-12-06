@@ -392,10 +392,14 @@ void WsaNfc::PollLoop() {
         if (mDiscoveryActive.load()) {
             const bool ready = PollReaderState();
             const bool announced = mTargetAnnounced.load();
-            if (ready && !announced) {
+            if (ready && !announced && !mTargetSleeping.load()) {
                 if (!mTargetAnnounced.exchange(true)) SendNci(WN::Nfc::Nci::TypeADiscoveryNotification());
-            } else if (!ready && announced) {
-                if (mTargetAnnounced.exchange(false)) SendDeactivation(0x00, 0x02); // RF link loss
+            } else if (!ready) {
+                if (announced && mTargetAnnounced.exchange(false)) {
+                    SendDeactivation(0x00, 0x02); // RF link loss
+                }
+                // A sleeping synthetic target becomes eligible again after removal.
+                mTargetSleeping = false;
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(350));
@@ -418,6 +422,8 @@ bool WsaNfc::StopSession(bool notifyClient) {
 
     mDiscoveryActive = false;
     mTargetAnnounced = false;
+    mTargetSleeping = false;
+    mIsoDepPollMapped = false;
     mActivated = false;
 
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
@@ -508,6 +514,8 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     }
     mDiscoveryActive = false;
     mTargetAnnounced = false;
+    mTargetSleeping = false;
+    mIsoDepPollMapped = false;
     mActivated = false;
     mPollThread = std::thread(&WsaNfc::PollLoop, this);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
@@ -571,6 +579,21 @@ ndk::ScopedAStatus WsaNfc::factoryReset() {
 ndk::ScopedAStatus WsaNfc::getConfig(NfcConfig* config) {
     if (!config) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     *config = NfcConfig{};
+
+    // WSA emulates only an NFC-A passive-poll ISO-DEP target. These NXP/vendor
+    // protocol and discovery extensions are not implemented by this virtual NFCC.
+    // AIDL requires 0xFF, not zero, for every unsupported proprietary field.
+    constexpr std::uint8_t kUnsupported = 0xFF;
+    config->nfaProprietaryCfg.protocol18092Active = kUnsupported;
+    config->nfaProprietaryCfg.protocolBPrime = kUnsupported;
+    config->nfaProprietaryCfg.protocolDual = kUnsupported;
+    config->nfaProprietaryCfg.protocol15693 = kUnsupported;
+    config->nfaProprietaryCfg.protocolKovio = kUnsupported;
+    config->nfaProprietaryCfg.protocolMifare = kUnsupported;
+    config->nfaProprietaryCfg.discoveryPollKovio = kUnsupported;
+    config->nfaProprietaryCfg.discoveryPollBPrime = kUnsupported;
+    config->nfaProprietaryCfg.discoveryListenBPrime = kUnsupported;
+
     config->maxIsoDepTransceiveLength = 65535;
     config->presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
     return ndk::ScopedAStatus::ok();
@@ -580,15 +603,23 @@ ndk::ScopedAStatus WsaNfc::powerCycle() {
     if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
     mDiscoveryActive = false;
     mTargetAnnounced = false;
+    mTargetSleeping = false;
     mActivated = false;
-    SendEvent(NfcEvent::OPEN_CPLT, NfcStatus::OK);
+    SendEventAsync(mCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK);
     return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus WsaNfc::preDiscover() {
-    if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
-    SendEvent(NfcEvent::PRE_DISCOVER_CPLT, NfcStatus::OK);
-    return ndk::ScopedAStatus::ok();
+    if (!IsOpened()) {
+        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    }
+
+    // No vendor-specific RF setup is required. A successful AIDL return tells
+    // libnfc-nci to wait for PRE_DISCOVER_CPLT; an error means proceed directly
+    // with RF_DISCOVER. Do not manufacture an asynchronous completion event.
+    __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
+                        "preDiscover(): no vendor setup required; continuing immediately");
+    return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
 }
 
 ndk::ScopedAStatus WsaNfc::setEnableVerboseLogging(bool enable) {
@@ -616,6 +647,8 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
         case kCoreReset:
             mDiscoveryActive = false;
             mTargetAnnounced = false;
+            mTargetSleeping = false;
+            mIsoDepPollMapped = false;
             mActivated = false;
             {
                 std::lock_guard<std::mutex> lock(mStateMutex);
@@ -665,20 +698,77 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
 
     if (packet.groupOrConnection == kRfGroup) {
         switch (packet.opcode) {
-        case kRfDiscoverMap:
+        case kRfDiscoverMap: {
+            // RF_DISCOVER_MAP_CMD: count followed by (protocol, mode, interface)
+            // triplets. Only ISO-DEP over the poll interface is implemented.
+            if (packet.payload.empty()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+            const std::size_t count = packet.payload[0];
+            if (packet.payload.size() != 1 + count * 3) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+
+            bool isoDepPollMapped = false;
+            for (std::size_t i = 0, offset = 1; i < count; ++i, offset += 3) {
+                const std::uint8_t protocol = packet.payload[offset];
+                const std::uint8_t mode = packet.payload[offset + 1];
+                const std::uint8_t rfInterface = packet.payload[offset + 2];
+                if (protocol == kProtocolIsoDep && (mode & 0x01) != 0 &&
+                    rfInterface == kRfInterfaceIsoDep) {
+                    isoDepPollMapped = true;
+                }
+            }
+            mIsoDepPollMapped = isoDepPollMapped;
+            if (!isoDepPollMapped) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+                return;
+            }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             return;
+        }
         case kRfDiscover: {
-            mDiscoveryActive = true;
-            const bool ready = PollReaderState();
-            mTargetAnnounced = ready;
+            // RF_DISCOVER_CMD: count followed by (technology/mode, frequency)
+            // pairs. We emulate NFC-A passive poll only; PC/SC work is performed
+            // by PollLoop, never on this synchronous Binder write() call.
+            if (packet.payload.empty()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+            const std::size_t count = packet.payload[0];
+            if (packet.payload.size() != 1 + count * 2) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+            bool typeAPollRequested = false;
+            for (std::size_t i = 0, offset = 1; i < count; ++i, offset += 2) {
+                if (packet.payload[offset] == kRfTechModePollA &&
+                    packet.payload[offset + 1] >= 0x01 &&
+                    packet.payload[offset + 1] <= 0x0A) {
+                    typeAPollRequested = true;
+                }
+            }
+            if (!mIsoDepPollMapped.load() || !typeAPollRequested) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+                return;
+            }
+
+            // NCI command response must not wait for the Windows PC/SC reader.
+            // The independent poll thread reports RF_DISCOVER_NTF when a card appears.
             SendNci(StatusResponse(kRfGroup, packet.opcode));
-            if (ready) SendNci(TypeADiscoveryNotification());
+            mTargetAnnounced = false;
+            mTargetSleeping = false;
+            mDiscoveryActive = true;
             return;
         }
         case kRfDiscoverSelect:
-            if (packet.payload.size() < 3 || packet.payload[1] != kProtocolIsoDep ||
-                packet.payload[2] != kRfInterfaceIsoDep || !mCardReady.load()) {
+            if (packet.payload.size() != 3 || packet.payload[0] != 0x01 ||
+                packet.payload[1] != kProtocolIsoDep ||
+                packet.payload[2] != kRfInterfaceIsoDep ||
+                !mIsoDepPollMapped.load() || !mDiscoveryActive.load() ||
+                !mTargetAnnounced.load() || !mCardReady.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 return;
             }
@@ -687,12 +777,23 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             SendNci(TypeAActivatedNotification());
             return;
         case kRfDeactivate: {
-            const std::uint8_t type = packet.payload.empty() ? 0x00 : packet.payload[0];
+            if (packet.payload.size() != 1 || packet.payload[0] > 0x02) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+            const std::uint8_t type = packet.payload[0];
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             SendDeactivation(type, 0x00);
+            mTargetAnnounced = false;
             if (type == 0x00) {
-                mDiscoveryActive = false;
-                mTargetAnnounced = false;
+                mDiscoveryActive = false;  // Idle
+                mTargetSleeping = false;
+            } else if (type == 0x01) {
+                mDiscoveryActive = true;   // Sleep: do not rediscover until removal
+                mTargetSleeping = true;
+            } else {
+                mDiscoveryActive = true;   // Return to RF discovery
+                mTargetSleeping = false;
             }
             return;
         }
