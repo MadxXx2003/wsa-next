@@ -116,7 +116,8 @@ dump_file /etc/selinux/system_ext_service_contexts "$SERVICE_CONTEXTS"
 if ! grep -Fq 'android.hardware.nfc.INfc/default' "$SERVICE_CONTEXTS"; then
     printf '%s\n' 'android.hardware.nfc.INfc/default    u:object_r:hal_nfc_service:s0' >> "$SERVICE_CONTEXTS"
 fi
-replace_file "$SERVICE_CONTEXTS" /etc/selinux/system_ext_service_contexts 644 /etc/selinux/system_ext_file_contexts
+# Preserve the service_contexts_file label; file_contexts_file is not readable by servicemanager.
+replace_file "$SERVICE_CONTEXTS" /etc/selinux/system_ext_service_contexts 644 /etc/selinux/system_ext_service_contexts
 
 # Reuse the platform's existing hal_nfc and hal_nfc_server attributes instead of rebuilding the
 # Android SELinux policy from source. init notices the changed CIL hash and compiles the policy
