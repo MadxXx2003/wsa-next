@@ -247,7 +247,7 @@ jobs:
 
   release:
     name: Publish WSA-Next 0.2.5
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/nfc-pcsc-bridge' && inputs.publish_release == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release == true
     needs:
       - signed-release
     runs-on: ubuntu-24.04
