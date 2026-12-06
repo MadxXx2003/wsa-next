@@ -281,7 +281,7 @@ void WsaNfc::SendNci(std::vector<std::uint8_t> packet) {
     if (!result.isOk()) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendData callback failed: %s",
                             result.getDescription().c_str());
-    }
+    } 
 }
 
 void WsaNfc::SendEvent(NfcEvent event, NfcStatus status) {
@@ -300,7 +300,12 @@ void WsaNfc::SendEvent(NfcEvent event, NfcStatus status) {
     if (!result.isOk()) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendEvent callback failed: %s",
                             result.getDescription().c_str());
-    }
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "sendEvent callback returned OK: event=%d status=%d",
+                            static_cast<int>(event),
+                            static_cast<int>(status));
+    } 
 }
 
 void WsaNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
