@@ -307,7 +307,7 @@ bool WsaNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::u
     }
 
     Frame frame;
-    if (!ReceiveFrameLocked(frame, 10000) || frame.type != Type::ApduResponse || frame.payload.size() < 4) {
+    if (!ReceiveFrameLocked(frame, 5000) || frame.type != Type::ApduResponse || frame.payload.size() < 4) {
         DropBridgeLocked();
         return false;
     }
@@ -863,7 +863,6 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             }
             const std::uint8_t type = packet.payload[0];
             SendNci(StatusResponse(kRfGroup, packet.opcode));
-            SendDeactivation(type, 0x00);
             mTargetAnnounced = false;
             if (type == 0x00) {
                 mDiscoveryActive = false;  // Idle
@@ -872,9 +871,13 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 mDiscoveryActive = true;   // Sleep: do not rediscover until removal
                 mTargetSleeping = true;
             } else {
-                mDiscoveryActive = true;   // Return to RF discovery
-                mTargetSleeping = false;
+                // Suppress a concurrent poll notification until the deactivation
+                // event has been delivered, then resume discovery.
+                mDiscoveryActive = true;
+                mTargetSleeping = true;
             }
+            SendDeactivation(type, 0x00);
+            if (type == 0x02) mTargetSleeping = false;
             return;
         }
         default:
