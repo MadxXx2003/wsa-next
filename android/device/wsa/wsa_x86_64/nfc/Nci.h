@@ -132,6 +132,12 @@ inline std::vector<std::uint8_t> StatusResponse(std::uint8_t group, std::uint8_t
     return Control(kMessageResponse, group, opcode, payload);
 }
 
+inline std::vector<std::uint8_t> StatusCountResponse(std::uint8_t group, std::uint8_t opcode,
+                                                     std::uint8_t status) {
+    const std::array<std::uint8_t, 2> payload{status, 0x00};
+    return Control(kMessageResponse, group, opcode, payload);
+}
+
 inline std::vector<std::uint8_t> TypeADiscoveryNotification() {
     // Synthetic NFC-A / ISO-DEP target. UID and ATS are deliberately stable placeholders:
     // the contact-card ATR does not reveal the card's contactless UID or ATS.
