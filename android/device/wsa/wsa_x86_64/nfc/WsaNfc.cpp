@@ -403,16 +403,22 @@ void WsaNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
 
 void WsaNfc::PollLoop() {
     while (!mStopPoll.load()) {
-        if (mDiscoveryActive.load()) {
+        if (mDiscoveryActive.load() && mTypeAPollEnabled.load()) {
             const bool ready = PollReaderState();
             const bool announced = mTargetAnnounced.load();
-            if (ready && !announced && !mTargetSleeping.load()) {
-                if (!mTargetAnnounced.exchange(true)) SendNci(WN::Nfc::Nci::TypeADiscoveryNotification());
-            } else if (!ready) {
-                if (announced && mTargetAnnounced.exchange(false)) {
-                    SendDeactivation(0x00, 0x02); // RF link loss
+            if (ready && mDiscoveryActive.load() && !announced && !mTargetSleeping.load()) {
+                if (!mTargetAnnounced.exchange(true)) {
+                    SendNci(WN::Nfc::Nci::TypeADiscoveryNotification());
                 }
-                // A sleeping synthetic target becomes eligible again after removal.
+            } else if (!ready) {
+                if (announced && mTargetAnnounced.exchange(false) && mActivated.exchange(false)) {
+                    // Link loss from an activated target returns the NFCC to Idle;
+                    // the host will explicitly start RF_DISCOVER again.
+                    mDiscoveryActive = false;
+                    SendDeactivation(0x00, 0x02);
+                }
+                // A sleeping or merely discovered target becomes eligible again
+                // after removal. No deactivation NTF is sent for an unselected target.
                 mTargetSleeping = false;
             }
         }
@@ -724,49 +730,115 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
     using namespace WN::Nfc::Nci;
     if (packet.groupOrConnection == kCoreGroup) {
         switch (packet.opcode) {
-        case kCoreReset:
+        case kCoreReset: {
+            if (packet.payload.size() != 1 || packet.payload[0] > 0x01) {
+                SendNci(StatusResponse(kCoreGroup, packet.opcode, 0x02));
+                return;
+            }
+            const bool resetConfig = packet.payload[0] == 0x01;
             mDiscoveryActive = false;
+            mTypeAPollEnabled = false;
             mTargetAnnounced = false;
             mTargetSleeping = false;
-            mIsoDepPollMapped = false;
+            mIsoDepPollMapped = true;  // NCI default ISO-DEP to ISO-DEP mapping
             mActivated = false;
+            if (resetConfig) {
+                mConfigParameters = {
+                    {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
+                    {0x01, {0x01}},       // CON_DISCOVERY_PARAM
+                };
+            }
             {
                 std::lock_guard<std::mutex> lock(mStateMutex);
                 mPendingData.Reset();
             }
-            SendNci(CoreResetResponse());
+            SendNci(CoreResetResponse(resetConfig ? 0x01 : 0x00));
             return;
+        }
         case kCoreInit:
             SendNci(CoreInitResponse());
             return;
         case kCoreSetConfig: {
-            std::vector<std::uint8_t> response{0x00, 0x00};
-            if (!packet.payload.empty()) {
-                const std::size_t count = packet.payload[0];
-                std::size_t offset = 1;
-                response[1] = static_cast<std::uint8_t>(count);
-                for (std::size_t i = 0; i < count; ++i) {
-                    if (offset + 2 > packet.payload.size()) {
-                        response = {0x03, 0x00};
-                        break;
-                    }
-                    const std::uint8_t id = packet.payload[offset++];
-                    const std::size_t length = packet.payload[offset++];
-                    if (offset + length > packet.payload.size()) {
-                        response = {0x03, 0x00};
-                        break;
-                    }
-                    offset += length;
-                    response.push_back(id);
-                    response.push_back(0x00); // accepted; WSA has no vendor-specific RF config
-                }
-                if (offset != packet.payload.size()) response = {0x03, 0x00};
+            std::vector<std::uint8_t> invalidParameters;
+            if (packet.payload.empty()) {
+                SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, {0x02, 0x00}));
+                return;
             }
+
+            const std::size_t count = packet.payload[0];
+            std::size_t offset = 1;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (offset + 2 > packet.payload.size()) {
+                    SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, {0x02, 0x00}));
+                    return;
+                }
+                const std::uint8_t id = packet.payload[offset++];
+                const std::size_t length = packet.payload[offset++];
+                if (length > 0xFB || offset + length > packet.payload.size()) {
+                    SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, {0x02, 0x00}));
+                    return;
+                }
+
+                const auto found = mConfigParameters.find(id);
+                if (found == mConfigParameters.end() ||
+                    (length != 0 && length != found->second.size())) {
+                    invalidParameters.push_back(id);
+                } else if (length == 0) {
+                    if (id == 0x00) found->second = {0xE8, 0x03};
+                    else if (id == 0x01) found->second = {0x01};
+                } else {
+                    found->second.assign(packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
+                                         packet.payload.begin() + static_cast<std::ptrdiff_t>(offset + length));
+                }
+                offset += length;
+            }
+            if (offset != packet.payload.size()) {
+                SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, {0x02, 0x00}));
+                return;
+            }
+
+            std::vector<std::uint8_t> response{
+                invalidParameters.empty() ? static_cast<std::uint8_t>(0x00) :
+                                            static_cast<std::uint8_t>(0x09),
+                static_cast<std::uint8_t>(invalidParameters.size())};
+            response.insert(response.end(), invalidParameters.begin(), invalidParameters.end());
             SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, response));
             return;
         }
         case kCoreGetConfig: {
-            constexpr std::array<std::uint8_t, 2> response{0x00, 0x00};
+            if (packet.payload.empty() ||
+                packet.payload.size() != static_cast<std::size_t>(packet.payload[0]) + 1) {
+                SendNci(Control(kMessageResponse, kCoreGroup, kCoreGetConfig, {0x02, 0x00}));
+                return;
+            }
+
+            std::vector<std::uint8_t> validParameters;
+            std::vector<std::uint8_t> invalidParameters;
+            for (std::size_t i = 1; i < packet.payload.size(); ++i) {
+                const std::uint8_t id = packet.payload[i];
+                const auto found = mConfigParameters.find(id);
+                if (found == mConfigParameters.end()) {
+                    invalidParameters.push_back(id);
+                } else {
+                    validParameters.push_back(id);
+                    validParameters.push_back(static_cast<std::uint8_t>(found->second.size()));
+                    validParameters.insert(validParameters.end(), found->second.begin(), found->second.end());
+                }
+            }
+
+            std::vector<std::uint8_t> response{
+                invalidParameters.empty() ? static_cast<std::uint8_t>(0x00) :
+                                            static_cast<std::uint8_t>(0x09),
+                static_cast<std::uint8_t>(invalidParameters.empty() ?
+                    packet.payload[0] : invalidParameters.size())};
+            if (invalidParameters.empty()) {
+                response.insert(response.end(), validParameters.begin(), validParameters.end());
+            } else {
+                for (const std::uint8_t id : invalidParameters) {
+                    response.push_back(id);
+                    response.push_back(0x00);
+                }
+            }
             SendNci(Control(kMessageResponse, kCoreGroup, kCoreGetConfig, response));
             return;
         }
