@@ -98,6 +98,12 @@ pre_discover = function_body(
 commands = function_body(
     "void WsaNfc::HandleCommand(",
     "void WsaNfc::HandleData(")
+nci_worker = function_body(
+    "void WsaNfc::NciLoop()",
+    "bool WsaNfc::StopSession(")
+write_start = hal_source.index("ndk::ScopedAStatus WsaNfc::write(")
+write_end = hal_source.index("\\n}  // namespace", write_start)
+write_body = hal_source[write_start:write_end]
 
 assert "alreadyOpened = mOpened" in open_body
 assert "mCallback = clientCallback" in open_body
@@ -110,7 +116,12 @@ assert "fromServiceSpecificError" in pre_discover
 assert "PollReaderState()" not in commands
 assert "mIsoDepPollMapped.load()" in commands
 assert "mTargetAnnounced.load()" in commands
-print("[nfc-artifact-test] PASS: AIDL lifecycle, idempotent open, config sentinels and nonblocking discovery command path")
+assert "HandleCommand(packet)" in nci_worker and "HandleData(packet)" in nci_worker
+assert "mNciQueue.emplace_back(data)" in write_body
+assert "HandleCommand(packet)" not in write_body and "HandleData(packet)" not in write_body
+assert "mNciQueueCondition.notify_one()" in write_body
+assert "mStopNci = true" in stop_session
+print("[nfc-artifact-test] PASS: AIDL lifecycle, idempotent open, config sentinels and asynchronous NCI worker")
 
 # Validate the SELinux source policy and the runtime injection path together.
 device = root.parent
