@@ -449,7 +449,6 @@ bool WsaNfc::StopSession(bool notifyClient) {
         std::lock_guard<std::mutex> lock(mStateMutex);
         mCallback.reset();
         mPendingData.Reset();
-        mDuplicateOpenCount = 0;
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "session cleanup complete; notifyClient=%d", notifyClient ? 1 : 0);
@@ -465,37 +464,38 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
         return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
     }
 
-    std::uint32_t duplicateAttempt = 0;
+    bool alreadyOpened = false;
+    std::shared_ptr<INfcClientCallback> previousCallback;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
-        if (mOpened) {
-            duplicateAttempt = ++mDuplicateOpenCount;
+        alreadyOpened = mOpened;
+        if (alreadyOpened) {
+            previousCallback = mCallback;
+            // A framework retry can arrive after the previous NFC process died
+            // while the HAL service remained alive. Rebind the live session to
+            // the new callback instead of rejecting open() and stranding JNI.
+            mCallback = clientCallback;
+            mPendingData.Reset();
         } else {
             mCallback = clientCallback;
         }
     }
-    if (duplicateAttempt != 0) {
-        if (duplicateAttempt < 3) {
-            __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                "open() duplicate attempt %u/3; rejecting and preserving current session",
-                                duplicateAttempt);
-            return ndk::ScopedAStatus::fromServiceSpecificError(
-                static_cast<int>(NfcStatus::FAILED));
-        }
 
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "open() duplicate attempt %u/3; tearing down stale session; this request will be rejected for Android retry",
-                            duplicateAttempt);
-        if (!StopSession(false)) {
-            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                "open() stale-session recovery failed: session was no longer open");
-            return ndk::ScopedAStatus::fromServiceSpecificError(
-                static_cast<int>(NfcStatus::FAILED));
-        }
+    if (alreadyOpened) {
+        mDiscoveryActive = false;
+        mTargetAnnounced = false;
+        mTargetSleeping = false;
+        mIsoDepPollMapped = false;
+        mActivated = false;
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                            "open() stale session closed; next Android open() can start a fresh session");
-        return ndk::ScopedAStatus::fromServiceSpecificError(
-            static_cast<int>(NfcStatus::FAILED));
+                            "open() retry on active virtual NFCC; preserving PC/SC bridge and rebinding callback");
+        if (!SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
+            std::lock_guard<std::mutex> lock(mStateMutex);
+            if (mCallback == clientCallback) mCallback = previousCallback;
+            return ndk::ScopedAStatus::fromServiceSpecificError(
+                static_cast<int>(NfcStatus::ERR_TRANSPORT));
+        }
+        return ndk::ScopedAStatus::ok();
     }
 
     mStopPoll = false;
@@ -509,7 +509,6 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         mOpened = true;
-        mDuplicateOpenCount = 0;
         mPendingData.Reset();
     }
     mDiscoveryActive = false;
@@ -600,12 +599,29 @@ ndk::ScopedAStatus WsaNfc::getConfig(NfcConfig* config) {
 }
 
 ndk::ScopedAStatus WsaNfc::powerCycle() {
-    if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
+    std::shared_ptr<INfcClientCallback> callback;
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        if (!mOpened || !mCallback) {
+            return ndk::ScopedAStatus::fromServiceSpecificError(
+                static_cast<int>(NfcStatus::FAILED));
+        }
+        callback = mCallback;
+        mPendingData.Reset();
+    }
+
+    // A virtual power cycle resets NFCC protocol state, not the Windows PC/SC
+    // transport. The framework will issue CORE_RESET/CORE_INIT again.
     mDiscoveryActive = false;
     mTargetAnnounced = false;
     mTargetSleeping = false;
+    mIsoDepPollMapped = false;
     mActivated = false;
-    SendEventAsync(mCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK);
+    if (!SendEventAsync(callback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
+        return ndk::ScopedAStatus::fromServiceSpecificError(
+            static_cast<int>(NfcStatus::ERR_TRANSPORT));
+    }
     return ndk::ScopedAStatus::ok();
 }
 
