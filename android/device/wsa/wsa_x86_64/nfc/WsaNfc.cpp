@@ -780,10 +780,8 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             if (resetConfig) {
                 mConfigParameters = {
                     {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
-                    {0x02, {0x01}},       // CON_DISCOVERY_PARAM
-                    {0x03, {0x02}},       // POWER_STATE
-                    {0x08, {0x00}},       // PA_BAIL_OUT
-                    {0x09, {0xFF}},       // PA_DEVICES_LIMIT
+                    {0x01, {0x03}},       // CON_DEVICE_LIMIT (read-only)
+                    {0x08, {0x01}},       // PA_BAIL_OUT
                 };
             }
             {
@@ -822,7 +820,8 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 }
 
                 const auto found = mConfigParameters.find(id);
-                if (found == mConfigParameters.end() || length != found->second.size()) {
+                if (found == mConfigParameters.end() || id == 0x01 ||
+                    length != found->second.size()) {
                     invalidParameters.push_back(id);
                 } else {
                     found->second.assign(packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
@@ -938,8 +937,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             // The virtual controller does not implement NFC-F/T3T. Accept the
             // polling configuration as an empty capability so NFC-A discovery
             // can proceed without inventing a Type-F target.
-            if (packet.payload.empty() ||
-                packet.payload.size() != 1 + static_cast<std::size_t>(packet.payload[0]) * 2) {
+            if (packet.payload.size() != 4) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
@@ -1055,7 +1053,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
             const std::uint8_t type = packet.payload[0];
-            if (type > 0x02) {
+            if (type > 0x03) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
                 return;
             }
@@ -1070,17 +1068,17 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             if (type == 0x00) {
                 mDiscoveryActive = false;  // Idle, valid from Discovery/WaitForHostSelect too
                 mTargetSleeping = false;
-            } else if (type == 0x01) {
-                mDiscoveryActive = true;   // Sleep: do not rediscover until removal
+            } else if (type == 0x01 || type == 0x02) {
+                // NCI 1.0 Sleep and Sleep_AF: suppress this target until removal.
+                mDiscoveryActive = true;
                 mTargetSleeping = true;
             } else {
-                // Suppress a concurrent poll notification until the deactivation
-                // event has been delivered, then resume discovery.
+                // NCI 1.0 Discovery is type 3 (Sleep_AF is type 2).
                 mDiscoveryActive = true;
                 mTargetSleeping = true;
             }
             if (wasActivated) SendDeactivation(type, 0x00);
-            if (type == 0x02) mTargetSleeping = false;
+            if (type == 0x03) mTargetSleeping = false;
             return;
         }
         default:
