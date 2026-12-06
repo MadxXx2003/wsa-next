@@ -100,7 +100,7 @@ commands = function_body(
     "void WsaNfc::HandleData(")
 nci_worker = function_body(
     "void WsaNfc::NciLoop()",
-    "bool WsaNfc::StopSession(")
+    "void WsaNfc::SendNci(")
 data_handler = function_body(
     "void WsaNfc::HandleData(",
     "void WsaNfc::ApduLoop()")
