@@ -9,6 +9,8 @@
 
 #include <atomic>
 #include <cstdint>
+#include <condition_variable>
+#include <deque>
 #include <memory>
 #include <span>
 #include <mutex>
@@ -47,6 +49,7 @@ private:
     bool PollReaderState();
     bool ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response);
     void PollLoop();
+    void NciLoop();
     void SendNci(std::vector<std::uint8_t> packet);
     void SendEvent(NfcEvent event, NfcStatus status);
     void HandleCommand(const WN::Nfc::Nci::PacketView& packet);
@@ -57,12 +60,16 @@ private:
     std::mutex mLifecycleMutex;
     std::mutex mStateMutex;
     std::mutex mBridgeMutex;
+    std::mutex mNciQueueMutex;
+    std::condition_variable mNciQueueCondition;
+    std::deque<std::vector<std::uint8_t>> mNciQueue;
     std::shared_ptr<INfcClientCallback> mCallback;
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
     int mListenerFd = -1;
     bool mOpened = false;
     std::atomic_bool mStopPoll{false};
+    std::atomic_bool mStopNci{false};
     std::atomic_bool mVerbose{false};
     std::atomic_bool mCardReady{false};
     std::atomic_bool mDiscoveryActive{false};
@@ -71,6 +78,7 @@ private:
     std::atomic_bool mIsoDepPollMapped{false};
     std::atomic_bool mActivated{false};
     std::thread mPollThread;
+    std::thread mNciThread;
     std::thread mAcceptThread;
 };
 
