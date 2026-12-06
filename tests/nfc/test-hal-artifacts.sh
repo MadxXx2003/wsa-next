@@ -65,8 +65,8 @@ assert "service nfc-wsa /system_ext/bin/hw/android.hardware.nfc-service.wsa" in 
 # Validate the AIDL open -> coreInitialized -> close contract in the emulated HAL.
 hal_source = (root / "WsaNfc.cpp").read_text()
 hal_header = (root / "WsaNfc.h").read_text()
-nfc_config = (root / "android/device/wsa/wsa_x86_64/nfc/libnfc-nci.conf").read_text()
-product_config = (root / "android/device/wsa/wsa_x86_64/wsa_x86_64.mk").read_text()
+nfc_config = (root / "libnfc-nci.conf").read_text()
+product_config = (root.parent / "wsa_x86_64.mk").read_text()
 
 def function_body(signature, next_signature):
     start = hal_source.index(signature)
