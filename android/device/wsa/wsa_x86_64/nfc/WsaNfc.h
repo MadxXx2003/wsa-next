@@ -51,6 +51,7 @@ private:
     bool ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response);
     void PollLoop();
     void NciLoop();
+    void ApduLoop();
     void SendNci(std::vector<std::uint8_t> packet);
     void SendEvent(NfcEvent event, NfcStatus status);
     void HandleCommand(const WN::Nfc::Nci::PacketView& packet);
@@ -64,6 +65,9 @@ private:
     std::mutex mNciQueueMutex;
     std::condition_variable mNciQueueCondition;
     std::deque<std::vector<std::uint8_t>> mNciQueue;
+    std::mutex mApduQueueMutex;
+    std::condition_variable mApduQueueCondition;
+    std::deque<std::vector<std::uint8_t>> mApduQueue;
     std::shared_ptr<INfcClientCallback> mCallback;
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
@@ -71,6 +75,7 @@ private:
     bool mOpened = false;
     std::atomic_bool mStopPoll{false};
     std::atomic_bool mStopNci{false};
+    std::atomic_bool mStopApdu{false};
     std::atomic_bool mVerbose{false};
     std::atomic_bool mCardReady{false};
     std::atomic_bool mDiscoveryActive{false};
@@ -88,6 +93,7 @@ private:
     std::atomic_bool mActivated{false};
     std::thread mPollThread;
     std::thread mNciThread;
+    std::thread mApduThread;
     std::thread mAcceptThread;
 };
 
