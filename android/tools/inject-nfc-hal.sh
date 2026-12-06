@@ -131,7 +131,7 @@ import sys
 path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
 domain = "hal_bluetooth_wsa"
-for attribute in ("hal_nfc", "hal_nfc_server"):
+for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
     pattern = re.compile(r"\(typeattributeset\s+" + attribute + r"\s+\(([^()]*)\)\)")
     match = pattern.search(text)
     if match:
