@@ -37,6 +37,17 @@ constexpr std::uint8_t kCoreSetConfig = 0x02;
 constexpr std::uint8_t kCoreGetConfig = 0x03;
 constexpr std::uint8_t kCoreConnCredits = 0x06;
 
+std::vector<std::uint8_t> DefaultNciConfigValue(std::uint8_t id) {
+    switch (id) {
+    case 0x00: return {0xE8, 0x03}; // TOTAL_DURATION
+    case 0x02: return {0x01};       // CON_DISCOVERY_PARAM
+    case 0x03: return {0x02};       // POWER_STATE
+    case 0x08: return {0x00};       // PA_BAIL_OUT
+    case 0x09: return {0xFF};       // PA_DEVICES_LIMIT
+    default: return {};
+    }
+}
+
 bool SendAll(int fd, std::span<const std::uint8_t> bytes) {
     std::size_t sent = 0;
     while (sent < bytes.size()) {
@@ -749,7 +760,10 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             if (resetConfig) {
                 mConfigParameters = {
                     {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
-                    {0x01, {0x01}},       // CON_DISCOVERY_PARAM
+                    {0x02, {0x01}},       // CON_DISCOVERY_PARAM
+                    {0x03, {0x02}},       // POWER_STATE
+                    {0x08, {0x00}},       // PA_BAIL_OUT
+                    {0x09, {0xFF}},       // PA_DEVICES_LIMIT
                 };
             }
             {
@@ -788,8 +802,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                     (length != 0 && length != found->second.size())) {
                     invalidParameters.push_back(id);
                 } else if (length == 0) {
-                    if (id == 0x00) found->second = {0xE8, 0x03};
-                    else if (id == 0x01) found->second = {0x01};
+                    found->second = DefaultNciConfigValue(id);
                 } else {
                     found->second.assign(packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
                                          packet.payload.begin() + static_cast<std::ptrdiff_t>(offset + length));
