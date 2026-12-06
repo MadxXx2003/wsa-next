@@ -102,7 +102,11 @@
     <ClCompile Include="src\telephony\Modem.cpp" />
     <ClCompile Include="src\telephony\MmsRelay.cpp" />
     <ClCompile Include="src\telephony\ModemBridge.cpp" />
-    <ClCompile Include="src\telephony\SimCard.cpp" />    <ClCompile Include="src\app\main.cpp" />
+    <ClCompile Include="src\telephony\SimCard.cpp" />
+    <ClCompile Include="src\nfc\Pcsc.cpp" />
+    <ClCompile Include="src\nfc\Bridge.cpp">
+      <ObjectFileName>$(IntDir)NfcBridge.obj</ObjectFileName>
+    </ClCompile>    <ClCompile Include="src\app\main.cpp" />
     <ClCompile Include="src\bluetooth\Bridge.cpp" />
     <ClCompile Include="src\bluetooth\Controller.cpp" />
     <ClCompile Include="src\bluetooth\Crypto.cpp" />
@@ -202,7 +206,10 @@
     <ClInclude Include="src\telephony\MmsRelay.h" />
     <ClInclude Include="src\telephony\ModemBridge.h" />
     <ClInclude Include="src\telephony\Protocol.h" />
-    <ClInclude Include="src\telephony\SimCard.h" />    <ClInclude Include="src\bluetooth\Bridge.h" />
+    <ClInclude Include="src\telephony\SimCard.h" />
+    <ClInclude Include="src\nfc\Pcsc.h" />
+    <ClInclude Include="src\nfc\Bridge.h" />
+    <ClInclude Include="src\nfc\Protocol.h" />    <ClInclude Include="src\bluetooth\Bridge.h" />
     <ClInclude Include="src\bluetooth\Bytes.h" />
     <ClInclude Include="src\bluetooth\Controller.h" />
     <ClInclude Include="src\bluetooth\Crypto.h" />

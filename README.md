@@ -34,10 +34,9 @@ It needs 64-bit Windows 11, version 21H2 or newer: 26H2 is the current release i
 and current Windows Insider builds work as well. Still on Windows 10 (version 2004 or newer)? A
 separate, legacy build installs the same Android release:
 [WSA-Next for Windows 10](https://github.com/wesmar/wsa-next/releases/tag/windows10).
-Windows on ARM (Snapdragon X)? Get `WSA-Next-arm64.msi` from the experimental
-[ARM64 preview](https://github.com/wesmar/wsa-next/releases/tag/arm64-preview). Android starts
-and runs 64-bit apps on Snapdragon X. Apps with native code need an `arm64-v8a` build.
-Share test results in [Discussion #24](https://github.com/wesmar/wsa-next/discussions/24).
+Windows on ARM (Snapdragon X)? An experimental ARM64 build is in
+[Discussions #24](https://github.com/wesmar/wsa-next/discussions/24): Android starts and runs
+64-bit apps (Snapdragon X has no 32-bit ARM, so 32-bit-only apps do not run).
 
 **1. Install.** Run `WSA-Next.msi`, then press **Install** in WSA-Next. Windows asks for administrator rights;
 WSA-Next may ask to turn on developer mode and the Virtual Machine Platform (then Windows
@@ -783,8 +782,7 @@ android/                      everything that builds the Android images
     BoardConfig.mk            x86_64 + x86, ext4 images, no kernel/boot/vendor build
     fstab.1.windows/.2.windows  first-stage mount tables (WSA's disk layout)
     houdini/                  /system paths expected by the vendor's Houdini setup
-    ndk_translation/          binfmt_misc registration for Google's ARM64 translator; the
-                              translator's proxy for libwebviewchromium_plat_support (#62)
+    ndk_translation/          binfmt_misc registration for Google's ARM64 translator
     bluetooth/                Bluetooth HAL on vsock (the PC's adapter through WSA-Next.exe)
     fingerprint/              fingerprint HAL whose sensor is Windows Hello
     elevate/                  root for apps: 0, wsa-elevated, wsa-elevate-exec
@@ -805,10 +803,7 @@ android/                      everything that builds the Android images
     build.sh                  sync into AOSP, apply patches, lunch, build, convert to VHDX
     fetch_gms.sh              prepare vendor/gapps, vendor/google_apps and vendor/ndk_translation
                               (Google Play variant)
-    patch-ndk-translation.py  translator patches: the ARM64 linker for translated code (#67),
-                              zero-argument JNI calls and CheckMachineIR failures (#29),
-                              JNI_ERR for a null JNIEnv**
-    app_process64_shim.c      the translator's guest app_process64 with FindNamespaceByClassLoader
+    patch-ndk-translation.py  translated code that opens the host linker gets the ARM64 one (#67)
     collect-play-apps.ps1     take this month's Google apps from a Play-updated installation
     integrate-play-apps.sh    check them and generate vendor/google_apps/play for the image
     locales/SetLocales.java   list every language on the device (Play then adds all language splits)
@@ -1351,23 +1346,6 @@ translated code its own copy, and every host library it needs is present in Andr
   code that opens the host linker now gets `/system/bin/arm64/linker64`, the same way the
   translator already gives it its own `/proc/cpuinfo`. The script knows the translator build it
   was written for: it leaves a patched file as it is and stops the build on any other.
-* The same script carries two fixes by zoutao212 (#29, pull request #61). Zero-argument JNI calls
-  (`CallBooleanMethodV` on a `()Z` method) passed an uninitialised `va_list` that the translator
-  checked before it knew there was nothing to read, and aborted; it now reads the `va_list` only
-  for methods with arguments. When the optimizing translator's `CheckMachineIR` rejects a region,
-  the region falls back to the lite translator or the interpreter instead of aborting the app.
-* A third patch makes the translator answer `AttachCurrentThread`, `AttachCurrentThreadAsDaemon`
-  and `GetEnv` with `JNI_ERR` when the `JNIEnv**` is null, as ART does. The translator stored the
-  guest's `JNIEnv` through that pointer after the host call, and Alipay, which makes such a call
-  from a native thread right after its privacy dialog, crashed at address 0.
-* Apps that bundle their own arm64 Chromium WebView (Alipay and other Ant apps) load the
-  platform's `libwebviewchromium_plat_support.so`. Google's proxy for it stubs every function,
-  because only webview.apk is expected to load it, so `JNI_OnLoad` aborted the app. Our proxy
-  (`ndk_translation/proxy_plat_support.cpp`, pull request #62 by zoutao212) forwards `JNI_OnLoad`
-  and the draw functor registration to the x86_64 library and gives guest code a function table
-  it can call. The translator's guest `app_process64` (`tools/app_process64_shim.c`, built by
-  `tools/build.sh` with AOSP's clang) also exports `FindNamespaceByClassLoader`, which those
-  WebViews look up to load the library.
 
 Output: `system.vhdx`, `system_ext.vhdx`, `product.vhdx` in `out/target/product/wsa_x86_64/`,
 as dynamic VHDX: the file holds only the written blocks, so it is the size of the image.
@@ -1581,7 +1559,6 @@ from work created and shared by Google and used according to the terms of the Cr
 
 WSA-Next is not affiliated with Microsoft or Google. Windows Subsystem for Android (its Windows
 package and vendor image) is Microsoft's, the Linux 6.18 kernel is GPL-2.0 (built from
-Microsoft's `WSL2-Linux-Kernel` with AOSP ACK ports; the base commit, the patches and the
-configurations are in [`android/tools/kernel`](android/tools/kernel)), and Google Mobile Services and Google's
+Microsoft's `WSL2-Linux-Kernel` with AOSP ACK ports), and Google Mobile Services and Google's
 apps are Google's: the MIT License does not cover them, this repository does not contain them,
 and the WSA package keeps Microsoft's identity only so that Windows integration works.

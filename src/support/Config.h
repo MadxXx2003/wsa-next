@@ -10,7 +10,7 @@ inline constexpr wchar_t kAppTitle[] = L"WSA-Next";
 // Major.minor.patch, compared field by field (core/Update.h) and as WSA-Next Setup's ProductVersion
 // (Windows Installer compares three fields, the third at most 65535): every published build of
 // WSA-Next.exe raises the patch number, or the update does not reach anyone.
-inline constexpr wchar_t kAppVersion[] = L"0.2.5";
+inline constexpr wchar_t kAppVersion[] = L"0.2.4";
 inline constexpr wchar_t kCopyright[] = L"© 2026 Marek Wesołowski - wesmar";
 inline constexpr wchar_t kExeName[] = L"WSA-Next.exe";
 inline constexpr wchar_t kRegKey[] = L"Software\\KVC\\WSA-Next";
@@ -28,7 +28,7 @@ inline constexpr wchar_t kSetupUpgradeCode[] = L"{8F4A9E21-6C3D-4B7A-9E12-5D8A1C
 // Release sources. Each one is a manifest.json; the component URLs in it are relative to it.
 // GitHub: "releases/download/components/<asset>" holds the manifest and Android disk images,
 // while the "latest" release stays clean with only WSA-Next.msi and WSA-Next.zip.
-inline constexpr wchar_t kGitHubRepo[] = L"wesmar/wsa-next";
+inline constexpr wchar_t kGitHubRepo[] = L"MadxXx2003/wsa-next";
 // The project's page, with the ways to support it (the window's "Support" button).
 inline constexpr wchar_t kSupportUrl[] = L"https://kvc.pl/wsa-next";
 inline constexpr wchar_t kManifestAsset[] = L"manifest.json";

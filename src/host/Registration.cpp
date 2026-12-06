@@ -78,15 +78,14 @@ void Serve(SOCKET socket) {
             g_pending = id;
             shownBefore = g_shown == id;
         }
-        const std::wstring digest = Digest(id);
-        const bool newId = Settings::Read(kGooglePlayIdSetting) != digest;
-        if (newId) Settings::Write(kGooglePlayIdSetting, digest);  // the window compares it with the registered one
-        if (!known) Settings::WriteDword(kGooglePlayIdKnownSetting, 1);
-        if (!known || newId) NotifyHostChanged();  // "Register" no longer has to start Android first; the row's state
+        if (!known) {
+            Settings::WriteDword(kGooglePlayIdKnownSetting, 1);
+            NotifyHostChanged();  // the window's "Register" no longer has to start Android first
+        }
         char reply = 'O';
         if (g_requested.exchange(false) && RegisterWithGoogle(nullptr)) {
             Bt::Log("host: Google Play registration - asked for from WSA-Next, done now that Android handed over the ID");
-        } else if (Settings::Read(kDoneSetting) == digest) {
+        } else if (Settings::Read(kDoneSetting) == Digest(id)) {
             Bt::Log("host: Google Play registration - this installation was registered from Windows before");
         } else if (shownBefore) {
             reply = 'S';  // the notification is out already

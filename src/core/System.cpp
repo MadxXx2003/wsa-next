@@ -12,7 +12,6 @@ namespace {
 
 constexpr wchar_t kCurrentVersion[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 constexpr wchar_t kAppModelUnlock[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock";
-constexpr wchar_t kOptionalFeatures[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\Notifications\\OptionalFeatures";
 
 std::wstring RegString(const wchar_t* key, const wchar_t* name) {
     DWORD bytes = 0;
@@ -38,17 +37,7 @@ RTL_OSVERSIONINFOW RealVersion() {
     return info;
 }
 
-// An optional feature's state. Component servicing records it as "Selection" (1 enabled, 0 disabled,
-// set at once by DISM, before the restart) under Notifications\OptionalFeatures\<name>, and that
-// matches Win32_OptionalFeature wherever the key exists. The WMI query enumerates every optional
-// feature through servicing: a second or two, minutes on some Insider builds, and nothing cancels it
-// (discussion #24, the window stalled on "Checking Windows"). WMI stays for a feature without the key.
 std::optional<bool> FeatureEnabled(const wchar_t* name) {
-    const std::wstring key = std::format(L"{}\\{}", kOptionalFeatures, name);
-    DWORD selection = 0, bytes = sizeof selection;
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"Selection", RRF_RT_REG_DWORD, nullptr, &selection, &bytes) == ERROR_SUCCESS &&
-        selection <= 1)
-        return selection == 1;
     const Wmi::ComScope com;
     auto svc = Wmi::Service::Connect(L"ROOT\\CIMV2");
     if (!svc) return std::nullopt;

@@ -61,6 +61,14 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.wsa
 
+# NFC (WSA 2407 had none): the Android NFC stack plus an AIDL INfc controller backed by
+# the Windows PC/SC bridge over vsock. The feature declaration makes NfcNci start.
+PRODUCT_PACKAGES += \
+    NfcNci \
+    android.hardware.nfc-service.wsa
+PRODUCT_COPY_FILES += \
+    device/wsa/wsa_x86_64/nfc/android.hardware.nfc.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/android.hardware.nfc.xml
+
 # Fingerprint (WSA 2407 had none): an AIDL IFingerprint HAL backed by Windows Hello on the host
 # over vsock port "WSFP" (device/wsa/wsa_x86_64/fingerprint).
 PRODUCT_PACKAGES += \
@@ -182,13 +190,6 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += \
     persist.sys.disable_cache_cleanup=true
 PRODUCT_PRODUCT_PROPERTIES += \
     persist.sys.fuse.passthrough.enable=true
-
-# Games run at the Windows monitor's refresh rate, as other apps (#76). Android 15 gives every app
-# in the game category a default frame rate of 60, and with WSA's single display mode at the
-# monitor's rate SurfaceFlinger rounds that down to a divisor of it: 48 frames on 144 Hz, 24 for a
-# game limited to 30. 0 turns the default off; a game can still ask for a rate of its own.
-PRODUCT_PRODUCT_PROPERTIES += \
-    ro.surface_flinger.game_default_frame_rate_override=0
 
 # The WSA vendor partition links against VNDK 33 (ro.vndk.version=33). Android 15
 # no longer builds a VNDK of its own, so ship the v33 snapshot like the GSI does.

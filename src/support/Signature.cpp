@@ -16,17 +16,11 @@
 namespace WN::Signature {
 namespace {
 
-// The publisher's code signing certificate (Certum Open Source Code Signing). The subject stays
-// the same when the certificate is renewed; the chain must lead to Certum's trusted network root
-// ("Certum Trusted Network CA 2", which Windows may continue through its cross-signed
-// predecessor "Certum Trusted Network CA").
-constexpr wchar_t kPublisher[] = L"Open Source Developer Marek Wesołowski";
-constexpr std::wstring_view kRootPrefix = L"Certum Trusted Network CA";
-// The roots themselves, by the SHA-256 of their public key (SubjectPublicKeyInfo): a name alone
-// would also match a look-alike root someone added to the certificate store.
+// The publisher's code signing certificate 
+constexpr wchar_t kPublisher[] = L"WSA-Next Code Signing";
+constexpr std::wstring_view kRootPrefix = L"WSA-Next Local Code Signing Root CA";
 constexpr std::wstring_view kRootKeys[] = {
-    L"6b3b57e9ec88d1bb3d01637ff33c7698b3c9758255e9f01ea9178f3e7f3b2b52",  // Certum Trusted Network CA 2
-    L"aa2630a7b617b04d0a294bab7a8caaa5016e6dbe604837a83a85719fab667eb5",  // Certum Trusted Network CA
+    L"8a283d4cf43933c1525a1ad45acc891ac9e04246253fd677503cb52772ae752e",  
 };
 
 std::wstring KeyDigest(PCCERT_CONTEXT cert) {
