@@ -14,7 +14,7 @@ NFC_DIR="$ROOT/android/device/wsa/wsa_x86_64/nfc"
 
 [[ -f $INPUT ]] || { echo "Missing system_ext image: $INPUT" >&2; exit 2; }
 [[ -f $BINARY ]] || { echo "Missing NFC HAL binary: $BINARY" >&2; exit 2; }
-for tool in qemu-img debugfs e2fsck python3; do
+for tool in qemu-img debugfs e2fsck dumpe2fs resize2fs python3; do
     command -v "$tool" >/dev/null || { echo "$tool is required." >&2; exit 2; }
 done
 
@@ -54,6 +54,50 @@ EOF
 log "Converting system_ext VHDX to a writable ext4 image"
 qemu-img convert -q -f vhdx -O raw "$INPUT" "$RAW"
 
+# AOSP Mainline images inherit BOARD_EXT4_SHARE_DUP_BLOCKS=true. Their ext4 shared_blocks
+# feature is read-only: debugfs must not replace file contents until all shared blocks have
+# been unshared. Grow the filesystem temporarily so e2fsck has room to copy shared blocks.
+read -r ORIGINAL_BLOCKS BLOCK_SIZE < <(
+    dumpe2fs -h "$RAW" 2>/dev/null | awk -F: '
+        /^Block count:/ { gsub(/[[:space:]]/, "", $2); blocks = $2 }
+        /^Block size:/  { gsub(/[[:space:]]/, "", $2); block_size = $2 }
+        END {
+            if (blocks ~ /^[0-9]+$/ && block_size ~ /^[0-9]+$/)
+                print blocks, block_size
+        }'
+)
+[[ -n ${ORIGINAL_BLOCKS:-} && -n ${BLOCK_SIZE:-} ]] || {
+    echo "Could not read the ext4 block count and block size from system_ext." >&2
+    exit 1
+}
+FEATURES=$(dumpe2fs -h "$RAW" 2>/dev/null | sed -n 's/^Filesystem features:[[:space:]]*//p')
+UNSHARED=0
+if grep -qw shared_blocks <<< "$FEATURES"; then
+    log "Detected ext4 shared_blocks; expanding and unsharing before any file replacement"
+    truncate -s +256M "$RAW"
+    resize2fs "$RAW" > "$WORK/resize-expand.log" 2>&1 || {
+        cat "$WORK/resize-expand.log" >&2
+        exit 1
+    }
+    if e2fsck -fy -E unshare_blocks "$RAW" > "$WORK/unshare.log" 2>&1; then
+        :
+    else
+        status=$?
+        if (( status > 1 )); then
+            cat "$WORK/unshare.log" >&2
+            exit "$status"
+        fi
+    fi
+    FEATURES=$(dumpe2fs -h "$RAW" 2>/dev/null | sed -n 's/^Filesystem features:[[:space:]]*//p')
+    if grep -qw shared_blocks <<< "$FEATURES"; then
+        echo "e2fsck did not remove the ext4 shared_blocks feature; refusing to modify the image." >&2
+        cat "$WORK/unshare.log" >&2
+        exit 1
+    fi
+    UNSHARED=1
+    log "All ext4 shared blocks are unshared"
+fi
+
 # Install the service, init definition, VINTF declaration and Android's NFC feature declaration.
 replace_file "$BINARY" /bin/hw/android.hardware.nfc-service.wsa 755 /bin/hw/android.hardware.bluetooth-service.wsa
 replace_file "$NFC_DIR/android.hardware.nfc-service.wsa.rc" /etc/init/android.hardware.nfc-service.wsa.rc 644 /etc/init/android.hardware.bluetooth-service.wsa.rc
@@ -87,7 +131,7 @@ import sys
 path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
 domain = "hal_bluetooth_wsa"
-for attribute in ("hal_nfc", "hal_nfc_server"):
+for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
     pattern = re.compile(r"\(typeattributeset\s+" + attribute + r"\s+\(([^()]*)\)\)")
     match = pattern.search(text)
     if match:
@@ -102,7 +146,36 @@ PY
 replace_file "$POLICY" /etc/selinux/system_ext_sepolicy.cil 644 /etc/selinux/system_ext_sepolicy.cil
 
 log "Checking the modified ext4 filesystem"
-e2fsck -fn "$RAW" >/dev/null
+if ! e2fsck -fn "$RAW" > "$WORK/e2fsck.log" 2>&1; then
+    cat "$WORK/e2fsck.log" >&2
+    exit 1
+fi
+
+if [[ $UNSHARED == 1 ]]; then
+    # Return close to the original image size, but retain enough room for the now-unshared
+    # filesystem and the files added above. resize2fs -P is an estimate, so keep an extra 4 MiB.
+    MIN_BLOCKS=$(resize2fs -P "$RAW" 2>&1 |
+        awk -F: '/Estimated minimum size of the filesystem:/ {
+            gsub(/[[:space:]]/, "", $2); print $2
+        }')
+    [[ $MIN_BLOCKS =~ ^[0-9]+$ ]] || {
+        echo "Could not estimate the minimum ext4 size after unsharing." >&2
+        exit 1
+    }
+    TARGET_BLOCKS=$((ORIGINAL_BLOCKS + 512))
+    MIN_WITH_MARGIN=$((MIN_BLOCKS + 1024))
+    (( TARGET_BLOCKS < MIN_WITH_MARGIN )) && TARGET_BLOCKS=$MIN_WITH_MARGIN
+    log "Shrinking the unshared ext4 filesystem to $TARGET_BLOCKS blocks"
+    resize2fs "$RAW" "$TARGET_BLOCKS" > "$WORK/resize-shrink.log" 2>&1 || {
+        cat "$WORK/resize-shrink.log" >&2
+        exit 1
+    }
+    truncate -s $((TARGET_BLOCKS * BLOCK_SIZE)) "$RAW"
+    if ! e2fsck -fn "$RAW" > "$WORK/e2fsck-final.log" 2>&1; then
+        cat "$WORK/e2fsck-final.log" >&2
+        exit 1
+    fi
+fi
 
 mkdir -p "$(dirname "$OUTPUT")"
 log "Writing dynamic VHDX: $OUTPUT"
