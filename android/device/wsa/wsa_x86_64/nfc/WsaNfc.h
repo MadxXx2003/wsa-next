@@ -68,6 +68,8 @@ private:
     std::atomic_bool mCardReady{false};
     std::atomic_bool mDiscoveryActive{false};
     std::atomic_bool mTargetAnnounced{false};
+    std::atomic_bool mTargetSleeping{false};
+    std::atomic_bool mIsoDepPollMapped{false};
     std::atomic_bool mActivated{false};
     std::thread mPollThread;
     std::thread mAcceptThread;
