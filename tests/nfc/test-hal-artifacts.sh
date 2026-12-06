@@ -65,6 +65,8 @@ assert "service nfc-wsa /system_ext/bin/hw/android.hardware.nfc-service.wsa" in 
 # Validate the AIDL open -> coreInitialized -> close contract in the emulated HAL.
 hal_source = (root / "WsaNfc.cpp").read_text()
 hal_header = (root / "WsaNfc.h").read_text()
+nfc_config = (root / "android/device/wsa/wsa_x86_64/nfc/libnfc-nci.conf").read_text()
+product_config = (root / "android/device/wsa/wsa_x86_64/wsa_x86_64.mk").read_text()
 
 def function_body(signature, next_signature):
     start = hal_source.index(signature)
@@ -119,6 +121,11 @@ assert "duplicateAttempt" not in open_body
 assert "protocol18092Active = kUnsupported" in config
 assert "discoveryListenBPrime = kUnsupported" in config
 assert "nfaPollBailOutMode = true" in config
+assert "NFA_MAX_EE_SUPPORTED=0x00" in nfc_config
+assert "POLLING_TECH_MASK=0x01" in nfc_config
+assert "P2P_LISTEN_TECH_MASK=0x00" in nfc_config
+assert "NFA_MAX_EE_SUPPORTED=0x00" in nfc_config
+assert "nfc/libnfc-nci.conf:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/libnfc-nci.conf" in product_config
 assert "PRE_DISCOVER_CPLT" not in pre_discover
 assert "fromServiceSpecificError" in pre_discover
 assert "PollReaderState()" not in commands
