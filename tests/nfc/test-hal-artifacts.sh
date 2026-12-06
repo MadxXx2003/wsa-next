@@ -82,7 +82,7 @@ stop_session = function_body(
 
 assert "mLifecycleMutex" in core_init
 assert "SendEvent(NfcEvent::POST_INIT_CPLT, NfcStatus::OK)" in core_init
-assert "close(" not in core_init
+assert "StopSession(" not in core_init
 assert "StopSession(true)" in close
 assert "CLOSE_CPLT" in stop_session
 assert stop_session.index("SendEvent(NfcEvent::CLOSE_CPLT") < stop_session.index("mCallback.reset()")
