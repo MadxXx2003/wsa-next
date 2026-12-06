@@ -145,10 +145,10 @@ void NciInitializationPackets() {
     const std::vector<std::uint8_t> reset{0x40, 0x00, 0x03, 0x00, 0x10, 0x00};
     CHECK(CoreResetResponse() == reset);
 
-    // CORE_INIT_RSP has a 15-byte payload: the manufacturer-specific data length
-    // is zero, so no trailing manufacturer data bytes may follow it.
+    // CORE_INIT_RSP has an 18-byte payload with one RF interface. NCI 1.0
+    // uses a fixed four-byte manufacturer-specific information field.
     const std::vector<std::uint8_t> init{
-        0x40, 0x01, 0x0F,
+        0x40, 0x01, 0x12,
         0x00,                         // status
         0x00, 0x00, 0x00, 0x00,       // NFCC features
         0x01, 0x02,                   // one supported RF interface: ISO-DEP
@@ -157,7 +157,7 @@ void NciInitializationPackets() {
         0xFF,                         // maximum control packet payload
         0xFF, 0xFF,                   // maximum large parameter size
         0x00,                         // manufacturer ID
-        0x00                          // manufacturer-specific information length
+        0x00, 0x00, 0x00, 0x00        // fixed manufacturer-specific information
     };
     CHECK(CoreInitResponse() == init);
 }
