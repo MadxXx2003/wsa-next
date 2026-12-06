@@ -36,6 +36,13 @@ constexpr std::uint32_t kBridgePort = 0x57534E46;  // "WSNF"
 constexpr std::uint8_t kCoreSetConfig = 0x02;
 constexpr std::uint8_t kCoreGetConfig = 0x03;
 constexpr std::uint8_t kCoreConnCredits = 0x06;
+constexpr std::uint8_t kCoreConnCreate = 0x04;
+constexpr std::uint8_t kCoreConnClose = 0x05;
+constexpr std::uint8_t kRfSetListenModeRouting = 0x01;
+constexpr std::uint8_t kRfGetListenModeRouting = 0x02;
+constexpr std::uint8_t kNfceeGroup = 0x02;
+constexpr std::uint8_t kNfceeDiscover = 0x00;
+constexpr std::uint8_t kNfceeModeSet = 0x01;
 
 bool SendAll(int fd, std::span<const std::uint8_t> bytes) {
     std::size_t sent = 0;
@@ -800,13 +807,13 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             std::size_t offset = 1;
             for (std::size_t i = 0; i < count; ++i) {
                 if (offset + 2 > packet.payload.size()) {
-                    SendNci(StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02));
+                    SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                     return;
                 }
                 const std::uint8_t id = packet.payload[offset++];
                 const std::size_t length = packet.payload[offset++];
                 if (length > 0xFB || offset + length > packet.payload.size()) {
-                    SendNci(StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02));
+                    SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                     return;
                 }
 
@@ -820,7 +827,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 offset += length;
             }
             if (offset != packet.payload.size()) {
-                SendNci(StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02));
+                SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                 return;
             }
 
@@ -832,6 +839,20 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, response));
             return;
         }
+        case kCoreConnCreate: {
+            // This virtual NFCC exposes only the static RF connection (ID 0).
+            // Dynamic NFCEE/loopback connections are not implemented.
+            const std::array<std::uint8_t, 4> response{0x01, 0x00, 0xFF, 0x00};
+            SendNci(Control(kMessageResponse, kCoreGroup, kCoreConnCreate, response));
+            return;
+        }
+        case kCoreConnClose:
+            if (packet.payload.size() != 1) {
+                SendNci(StatusResponse(kCoreGroup, kCoreConnClose, 0x02));
+            } else {
+                SendNci(StatusResponse(kCoreGroup, kCoreConnClose, 0x01));
+            }
+            return;
         case kCoreGetConfig: {
             if (packet.payload.empty() ||
                 packet.payload.size() != static_cast<std::size_t>(packet.payload[0]) + 1) {
@@ -907,6 +928,51 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             }
             mIsoDepPollMapped = isoDepPollMapped;
             SendNci(StatusResponse(kRfGroup, packet.opcode));
+            return;
+        }
+        case kRfSetListenModeRouting: {
+            // WSA has no listen-mode RF interface or routing table. Accept a
+            // syntactically valid table update as a no-op so host routing setup
+            // cannot stall reader-mode discovery.
+            if (mDiscoveryActive.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
+                return;
+            }
+            if (packet.payload.size() < 2 || packet.payload[0] > 0x01) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+            const std::size_t count = packet.payload[1];
+            std::size_t offset = 2;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (offset + 2 > packet.payload.size()) {
+                    SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                    return;
+                }
+                ++offset;  // routing entry type
+                const std::size_t length = packet.payload[offset++];
+                if (offset + length > packet.payload.size()) {
+                    SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                    return;
+                }
+                offset += length;
+            }
+            if (offset != packet.payload.size()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            return;
+        }
+        case kRfGetListenModeRouting: {
+            if (!packet.payload.empty()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            // NCI 1.0 uses a separate notification after the response.
+            const std::array<std::uint8_t, 2> emptyRouting{0x00, 0x00};
+            SendNci(Control(kMessageNotification, kRfGroup, packet.opcode, emptyRouting));
             return;
         }
         case kRfDiscover: {
@@ -1007,6 +1073,26 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
         }
         default:
             SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+            return;
+        }
+    }
+
+    if (packet.groupOrConnection == kNfceeGroup) {
+        if (packet.opcode == kNfceeDiscover) {
+            if (packet.payload.size() != 1) {
+                SendNci(StatusResponse(kNfceeGroup, packet.opcode, 0x02));
+                return;
+            }
+            const std::array<std::uint8_t, 2> response{0x00, 0x00}; // no NFCEEs
+            SendNci(Control(kMessageResponse, kNfceeGroup, packet.opcode, response));
+            return;
+        }
+        if (packet.opcode == kNfceeModeSet) {
+            if (packet.payload.size() != 2) {
+                SendNci(StatusResponse(kNfceeGroup, packet.opcode, 0x02));
+            } else {
+                SendNci(StatusResponse(kNfceeGroup, packet.opcode, 0x01)); // no such NFCEE
+            }
             return;
         }
     }
