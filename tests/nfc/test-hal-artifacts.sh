@@ -139,6 +139,7 @@ assert "{0x08, {0x00}}" in hal_header
 assert "id == 0x01" in commands
 assert "packet.payload.size() != 4" in commands
 assert "type > 0x03" in commands
+assert "StatusResponse(kRfGroup, packet.opcode, 0xA0)" in commands
 assert "type == 0x03" in commands
 assert "HandleCommand(packet)" in nci_worker and "HandleData(packet)" in nci_worker
 assert "mNciQueue.emplace_back(data)" in write_body
