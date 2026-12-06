@@ -121,7 +121,7 @@ replace_file "$SERVICE_CONTEXTS" /etc/selinux/system_ext_service_contexts 644 /e
 
 # Fail closed if either service-manager registration or executable domain transition
 # was not added to the runtime context databases.
-grep -Fq '/system_ext/bin/hw/android\\.hardware\\.nfc-service\\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0' "$FILE_CONTEXTS" || {
+grep -Fq '/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0' "$FILE_CONTEXTS" || {
     echo "NFC HAL executable file-context mapping is missing." >&2
     exit 1
 }
@@ -156,7 +156,7 @@ for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
         text += f"\n(typeattributeset {attribute} ({domain}))\n"
 # Verify every membership required by hal_server_domain(domain, hal_nfc).
 for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
-    pattern = re.compile(r"\\(typeattributeset\\s+" + attribute + r"\\s+\\(([^()]*)\\)\\)")
+    pattern = re.compile(r"\(typeattributeset\s+" + attribute + r"\s+\(([^()]*)\)\)")
     match = pattern.search(text)
     if not match or domain not in match.group(1).split():
         raise SystemExit(f"Failed to add {domain} to SELinux attribute {attribute}")
