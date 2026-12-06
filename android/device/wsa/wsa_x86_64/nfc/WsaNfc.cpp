@@ -40,6 +40,7 @@ constexpr std::uint8_t kCoreConnCreate = 0x04;
 constexpr std::uint8_t kCoreConnClose = 0x05;
 constexpr std::uint8_t kRfSetListenModeRouting = 0x01;
 constexpr std::uint8_t kRfGetListenModeRouting = 0x02;
+constexpr std::uint8_t kRfT3tPolling = 0x08;
 constexpr std::uint8_t kNfceeGroup = 0x02;
 constexpr std::uint8_t kNfceeDiscover = 0x00;
 constexpr std::uint8_t kNfceeModeSet = 0x01;
@@ -930,6 +931,18 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 }
             }
             mIsoDepPollMapped = isoDepPollMapped;
+            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            return;
+        }
+        case kRfT3tPolling: {
+            // The virtual controller does not implement NFC-F/T3T. Accept the
+            // polling configuration as an empty capability so NFC-A discovery
+            // can proceed without inventing a Type-F target.
+            if (packet.payload.empty() ||
+                packet.payload.size() != 1 + static_cast<std::size_t>(packet.payload[0]) * 2) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             return;
         }
