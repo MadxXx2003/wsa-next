@@ -144,6 +144,8 @@ void NciInitializationPackets() {
     using namespace WN::Nfc::Nci;
     const std::vector<std::uint8_t> reset{0x40, 0x00, 0x03, 0x00, 0x10, 0x00};
     CHECK(CoreResetResponse() == reset);
+    const std::vector<std::uint8_t> resetConfig{0x40, 0x00, 0x03, 0x00, 0x10, 0x01};
+    CHECK(CoreResetResponse(0x01) == resetConfig);
 
     // CORE_INIT_RSP has an 18-byte payload with one RF interface. NCI 1.0
     // uses a fixed four-byte manufacturer-specific information field.
