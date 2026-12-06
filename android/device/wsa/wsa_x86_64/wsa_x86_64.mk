@@ -20,9 +20,9 @@ PRODUCT_ARTIFACT_PATH_REQUIREMENT_ALLOWED_LIST += \
     system/lib64/libhoudini.so
 
 # NFC stack configuration for the virtual Type-A / ISO-DEP controller.
-# Place it in system_ext because NfcConfig searches system_ext/etc as well as vendor/etc.
+# Place it in product: NfcConfig searches product/etc before vendor/etc.
 PRODUCT_COPY_FILES += \
-    device/wsa/wsa_x86_64/nfc/libnfc-nci.conf:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/libnfc-nci.conf
+    device/wsa/wsa_x86_64/nfc/libnfc-nci.conf:$(TARGET_COPY_OUT_PRODUCT)/etc/libnfc-nci.conf
 
 PRODUCT_NAME := wsa_x86_64
 PRODUCT_DEVICE := wsa_x86_64
