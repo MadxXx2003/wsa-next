@@ -61,7 +61,33 @@ assert {"android.hardware.nfc", "android.hardware.nfc.any"} <= features
 
 rc = (root / "android.hardware.nfc-service.wsa.rc").read_text()
 assert "service nfc-wsa /system_ext/bin/hw/android.hardware.nfc-service.wsa" in rc
-print("[nfc-artifact-test] PASS: VINTF, NFC feature declarations and init service path")
+
+# Validate the SELinux source policy and the runtime injection path together.
+device = root.parent
+policy_dir = device / "sepolicy" / "system_ext" / "private"
+domain_policy = (policy_dir / "hal_bluetooth_wsa.te").read_text()
+service_contexts = (policy_dir / "service_contexts").read_text()
+file_contexts = (policy_dir / "file_contexts").read_text()
+assert "hal_server_domain(hal_bluetooth_wsa, hal_nfc)" in domain_policy
+assert "binder_use(hal_bluetooth_wsa)" in domain_policy
+assert "allow hal_bluetooth_wsa self:vsock_socket" in domain_policy
+for permission in ("create", "bind", "listen", "accept", "read", "write"):
+    assert permission in domain_policy
+# Android 15 plat_service_contexts owns the NFC AIDL service label; do not add a duplicate.
+service_entries = [line for line in service_contexts.splitlines()
+                   if line.strip() and not line.lstrip().startswith("#")]
+assert not any(line.split()[0] == "android.hardware.nfc.INfc/default"
+               for line in service_entries)
+assert r"android\.hardware\.nfc-service\.wsa" in file_contexts
+assert "u:object_r:hal_bluetooth_wsa_exec:s0" in file_contexts
+
+inject_script = device.parents[2] / "tools" / "inject-nfc-hal.sh"
+inject_text = inject_script.read_text()
+for required in ("system_ext_file_contexts", "system_ext_sepolicy.cil",
+                 "hal_nfc_server", "hal_bluetooth_wsa"):
+    assert required in inject_text
+assert "system_ext_service_contexts" not in inject_text
+print("[nfc-artifact-test] PASS: VINTF, features, init and SELinux policy wiring")
 PY
 
 pass "All Android NFC HAL artifact checks passed"

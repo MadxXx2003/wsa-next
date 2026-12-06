@@ -108,9 +108,10 @@ inline std::vector<std::uint8_t> CoreResetResponse() {
 }
 
 inline std::vector<std::uint8_t> CoreInitResponse() {
-    // NCI 1.0: status, NFCC features, RF interfaces, connection/routing limits,
-    // control/large-parameter limits, manufacturer ID, and zero-length manufacturer data.
-    constexpr std::array<std::uint8_t, 15> payload{
+    // NCI 1.0 CORE_INIT_RSP has a fixed four-byte manufacturer-specific
+    // information field (it is not a length-prefixed variable field). With one
+    // advertised RF interface, the complete payload is 18 bytes.
+    constexpr std::array<std::uint8_t, 18> payload{
         0x00,                         // status
         0x00, 0x00, 0x00, 0x00,       // NFCC features (no optional features)
         0x01,                         // number of supported RF interfaces
@@ -120,7 +121,7 @@ inline std::vector<std::uint8_t> CoreInitResponse() {
         kMaxControlPayload,           // maximum control packet payload
         0xFF, 0xFF,                   // maximum size for large parameters
         0x00,                         // manufacturer ID unavailable
-        0x00                          // manufacturer-specific information length
+        0x00, 0x00, 0x00, 0x00        // fixed manufacturer-specific information
     };
     return Control(kMessageResponse, kCoreGroup, kCoreInit, payload);
 }
