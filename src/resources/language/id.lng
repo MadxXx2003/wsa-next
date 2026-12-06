@@ -419,6 +419,7 @@
 11046=Salin alamat adb
 17066=Disalin ke papan klip: {}
 19138=Aplikasi Android (.apk, .apks, .apkm, .xapk)
+19139=Aplikasi ini tidak memiliki kode native untuk ARM64. Pilih paket yang menyertakan arm64-v8a.
 19200=Aplikasi Android
 19201=Dipasang oleh Anda
 19202=Bawaan Android

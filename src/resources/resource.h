@@ -492,6 +492,7 @@
 #define IDS_APK_UPDATING                 19136
 #define IDS_APK_UPDATED                  19137
 #define IDS_APK_FILTER                   19138
+#define IDS_APK_NO_ARM64                 19139
 
 // The apps panel (gui/AppsPanel)
 #define IDS_APPS_TITLE                   19200

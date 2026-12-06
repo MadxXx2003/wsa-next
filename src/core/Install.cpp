@@ -272,6 +272,7 @@ Result<Outcome> Run(const Manifest& manifest, const Options& options, const Call
     meter.Phase(Text::Get(IDS_PHASE_CHECKING), -1);
     if (Update::AppTooOld(manifest)) return Fail(Text::Format(IDS_APP_TOO_OLD, manifest.version, manifest.app->minimum));
     const SystemInfo system = Inspect();
+    if (stop.stop_requested()) return Fail(Text::Get(IDS_CANCELED));  // Cancel while Windows was read
     log(Level::Info, Text::Format(IDS_LOG_WINDOWS, system.Version()));
     if (!system.Supported()) return Fail(Text::Format(IDS_WINDOWS_TOO_OLD, system.build, Config::kMinWindowsBuild));
     if (manifest.minWindowsBuild > system.build)

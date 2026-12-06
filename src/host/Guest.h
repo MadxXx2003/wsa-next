@@ -35,10 +35,13 @@ void Serve(std::uint32_t port, const char* peerName, const std::function<void(st
            std::stop_token stop);
 
 // One connection to the guest's vsock `port` (a SOCKET; INVALID_SOCKET when `stop` is requested or
-// `limitMs` passes): waits for WSA's VM, looked for every few seconds - `vmMissing` runs once when
-// it is not running, to start it - and for Android to listen there, the attempts paced by the
-// connect timeout. The caller has called WSAStartup. Administrator.
-std::uintptr_t ConnectWhenReady(std::uint32_t port, std::stop_token stop, unsigned limitMs, const std::function<void()>& vmMissing);
+// `limitMs` passes): waits for WSA's VM, looked for every few seconds, and for Android to listen
+// there, the attempts paced by the connect timeout. `start` runs once, to start Android: when the
+// VM is not running, or when it runs but nothing listens on `port` yet. WSA's "partially running"
+// mode keeps a VM started ahead with Android held early in its boot until an app opens, so in that
+// VM Android's services never come up by themselves. The caller has called WSAStartup.
+// Administrator.
+std::uintptr_t ConnectWhenReady(std::uint32_t port, std::stop_token stop, unsigned limitMs, const std::function<void()>& start);
 
 // Ends WSA's VM. `request` asks Android to shut down (without waiting for it); the end of the VM
 // is an HCS notification. A VM still running after `graceMs` is terminated (like a power cut).

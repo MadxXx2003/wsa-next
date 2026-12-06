@@ -83,12 +83,43 @@ for patch in "${patches[@]}"; do
 done
 
 # Google's ARM64 translator (vendor/ndk_translation, fetch_gms.sh step 4): translated code that
-# opens the host linker gets the ARM64 linker (#67). A patched file is left as it is; a translator
-# the patch was not made for stops the build.
+# opens the host linker gets the ARM64 linker (#67); zero-argument JNI calls and CheckMachineIR
+# failures no longer abort (#29); JavaVM calls with a null JNIEnv** get JNI_ERR, as in ART. A
+# patched file is left as it is; a translator the patches were not made for stops the build.
 NDK_TRANSLATION=$AOSP/vendor/ndk_translation/system/lib64/libndk_translation.so
 if [[ -f $NDK_TRANSLATION ]]; then
     ndk_patch=$(python3 "$REPO/tools/patch-ndk-translation.py" "$NDK_TRANSLATION")  # set -e stops here
     log "$ndk_patch"
+fi
+
+# The translator's guest app_process64 also exports FindNamespaceByClassLoader, for arm64 apps
+# with their own Chromium WebView (tools/app_process64_shim.c). Built with AOSP's clang for
+# aarch64, no NDK: stub libraries stand in for the guest's linux-vdso.so.1, libc.so and libdl.so.
+# The file is replaced only when it changes, so make does not reinstall it every build.
+GUEST_APP_PROCESS=$AOSP/vendor/ndk_translation/system/bin/arm64/app_process64
+if [[ -f $GUEST_APP_PROCESS ]]; then
+    clang_version=$(sed -n 's/.*ClangDefaultVersion *= *"\(clang-r[0-9a-z]*\)".*/\1/p' \
+        "$AOSP/build/soong/cc/config/global.go" | head -1)
+    CLANG=$AOSP/prebuilts/clang/host/linux-x86/${clang_version:?ClangDefaultVersion not found}/bin/clang
+    shim=$(mktemp -d)
+    printf 'void native_bridge_post_init(void) {}\n' > "$shim/vdso.c"
+    printf 'void __libc_init(void) {}\n' > "$shim/libc.c"
+    printf 'void *dlopen(void) { return 0; }\nvoid *dlsym(void) { return 0; }\nint dlclose(void) { return 0; }\n' > "$shim/libdl.c"
+    for stub in vdso:linux-vdso.so.1 libc:libc.so libdl:libdl.so; do
+        "$CLANG" --target=aarch64-linux-android35 -shared -nostdlib -fuse-ld=lld \
+            -Wl,-soname,"${stub#*:}" -o "$shim/${stub%%:*}.so" "$shim/${stub%%:*}.c"
+    done
+    "$CLANG" --target=aarch64-linux-android35 -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie \
+        -nostdlib -fno-stack-protector -fuse-ld=lld -Wl,--dynamic-linker=/system/bin/linker64 \
+        -Wl,-z,now -Wl,-z,max-page-size=16384 -Wl,--build-id=sha1 \
+        -Wl,--export-dynamic-symbol=FindNamespaceByClassLoader -Wl,--no-undefined \
+        -o "$shim/app_process64" "$REPO/tools/app_process64_shim.c" \
+        "$shim/vdso.so" "$shim/libc.so" "$shim/libdl.so"
+    if ! cmp -s "$shim/app_process64" "$GUEST_APP_PROCESS"; then
+        install -m 0755 "$shim/app_process64" "$GUEST_APP_PROCESS"
+        log "guest app_process64 exports FindNamespaceByClassLoader ($clang_version)"
+    fi
+    rm -rf "$shim"
 fi
 
 cd "$AOSP"

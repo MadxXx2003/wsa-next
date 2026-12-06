@@ -57,5 +57,8 @@ inline bool RequestHostRegistration() {
 inline constexpr wchar_t kGooglePlayIdKnownSetting[] = L"GooglePlayIdKnown";
 // A digest of the ID registered from Windows last (host/Registration.cpp); absent = never.
 inline constexpr wchar_t kGooglePlayRegisteredSetting[] = L"GooglePlayRegistered";
+// A digest of the ID Android handed over last, kept between runs. Android's data reset or a new
+// installation gives a new ID, and the registration of the old one does not cover it (#70).
+inline constexpr wchar_t kGooglePlayIdSetting[] = L"GooglePlayId";
 
 }  // namespace WN

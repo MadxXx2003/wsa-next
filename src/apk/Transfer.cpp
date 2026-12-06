@@ -225,7 +225,7 @@ void Relay(HANDLE pipe, HANDLE stopEvent, std::stop_token stop) {
     });
     const unsigned limit = query ? kQueryLimitMs : running ? kRunningLimitMs : kBootLimitMs;
     const SOCKET s = static_cast<SOCKET>(Guest::ConnectWhenReady(kInstallPort, waiting.get_token(), limit, [&] {
-        if (query) return;  // the VM ended meanwhile: not started for a question
+        if (query) return;  // Android is not started for a question
         Bt::Log("apk: starting Android");
         (void)tell(kStarting);
         (void)Install::StartAndroid();

@@ -419,6 +419,7 @@
 11046=Kopírovat adresu adb
 17066=Zkopírováno do schránky: {}
 19138=Aplikace pro Android (.apk, .apks, .apkm, .xapk)
+19139=Tato aplikace neobsahuje nativní kód pro ARM64. Vyberte balíček, který obsahuje arm64-v8a.
 19200=Aplikace pro Android
 19201=Nainstalované vámi
 19202=Součást Androidu

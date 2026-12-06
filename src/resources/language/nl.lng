@@ -419,6 +419,7 @@
 11046=Het adb-adres kopiëren
 17066=Gekopieerd naar het klembord: {}
 19138=Android-apps (.apk, .apks, .apkm, .xapk)
+19139=Deze app bevat geen native code voor ARM64. Kies een pakket met arm64-v8a.
 19200=Android-apps
 19201=Door jou geïnstalleerd
 19202=Meegeleverd met Android

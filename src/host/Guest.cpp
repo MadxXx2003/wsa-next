@@ -10,6 +10,7 @@
 #include "support/HostEvents.h"
 #include "support/Json.h"
 #include <algorithm>
+#include <mutex>
 #include <string>
 
 #pragma comment(lib, "computecore.lib")
@@ -53,7 +54,7 @@ bool ContainsNoCase(std::wstring text, std::wstring part) {
 // (watching() false) the caller looks at the VM list instead.
 class VmExitWatch {
 public:
-    VmExitWatch(const GUID& id, HANDLE event) {
+    VmExitWatch(const GUID& id, HANDLE event) : m_event(event) {
         wchar_t text[64]{};
         StringFromGUID2(id, text, 64);
         const std::wstring bare(text + 1, wcslen(text) - 2);  // HCS ids have no braces
@@ -61,7 +62,7 @@ public:
             m_system = nullptr;
             return;
         }
-        if (FAILED(HcsSetComputeSystemCallback(m_system, HcsEventOptionNone, event, &VmExitWatch::OnEvent))) {
+        if (FAILED(HcsSetComputeSystemCallback(m_system, HcsEventOptionNone, this, &VmExitWatch::OnEvent))) {
             HcsCloseComputeSystem(m_system);
             m_system = nullptr;
         }
@@ -72,6 +73,14 @@ public:
     VmExitWatch(const VmExitWatch&) = delete;
     VmExitWatch& operator=(const VmExitWatch&) = delete;
     [[nodiscard]] bool watching() const { return m_system != nullptr; }
+
+    // What HCS said about the end, once the event is set: "exited" with the notification's
+    // SystemExitStatus document (Status as an HRESULT, ExitType, Attribution such as a worker process
+    // exit, a guest crash or a failed operation), or the compute service's disconnection.
+    [[nodiscard]] std::wstring ExitDetail() const {
+        const std::scoped_lock guard(m_lock);
+        return m_detail;
+    }
 
     // Ends the compute system at once (like a power cut); its end is then notified as usual.
     bool Terminate() {
@@ -89,10 +98,37 @@ public:
 
 private:
     static void CALLBACK OnEvent(HCS_EVENT* event, void* context) {
-        if (event->Type == HcsEventSystemExited || event->Type == HcsEventServiceDisconnect) SetEvent(static_cast<HANDLE>(context));
+        if (event->Type != HcsEventSystemExited && event->Type != HcsEventServiceDisconnect) return;
+        auto* self = static_cast<VmExitWatch*>(context);
+        {
+            const std::scoped_lock guard(self->m_lock);
+            if (self->m_detail.empty()) {  // the first one is the cause
+                self->m_detail = event->Type == HcsEventSystemExited ? L"exited" : L"lost: the compute service disconnected";
+                if (event->EventData && *event->EventData) self->m_detail.append(L", ").append(event->EventData);
+            }
+        }
+        SetEvent(self->m_event);
     }
     HCS_SYSTEM m_system = nullptr;
+    HANDLE m_event;
+    mutable std::mutex m_lock;
+    std::wstring m_detail;
 };
+
+// Why WSA's VM ended, in the log (discussion #58: Android that never finishes booting). Each port's
+// thread sees the same end, so it is written once per VM.
+void LogVmExit(const GUID& vm, const VmExitWatch& watch) {
+    const std::wstring detail = watch.ExitDetail();
+    // A port without HCS's notification (it could not open the compute system) logs nothing, so it
+    // never hides the status another port got.
+    if (detail.empty()) return;
+    static std::mutex lock;
+    static GUID logged{};
+    const std::scoped_lock guard(lock);
+    if (IsEqualGUID(logged, vm)) return;
+    logged = vm;
+    Bt::Log("host: WSA VM {} {}", GuidText(vm), Utf8(detail));
+}
 
 // One connection attempt to the guest's port (blocking, at most kConnectTimeoutMs).
 SOCKET Connect(const GUID& vm, std::uint32_t port) {
@@ -202,13 +238,16 @@ void Serve(std::uint32_t port, const char* peerName, const std::function<void(st
             closesocket(s);
             Bt::Log("host: {} disconnected", peerName);
         }
-        if (!stop.stop_requested()) Bt::Log("host: WSA VM ended ({})", peerName);
+        if (!stop.stop_requested()) {
+            Bt::Log("host: WSA VM ended ({})", peerName);
+            LogVmExit(vm->id, exitWatch);
+        }
         NotifyHostChanged();
     }
     WSACleanup();
 }
 
-std::uintptr_t ConnectWhenReady(std::uint32_t port, std::stop_token stop, unsigned limitMs, const std::function<void()>& vmMissing) {
+std::uintptr_t ConnectWhenReady(std::uint32_t port, std::stop_token stop, unsigned limitMs, const std::function<void()>& start) {
     const KernelHandle stopEvent(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     const std::stop_callback onStop(stop, [event = stopEvent.get()] { SetEvent(event); });
     const ULONGLONG deadline = GetTickCount64() + limitMs;
@@ -216,14 +255,18 @@ std::uintptr_t ConnectWhenReady(std::uint32_t port, std::stop_token stop, unsign
     for (ULONGLONG now = GetTickCount64(); !stop.stop_requested() && now < deadline; now = GetTickCount64()) {
         const auto vm = FindWsaVm();
         if (!vm) {
-            if (!told && vmMissing) vmMissing();
+            if (!told && start) start();
             told = true;
             WaitForSingleObject(stopEvent.get(), static_cast<DWORD>(std::min<ULONGLONG>(kVmLookupMs, deadline - now)));
             continue;
         }
         const SOCKET s = Connect(vm->id, port);
         if (s != INVALID_SOCKET) return static_cast<std::uintptr_t>(s);
-        // Android boots (nothing listens yet): the rest of the attempt, so that retries stay paced.
+        // Nothing listens yet: Android boots, or it waits in a "partially running" VM for an app to
+        // open. Starting it continues that boot (and changes nothing in one already starting).
+        if (!told && start) start();
+        told = true;
+        // The rest of the attempt, so that retries stay paced.
         const ULONGLONG spent = GetTickCount64() - now;
         if (spent < kConnectTimeoutMs) WaitForSingleObject(stopEvent.get(), static_cast<DWORD>(kConnectTimeoutMs - spent));
     }

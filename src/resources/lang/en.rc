@@ -477,6 +477,7 @@ BEGIN
     IDS_APK_NO_BASE                  "The file holds only parts of an app (split APKs), without its base APK."
     IDS_APK_TOO_BIG                  "{} is compressed and too large to unpack here."
     IDS_APK_OTHER_PACKAGE            "{0} belongs to another app ({1})."
+    IDS_APK_NO_ARM64                 "This app has no native code for ARM64. Choose a package that includes arm64-v8a."
     IDS_APK_BUSY                     "Another app is being installed. Try again when it is done."
     IDS_APK_UPDATE_QUESTION          "Update {} on Android?"
     IDS_APK_SAME_QUESTION            "{} is already installed"

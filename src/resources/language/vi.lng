@@ -419,6 +419,7 @@
 11046=Sao chép địa chỉ adb
 17066=Đã sao chép vào bảng tạm: {}
 19138=Ứng dụng Android (.apk, .apks, .apkm, .xapk)
+19139=Ứng dụng này không có mã gốc cho ARM64. Hãy chọn gói có arm64-v8a.
 19200=Ứng dụng Android
 19201=Do bạn cài đặt
 19202=Có sẵn trong Android

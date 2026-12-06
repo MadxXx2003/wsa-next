@@ -260,9 +260,11 @@ void MainWindow::UpdateBluetoothRunning() {
     const bool running = Host::Running() && Host::BluetoothEnabled();
     const bool connected = running && Bt::AndroidConnected();
     const Core::Release::State release = Core::Release::HostVerdict();
-    // Google Play registration (host/Registration.cpp): registered from this PC, and - after the
-    // button started Android - whether the host has the ID now and opened Google's page.
-    const bool registered = !Settings::Read(kGooglePlayRegisteredSetting).empty();
+    // Google Play registration (host/Registration.cpp): registered from this PC, for the ID Android
+    // handed over last (none yet: any; a data reset or a new installation gives a new ID, #70), and -
+    // after the button started Android - whether the host has the ID now and opened Google's page.
+    const std::wstring registeredId = Settings::Read(kGooglePlayRegisteredSetting), currentId = Settings::Read(kGooglePlayIdSetting);
+    const bool registered = !registeredId.empty() && (currentId.empty() || currentId == registeredId);
     bool waiting = m_googleWaiting;
     if (waiting && Settings::ReadDword(kGooglePlayIdKnownSetting, 0) != 0) {
         waiting = false;

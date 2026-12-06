@@ -419,6 +419,7 @@
 11046=adb adresini kopyala
 17066=Panoya kopyalandı: {}
 19138=Android uygulamaları (.apk, .apks, .apkm, .xapk)
+19139=Bu uygulamada ARM64 için yerel kod yok. arm64-v8a içeren bir paket seçin.
 19200=Android uygulamaları
 19201=Sizin yükledikleriniz
 19202=Android ile gelenler

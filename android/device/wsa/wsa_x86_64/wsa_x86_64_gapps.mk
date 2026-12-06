@@ -20,17 +20,25 @@ $(call inherit-product, device/wsa/wsa_x86_64/wsa_gapps_common.mk)
 # WSA's Houdini (2023) cannot load many current ARM64 apps; it stays for 32-bit ARM.
 NDK_TRANSLATION_DIR := vendor/ndk_translation
 ifneq ($(wildcard $(NDK_TRANSLATION_DIR)/system/lib64/libndk_translation.so),)
-# libberberis_exec_region.so is built from AOSP (frameworks/libs/binary_translation).
-NDK_TRANSLATION_FILES := $(filter-out system/lib64/libberberis_exec_region.so, \
+# libberberis_exec_region.so is built from AOSP (frameworks/libs/binary_translation);
+# libndk_translation_proxy_libwebviewchromium_plat_support.so is built from source here
+# to bridge JNI_OnLoad and AwDrawFnFunctionTable instead of stubbing them as DoBadTrampoline.
+NDK_TRANSLATION_FILES := $(filter-out \
+    system/lib64/libberberis_exec_region.so \
+    system/lib64/libndk_translation_proxy_libwebviewchromium_plat_support.so, \
     $(shell cd $(NDK_TRANSLATION_DIR) && find system -type f | sort))
 PRODUCT_COPY_FILES += \
     $(foreach f,$(NDK_TRANSLATION_FILES),$(NDK_TRANSLATION_DIR)/$(f):$(f)) \
     device/wsa/wsa_x86_64/ndk_translation/ndk_translation.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/ndk_translation.rc
-PRODUCT_PACKAGES += wsa_ndk_translation32_houdini libberberis_exec_region
+PRODUCT_PACKAGES += \
+    wsa_ndk_translation32_houdini \
+    libberberis_exec_region \
+    libndk_translation_proxy_libwebviewchromium_plat_support
 PRODUCT_ARTIFACT_PATH_REQUIREMENT_ALLOWED_LIST += \
     $(NDK_TRANSLATION_FILES) \
     system/lib/libberberis_exec_region.so \
     system/lib64/libberberis_exec_region.so \
+    system/lib64/libndk_translation_proxy_libwebviewchromium_plat_support.so \
     system/etc/init/ndk_translation.rc \
     system/lib/libndk_translation.so
 # Product properties are loaded after the vendor's (libhoudini.so) and override them.

@@ -2490,7 +2490,7 @@ index 578fb899..c1a430e4 100644
 \ No newline at end of file
 +}
 diff --git a/src/microsoft/vulkan/dzn_image.c b/src/microsoft/vulkan/dzn_image.c
-index 54820288..810a2b70 100644
+index 54820288..cdc8253e 100644
 --- a/src/microsoft/vulkan/dzn_image.c
 +++ b/src/microsoft/vulkan/dzn_image.c
 @@ -90,7 +90,9 @@ dzn_image_create(struct dzn_device *device,
@@ -2663,7 +2663,54 @@ index 54820288..810a2b70 100644
     }
  
     return VK_SUCCESS;
-@@ -1001,6 +1068,38 @@ translate_swizzle(VkComponentSwizzle in, uint32_t comp)
+@@ -894,8 +961,7 @@ dzn_GetImageMemoryRequirements2(VkDevice _device,
+ {
+    VK_FROM_HANDLE(dzn_device, device, _device);
+    VK_FROM_HANDLE(dzn_image, image, pInfo->image);
+-   struct dzn_physical_device *pdev =
+-      container_of(device->vk.physical, struct dzn_physical_device, vk);
++   const bool external = image && image->vk.external_handle_types != 0;
+ 
+    vk_foreach_struct_const(sType, ext, pInfo->pNext) {
+       vk_debug_ignored_stype(sType);
+@@ -906,9 +972,9 @@ dzn_GetImageMemoryRequirements2(VkDevice _device,
+       case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS: {
+          VkMemoryDedicatedRequirements *requirements =
+             (VkMemoryDedicatedRequirements *)ext;
+-         requirements->requiresDedicatedAllocation = image->vk.external_handle_types != 0;
+-         requirements->prefersDedicatedAllocation = requirements->requiresDedicatedAllocation ||
+-            image->vk.tiling == VK_IMAGE_TILING_OPTIMAL;
++         requirements->requiresDedicatedAllocation = external;
++         requirements->prefersDedicatedAllocation =
++            external || (image && image->vk.tiling == VK_IMAGE_TILING_OPTIMAL);
+          break;
+       }
+ 
+@@ -918,12 +984,21 @@ dzn_GetImageMemoryRequirements2(VkDevice _device,
+       }
+    }
+ 
++   /* WSA's gfxstream can pass a null image while guest contexts are going away.
++    * There is no VkResult here. Return no compatible memory types for that query.
++    */
++   if (!image) {
++      pMemoryRequirements->memoryRequirements = (VkMemoryRequirements) {0};
++      return;
++   }
++
++   struct dzn_physical_device *pdev =
++      container_of(device->vk.physical, struct dzn_physical_device, vk);
+    pMemoryRequirements->memoryRequirements = (VkMemoryRequirements) {
+       .size = image->allocation_info.SizeInBytes,
+       .alignment = image->allocation_info.Alignment,
+       .memoryTypeBits =
+-         dzn_physical_device_get_mem_type_mask_for_resource(pdev, &image->desc,
+-                                                            image->vk.external_handle_types != 0),
++         dzn_physical_device_get_mem_type_mask_for_resource(pdev, &image->desc, external),
+    };
+ 
+    /*
+@@ -1001,6 +1076,38 @@ translate_swizzle(VkComponentSwizzle in, uint32_t comp)
     }
  }
  
@@ -2702,7 +2749,7 @@ index 54820288..810a2b70 100644
  static void
  dzn_image_view_prepare_srv_desc(struct dzn_image_view *iview)
  {
-@@ -1008,6 +1107,14 @@ dzn_image_view_prepare_srv_desc(struct dzn_image_view *iview)
+@@ -1008,6 +1115,14 @@ dzn_image_view_prepare_srv_desc(struct dzn_image_view *iview)
        container_of(iview->vk.base.device->physical, struct dzn_physical_device, vk);
     uint32_t plane_slice = (iview->vk.aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) ==
        VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 0;
@@ -2717,7 +2764,7 @@ index 54820288..810a2b70 100644
     bool ms = iview->vk.image->samples > 1;
     uint32_t layers_per_elem =
        (iview->vk.view_type == VK_IMAGE_VIEW_TYPE_CUBE ||
-@@ -1021,7 +1128,7 @@ dzn_image_view_prepare_srv_desc(struct dzn_image_view *iview)
+@@ -1021,7 +1136,7 @@ dzn_image_view_prepare_srv_desc(struct dzn_image_view *iview)
        .Format =
           dzn_image_get_dxgi_format(pdev, iview->vk.format,
                                     iview->vk.usage & ~VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
@@ -2726,7 +2773,7 @@ index 54820288..810a2b70 100644
     };
  
     D3D12_SHADER_COMPONENT_MAPPING swz[] = {
-@@ -1152,6 +1259,26 @@ dzn_image_view_prepare_srv_desc(struct dzn_image_view *iview)
+@@ -1152,6 +1267,26 @@ dzn_image_view_prepare_srv_desc(struct dzn_image_view *iview)
  
     default: UNREACHABLE("Invalid view type");
     }
@@ -2753,7 +2800,7 @@ index 54820288..810a2b70 100644
  }
  
  static void
-@@ -1406,6 +1533,9 @@ dzn_image_view_destroy(struct dzn_image_view *iview,
+@@ -1406,6 +1541,9 @@ dzn_image_view_destroy(struct dzn_image_view *iview,
  
     dzn_device_descriptor_heap_free_slot(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, iview->srv_bindless_slot);
     dzn_device_descriptor_heap_free_slot(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, iview->uav_bindless_slot);
@@ -2763,7 +2810,7 @@ index 54820288..810a2b70 100644
  
     vk_image_view_finish(&iview->vk);
     vk_free2(&device->vk.alloc, pAllocator, iview);
-@@ -1426,8 +1556,29 @@ dzn_image_view_create(struct dzn_device *device,
+@@ -1426,8 +1564,29 @@ dzn_image_view_create(struct dzn_device *device,
  
     dzn_image_view_init(device, iview, pCreateInfo);
  

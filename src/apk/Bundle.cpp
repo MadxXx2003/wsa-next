@@ -14,11 +14,13 @@ constexpr char kManifest[] = "AndroidManifest.xml";
 constexpr char kResources[] = "resources.arsc";
 constexpr std::uint64_t kMaxManifest = 16ULL << 20, kMaxResources = 256ULL << 20;
 
-// The ABIs of WSA's Android, best first. On x64: native x86-64 and x86, then ARM through the
-// translator. On ARM64 only ARM runs: there is no x86 translator in WSA for Windows on ARM.
+// The ABIs of WSA's Android, best first. The ARM64 product has a 64-bit-only Android userspace.
+// On x64, Android runs x86-64 and x86 natively and translates ARM code.
 #if defined(_M_ARM64)
-constexpr std::array<std::wstring_view, 3> kAbis = {L"arm64_v8a", L"armeabi_v7a", L"armeabi"};
-constexpr std::array<std::wstring_view, 6> kOtherAbis = {L"x86_64", L"x86", L"mips", L"mips64", L"riscv64", L"loongarch64"};
+constexpr std::array<std::wstring_view, 1> kAbis = {L"arm64_v8a"};
+constexpr std::array<std::wstring_view, 8> kOtherAbis = {
+    L"armeabi_v7a", L"armeabi", L"x86_64", L"x86", L"mips", L"mips64", L"riscv64", L"loongarch64"
+};
 #else
 constexpr std::array<std::wstring_view, 5> kAbis = {L"x86_64", L"x86", L"arm64_v8a", L"armeabi_v7a", L"armeabi"};
 constexpr std::array<std::wstring_view, 4> kOtherAbis = {L"mips", L"mips64", L"riscv64", L"loongarch64"};
@@ -54,11 +56,36 @@ std::wstring SplitAbi(const std::wstring& split) {
     return {};
 }
 
+#if defined(_M_ARM64)
+enum class NativeAbi { None, Other, Arm64 };
+
+// Standalone and base APKs can carry native code without an ABI split name.
+NativeAbi FindNativeAbi(const Zip& apk) {
+    NativeAbi result = NativeAbi::None;
+    for (const ZipEntry& entry : apk.Entries()) {
+        std::string_view path = entry.name;
+        if (!path.starts_with("lib/")) continue;
+        path.remove_prefix(4);
+        const auto slash = path.find('/');
+        if (slash == std::string_view::npos || slash == 0) continue;
+        const auto filename = path.substr(slash + 1);
+        if (!filename.starts_with("lib") || !filename.ends_with(".so") ||
+            filename.find('/') != std::string_view::npos) continue;
+        if (path.substr(0, slash) == "arm64-v8a") return NativeAbi::Arm64;
+        result = NativeAbi::Other;
+    }
+    return result;
+}
+#endif
+
 struct Candidate {
     std::string entry;  // empty: the file
     ManifestInfo manifest;
     std::uint64_t size = 0;
     std::wstring arscLabel;
+#if defined(_M_ARM64)
+    NativeAbi nativeAbi = NativeAbi::None;
+#endif
 };
 
 Result<Candidate> ReadApk(const Zip& apk, std::string entry, std::uint64_t size) {
@@ -69,6 +96,9 @@ Result<Candidate> ReadApk(const Zip& apk, std::string entry, std::uint64_t size)
     auto info = ParseManifest(*bytes);
     if (!info) return std::unexpected(info.error());
     Candidate c{std::move(entry), std::move(*info), size, {}};
+#if defined(_M_ARM64)
+    c.nativeAbi = FindNativeAbi(apk);
+#endif
     // The app's name is the base APK's: a split's resources are not read.
     if (c.manifest.split.empty() && c.manifest.label.empty() && c.manifest.labelResource != 0) {
         if (const ZipEntry* resources = apk.Find(kResources)) {
@@ -173,15 +203,28 @@ Result<Bundle> Bundle::Open(const std::filesystem::path& file) {
     if (bundle.label.empty() || bundle.label.starts_with(L"@")) bundle.label = bundle.package;
     bundle.parts.push_back({false, L"base.apk", baseApk.entry, baseApk.size});
     std::vector<std::wstring> splits;
+#if defined(_M_ARM64)
+    bool hasNative = baseApk.nativeAbi != NativeAbi::None;
+    bool hasArm64 = baseApk.nativeAbi == NativeAbi::Arm64;
+#endif
     for (const Candidate& c : apks) {
         if (c.manifest.split.empty()) continue;
         if (c.manifest.package != bundle.package) return Fail(Text::Format(IDS_APK_OTHER_PACKAGE, FromUtf8(c.entry), c.manifest.package));
         const std::wstring splitAbi = SplitAbi(c.manifest.split);
+#if defined(_M_ARM64)
+        hasNative |= !splitAbi.empty() || c.nativeAbi != NativeAbi::None;
+#endif
         if (!splitAbi.empty() && splitAbi != abi) continue;
         if (std::ranges::find(splits, c.manifest.split) != splits.end()) continue;
+#if defined(_M_ARM64)
+        hasArm64 |= c.nativeAbi == NativeAbi::Arm64 || (c.nativeAbi == NativeAbi::None && !splitAbi.empty());
+#endif
         splits.push_back(c.manifest.split);
         bundle.parts.push_back({false, SafeName(L"split_" + c.manifest.split + L".apk"), c.entry, c.size});
     }
+#if defined(_M_ARM64)
+    if (hasNative && !hasArm64) return Fail(Text::Get(IDS_APK_NO_ARM64));
+#endif
     std::vector<std::wstring> names;
     for (const Expansion& e : expansions) {
         if (e.name.empty() || std::ranges::find(names, e.name) != names.end()) continue;

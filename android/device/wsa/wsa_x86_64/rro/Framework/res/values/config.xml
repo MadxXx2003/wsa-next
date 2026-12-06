@@ -21,4 +21,11 @@
     <!-- The PC's modem gives Android a SIM, a network and SMS, but no calls (a laptop's modem
          has no voice path): apps see a device that sends messages and does not dial. -->
     <bool name="config_voice_capable">false</bool>
+
+    <!-- Android renders at the Windows monitor's refresh rate. WSAHwc reports one mode per
+         display, the monitor's own. AOSP's default of 60 Hz capped rendering to the largest
+         divisor of that mode at or below 60: 48 frames on a 144 Hz monitor (#76). Without a
+         default rate the peak rate has to be set (DisplayModeDirector); 1000 limits no monitor. -->
+    <integer name="config_defaultRefreshRate">0</integer>
+    <integer name="config_defaultPeakRefreshRate">1000</integer>
 </resources>

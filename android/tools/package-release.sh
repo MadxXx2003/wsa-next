@@ -133,16 +133,17 @@ done
 # ARM64 (Snapdragon X, whose Oryon cores run no 32-bit code, #24): Microsoft's vendor image has
 # 32-bit-only services. The audio HAL service is replaced by AOSP's built 64-bit (--vendor-audio,
 # device/wsa/wsa_arm64/wsa_arm64.mk), keeping its SELinux label, mode and owner; omx and cas have
-# no 64-bit build here and are taken out (their init scripts and VINTF entries), so nothing waits
-# for them. The image is AOSP ext4 with shared blocks and almost no free space: it is grown, its
-# blocks unshared, edited and shrunk again.
+# no 64-bit build here and are taken out (their init scripts and VINTF entries). Enable Codec2
+# as the software codec path. Microsoft's build.prop otherwise hides every Codec2 component
+# from MediaCodecList. The image is AOSP ext4 with shared blocks and almost no free space:
+# it is grown, its blocks unshared, edited and shrunk again.
 VENDOR=$WSA/vendor.vhdx
 VENDOR_RC=/etc/init/init.windows_$([[ $ARCH == arm64 ]] && echo arm64 || echo x86_64).rc
 vendor_in=$(sha256sum "$VENDOR" | cut -d' ' -f1)
 vendor_key=$vendor_in
 if [[ $ARCH == arm64 ]]; then
     [[ -f $VENDOR_AUDIO ]] || { echo "--vendor-audio (64-bit android.hardware.audio.service) is required for arm64" >&2; exit 2; }
-    vendor_key="$vendor_in $(sha256sum "$VENDOR_AUDIO" | cut -d' ' -f1) arm64-vendor-1"
+    vendor_key="$vendor_in $(sha256sum "$VENDOR_AUDIO" | cut -d' ' -f1) arm64-vendor-2"
 fi
 # Replaces a file and keeps the original's mode, owner and SELinux label.
 vendor_replace() {
@@ -161,6 +162,25 @@ sif $path gid $gid
 ea_set -f $WORK/label.bin $path security.selinux
 EOF
     rm -f "$WORK/label.bin"
+}
+vendor_enable_arm64_codec2() {
+    local img=$1 written
+    debugfs -R 'cat /build.prop' "$img" 2>/dev/null > "$WORK/vendor-build.prop"
+    [[ -s $WORK/vendor-build.prop ]] || { echo "vendor: cannot read build.prop" >&2; exit 1; }
+    awk '
+        /^[[:space:]]*debug\.stagefright\.ccodec[[:space:]]*=/ { ++settings; next }
+        { print }
+        END {
+            if (settings > 1) {
+                print "vendor: duplicate debug.stagefright.ccodec setting" > "/dev/stderr"
+                exit 1
+            }
+            print "debug.stagefright.ccodec=4"
+        }
+    ' "$WORK/vendor-build.prop" > "$WORK/vendor-codec2.prop"
+    vendor_replace "$img" /build.prop "$WORK/vendor-codec2.prop"
+    written=$(debugfs -R 'cat /build.prop' "$img" 2>/dev/null)
+    [[ $written == "$(cat "$WORK/vendor-codec2.prop")" ]] || { echo "vendor: build.prop verification failed" >&2; exit 1; }
 }
 if [[ -f $OUT/.vendor/vendor.vhdx && $(cat "$OUT/.vendor/source" 2>/dev/null) == "$vendor_key" ]]; then
     VENDOR=$OUT/.vendor/vendor.vhdx
@@ -193,6 +213,7 @@ EOF
                  /etc/vintf/manifest/android.hardware.cas@1.2-service.xml; do
             debugfs -w -R "rm $f" "$WORK/vendor.img" >/dev/null 2>&1
         done
+        vendor_enable_arm64_codec2 "$WORK/vendor.img"
         # Back to the original size plus 2 MB, so that the disk stays as small as Microsoft's.
         resize2fs "$WORK/vendor.img" $((blocks + 512)) >/dev/null 2>&1 || { echo "vendor: shrinking failed" >&2; exit 1; }
         truncate -s $(((blocks + 512) * 4096)) "$WORK/vendor.img"

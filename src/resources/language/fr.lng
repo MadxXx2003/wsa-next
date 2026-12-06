@@ -419,6 +419,7 @@
 11046=Copier l'adresse adb
 17066=Copié dans le Presse-papiers : {}
 19138=Applications Android (.apk, .apks, .apkm, .xapk)
+19139=Cette application ne contient pas de code natif pour ARM64. Choisissez un paquet qui inclut arm64-v8a.
 19200=Applications Android
 19201=Installées par vous
 19202=Fournies avec Android

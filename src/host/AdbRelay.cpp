@@ -47,6 +47,9 @@ void Pump(SOCKET from, SOCKET to) {
 // which ends the blocking calls.
 void Session(SOCKET client, std::stop_token stop) {
     const bool running = Guest::FindWsaVm().has_value();
+    // adbd starts before Android's boot pauses in a "partially running" VM (see ConnectWhenReady),
+    // so it answers there while the rest of Android waits for an app: started here too.
+    if (running) (void)Install::StartAndroid();
     const auto vm = static_cast<SOCKET>(Guest::ConnectWhenReady(kAdbdPort, stop, running ? kRunningLimitMs : kBootLimitMs, [] {
         (void)Install::StartAndroid();  // "adb connect" starts Android as an app would
     }));
