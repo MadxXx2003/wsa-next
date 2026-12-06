@@ -121,6 +121,11 @@ assert "if (!mActivated.load())" in commands
 assert "CoreResetResponse(resetConfig ? 0x01 : 0x00)" in commands
 assert "StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02)" in commands
 assert "mConfigParameters.find(id)" in commands
+assert "DefaultNciConfigValue(id)" in commands
+assert "{0x02, {0x01}}" in hal_source
+assert "{0x03, {0x02}}" in hal_source
+assert "{0x08, {0x00}}" in hal_source
+assert "{0x09, {0xFF}}" in hal_source
 assert "HandleCommand(packet)" in nci_worker and "HandleData(packet)" in nci_worker
 assert "mNciQueue.emplace_back(data)" in write_body
 assert "HandleCommand(packet)" not in write_body and "HandleData(packet)" not in write_body
