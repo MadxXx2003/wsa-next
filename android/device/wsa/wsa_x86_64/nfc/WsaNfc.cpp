@@ -78,11 +78,15 @@ void LogNciPacket(const char* direction, std::span<const std::uint8_t> packet) {
     if (messageType == WN::Nfc::Nci::kMessageData) {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                             "%s NCI DATA conn=%u pbf=%u payload=%u",
-                            direction, groupOrConnection, (packet[0] & 0x10) != 0, packet[2]);
+                            direction, static_cast<unsigned>(groupOrConnection),
+                            static_cast<unsigned>((packet[0] & 0x10) != 0),
+                            static_cast<unsigned>(packet[2]));
     } else {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                             "%s NCI CTRL mt=0x%02X gid=%u oid=0x%02X payload=%u",
-                            direction, messageType, groupOrConnection, opcode, packet[2]);
+                            direction, static_cast<unsigned>(messageType),
+                            static_cast<unsigned>(groupOrConnection),
+                            static_cast<unsigned>(opcode), static_cast<unsigned>(packet[2]));
     }
 }
 
