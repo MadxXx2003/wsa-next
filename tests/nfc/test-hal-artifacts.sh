@@ -117,6 +117,7 @@ assert "SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT" in open_body
 assert "duplicateAttempt" not in open_body
 assert "protocol18092Active = kUnsupported" in config
 assert "discoveryListenBPrime = kUnsupported" in config
+assert "nfaPollBailOutMode = true" in config
 assert "PRE_DISCOVER_CPLT" not in pre_discover
 assert "fromServiceSpecificError" in pre_discover
 assert "PollReaderState()" not in commands
