@@ -43,6 +43,9 @@ constexpr std::uint8_t kRfGetListenModeRouting = 0x02;
 constexpr std::uint8_t kNfceeGroup = 0x02;
 constexpr std::uint8_t kNfceeDiscover = 0x00;
 constexpr std::uint8_t kNfceeModeSet = 0x01;
+constexpr std::uint8_t kProprietaryGroup = 0x0F;
+constexpr std::uint8_t kAndroidOid = 0x0C;
+constexpr std::uint8_t kAndroidGetCaps = 0x00;
 
 bool SendAll(int fd, std::span<const std::uint8_t> bytes) {
     std::size_t sent = 0;
@@ -1075,6 +1078,23 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
             return;
         }
+    }
+
+    if (packet.groupOrConnection == kProprietaryGroup && packet.opcode == kAndroidOid) {
+        if (!packet.payload.empty() && packet.payload[0] == kAndroidGetCaps) {
+            // No Android-specific NFCC extensions are implemented. Report a
+            // successful, empty capability list so Android does not infer
+            // observe-mode, polling-frame, or exit-frame support.
+            const std::array<std::uint8_t, 5> response{
+                kAndroidGetCaps, 0x00, 0x00, 0x00, 0x00};
+            SendNci(Control(kMessageResponse, kProprietaryGroup, kAndroidOid, response));
+        } else {
+            const std::uint8_t subOpcode = packet.payload.empty() ? 0x00 : packet.payload[0];
+            const std::array<std::uint8_t, 5> response{
+                subOpcode, 0x09, 0x00, 0x00, 0x00};
+            SendNci(Control(kMessageResponse, kProprietaryGroup, kAndroidOid, response));
+        }
+        return;
     }
 
     if (packet.groupOrConnection == kNfceeGroup) {
