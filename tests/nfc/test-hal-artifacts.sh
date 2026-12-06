@@ -124,6 +124,8 @@ assert "nfaPollBailOutMode = true" in config
 assert "NFA_MAX_EE_SUPPORTED=0x00" in nfc_config
 assert "POLLING_TECH_MASK=0x01" in nfc_config
 assert "P2P_LISTEN_TECH_MASK=0x00" in nfc_config
+assert "HOST_LISTEN_TECH_MASK=0x00" in nfc_config
+assert "UICC_LISTEN_TECH_MASK=0x00" in nfc_config
 assert "NFA_MAX_EE_SUPPORTED=0x00" in nfc_config
 assert "nfc/libnfc-nci.conf:$(TARGET_COPY_OUT_PRODUCT)/etc/libnfc-nci.conf" in product_config
 assert "PRE_DISCOVER_CPLT" not in pre_discover
