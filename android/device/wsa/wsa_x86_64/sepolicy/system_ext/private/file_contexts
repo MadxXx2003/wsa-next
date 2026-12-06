@@ -10,3 +10,4 @@
 /system_ext/bin/wsa-magisk    u:object_r:wsa_magisk_exec:s0
 /data/adb/wsa-magisk(/.*)?    u:object_r:wsa_magisk_data_file:s0
 /system_ext/bin/wsa-touch    u:object_r:wsa_touch_exec:s0
+/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0
