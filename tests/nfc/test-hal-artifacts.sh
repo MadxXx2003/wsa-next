@@ -87,7 +87,7 @@ assert "StopSession(true)" in close
 assert "CLOSE_CPLT" in stop_session
 assert stop_session.index("SendEvent(NfcEvent::CLOSE_CPLT") < stop_session.index("mCallback.reset()")
 assert "duplicateAttempt < 3" in hal_source
-assert "duplicateAttempt %u/3" in hal_source
+assert "duplicate attempt %u/3" in hal_source
 print("[nfc-artifact-test] PASS: AIDL init/close ordering, callback release and duplicate-open fallback")
 
 # Validate the SELinux source policy and the runtime injection path together.
