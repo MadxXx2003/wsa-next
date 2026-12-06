@@ -1045,10 +1045,6 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 return;
             }
-            if (!mCardReady.load()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1)); // activation failed
-                return;
-            }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mActivated = true;
             SendNci(TypeAActivatedNotification());
