@@ -251,10 +251,10 @@ void WsaNfc::AcceptLoop() {
         const std::array<std::uint8_t, 0> empty{};
         Frame frame;
         constexpr std::array<std::uint8_t, 4> expectedHello{'P', 'C', 'S', 'C'};
-        if (!SendFrameLocked(Type::Hello, empty) || !ReceiveFrameLocked(frame, 5000) ||
+        if (!SendFrameLocked(Type::Hello, empty) || !ReceiveFrameLocked(frame, 2000) ||
             frame.type != Type::Hello ||
             !std::equal(frame.payload.begin(), frame.payload.end(), expectedHello.begin(), expectedHello.end()) ||
-            !ReceiveFrameLocked(frame, 5000) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
+            !ReceiveFrameLocked(frame, 2000) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "Windows PC/SC bridge handshake failed");
             DropBridgeLocked();
             continue;
@@ -318,7 +318,7 @@ bool WsaNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::u
     }
 
     Frame frame;
-    if (!ReceiveFrameLocked(frame, 5000) || frame.type != Type::ApduResponse || frame.payload.size() < 4) {
+    if (!ReceiveFrameLocked(frame, 2000) || frame.type != Type::ApduResponse || frame.payload.size() < 4) {
         DropBridgeLocked();
         return false;
     }
@@ -1126,6 +1126,10 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
         if (packet.opcode == kNfceeDiscover) {
             if (packet.payload.size() != 1) {
                 SendNci(StatusResponse(kNfceeGroup, packet.opcode, 0x02));
+                return;
+            }
+            if (packet.payload[0] > 0x01) {
+                SendNci(StatusResponse(kNfceeGroup, packet.opcode, 0x09));
                 return;
             }
             const std::array<std::uint8_t, 2> response{0x00, 0x00}; // no NFCEEs
