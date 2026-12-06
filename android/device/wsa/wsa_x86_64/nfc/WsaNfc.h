@@ -80,7 +80,10 @@ private:
     std::atomic_bool mIsoDepPollMapped{true};
     std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
-        {0x01, {0x01}},       // CON_DISCOVERY_PARAM: NFC-A/B/F poll
+        {0x02, {0x01}},       // CON_DISCOVERY_PARAM
+        {0x03, {0x02}},       // POWER_STATE
+        {0x08, {0x00}},       // PA_BAIL_OUT
+        {0x09, {0xFF}},       // PA_DEVICES_LIMIT
     };
     std::atomic_bool mActivated{false};
     std::thread mPollThread;
