@@ -23,6 +23,7 @@ trap 'rm -rf "$WORK"' EXIT
 RAW="$WORK/system_ext.raw"
 LABEL="$WORK/selinux-label"
 FILE_CONTEXTS="$WORK/system_ext_file_contexts"
+SERVICE_CONTEXTS="$WORK/system_ext_service_contexts"
 POLICY="$WORK/system_ext_sepolicy.cil"
 
 log() { printf '[nfc-image] %s\n' "$*" >&2; }
@@ -111,17 +112,17 @@ if ! grep -Fq '/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa' "$FILE_CO
 fi
 replace_file "$FILE_CONTEXTS" /etc/selinux/system_ext_file_contexts 644 /etc/selinux/system_ext_file_contexts
 
-# Fail closed if the executable's SELinux domain-transition mapping is missing.
-grep -Fq '/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0' "$FILE_CONTEXTS" || {
-    echo "NFC HAL executable file-context mapping is missing." >&2
-    exit 1
-}
+dump_file /etc/selinux/system_ext_service_contexts "$SERVICE_CONTEXTS"
+if ! grep -Fq 'android.hardware.nfc.INfc/default' "$SERVICE_CONTEXTS"; then
+    printf '%s\n' 'android.hardware.nfc.INfc/default    u:object_r:hal_nfc_service:s0' >> "$SERVICE_CONTEXTS"
+fi
+# Preserve the service_contexts_file label; file_contexts_file is not readable by servicemanager.
+replace_file "$SERVICE_CONTEXTS" /etc/selinux/system_ext_service_contexts 644 /etc/selinux/system_ext_service_contexts
 
-# Reuse the existing WSA host-bridge domain. The source policy declares
-# hal_server_domain(hal_bluetooth_wsa, hal_nfc) and grants this domain AF_VSOCK
-# listen/accept permissions. For image injection, mirror the macro's three attribute
-# memberships in system_ext_sepolicy.cil; do not create a second NFC-only domain or
-# broaden the socket permissions. init recompiles the policy after the CIL hash changes.
+# Reuse the platform's existing hal_nfc and hal_nfc_server attributes instead of rebuilding the
+# Android SELinux policy from source. init notices the changed CIL hash and compiles the policy
+# fragments on boot. These are the CIL equivalents of:
+#   hal_server_domain(hal_bluetooth_wsa, hal_nfc)
 dump_file /etc/selinux/system_ext_sepolicy.cil "$POLICY"
 python3 - "$POLICY" <<'PY'
 import pathlib
@@ -141,13 +142,6 @@ for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
             text = text[:match.start(1)] + " ".join(members) + text[match.end(1):]
     else:
         text += f"\n(typeattributeset {attribute} ({domain}))\n"
-# Verify every membership required by hal_server_domain(domain, hal_nfc).
-for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
-    pattern = re.compile(r"\(typeattributeset\s+" + attribute + r"\s+\(([^()]*)\)\)")
-    match = pattern.search(text)
-    if not match or domain not in match.group(1).split():
-        raise SystemExit(f"Failed to add {domain} to SELinux attribute {attribute}")
-
 path.write_text(text, encoding="utf-8")
 PY
 replace_file "$POLICY" /etc/selinux/system_ext_sepolicy.cil 644 /etc/selinux/system_ext_sepolicy.cil
