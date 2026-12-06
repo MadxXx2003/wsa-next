@@ -897,17 +897,14 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             // NCI defines ISO-DEP -> ISO-DEP as the default poll mapping.
             // Only an explicit ISO-DEP poll mapping overrides that default.
             bool isoDepPollMapped = true;
-            bool isoDepPollMappingSpecified = false;
             for (std::size_t i = 0, offset = 1; i < count; ++i, offset += 3) {
                 const std::uint8_t protocol = packet.payload[offset];
                 const std::uint8_t mode = packet.payload[offset + 1];
                 const std::uint8_t rfInterface = packet.payload[offset + 2];
                 if (protocol == kProtocolIsoDep && (mode & 0x01) != 0) {
-                    isoDepPollMappingSpecified = true;
                     isoDepPollMapped = rfInterface == kRfInterfaceIsoDep;
                 }
             }
-            (void)isoDepPollMappingSpecified;
             mIsoDepPollMapped = isoDepPollMapped;
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             return;
