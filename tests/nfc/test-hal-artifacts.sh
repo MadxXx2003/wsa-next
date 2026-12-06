@@ -134,8 +134,8 @@ assert "kAndroidGetCaps" in hal_source
 assert "CoreResetResponse(resetConfig ? 0x01 : 0x00)" in commands
 assert "mConfigParameters.find(id)" in commands
 assert "length != found->second.size()" in commands
-assert "{0x01, {0x03}}" in hal_header
-assert "{0x08, {0x01}}" in hal_header
+assert "{0x01, {0x01}}" in hal_header
+assert "{0x08, {0x00}}" in hal_header
 assert "id == 0x01" in commands
 assert "packet.payload.size() != 4" in commands
 assert "type > 0x03" in commands
