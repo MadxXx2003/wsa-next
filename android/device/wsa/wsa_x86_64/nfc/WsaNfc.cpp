@@ -47,10 +47,24 @@ bool SendAll(int fd, std::span<const std::uint8_t> bytes) {
     return true;
 }
 
-bool ReceiveAll(int fd, std::span<std::uint8_t> bytes) {
+bool ReceiveAll(int fd, std::span<std::uint8_t> bytes, int timeoutMs) {
     std::size_t received = 0;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeoutMs);
     while (received < bytes.size()) {
-        const ssize_t count = TEMP_FAILURE_RETRY(::recv(fd, bytes.data() + received, bytes.size() - received, 0));
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now()).count();
+        if (remaining <= 0) return false;
+
+        pollfd descriptor{};
+        descriptor.fd = fd;
+        descriptor.events = POLLIN;
+        const int ready = TEMP_FAILURE_RETRY(
+            ::poll(&descriptor, 1, static_cast<int>(remaining)));
+        if (ready <= 0 || !(descriptor.revents & (POLLIN | POLLHUP))) return false;
+
+        const ssize_t count = TEMP_FAILURE_RETRY(
+            ::recv(fd, bytes.data() + received, bytes.size() - received, 0));
         if (count <= 0) return false;
         received += static_cast<std::size_t>(count);
     }
@@ -144,10 +158,10 @@ bool WsaNfc::SendFrameLocked(Type type, std::span<const std::uint8_t> payload) {
     return !bytes.empty() && SendAll(mBridgeFd, bytes);
 }
 
-bool WsaNfc::ReceiveFrameLocked(Frame& frame) {
+bool WsaNfc::ReceiveFrameLocked(Frame& frame, int timeoutMs) {
     if (mBridgeFd < 0) return false;
     std::array<std::uint8_t, WN::Nfc::Wire::kHeaderSize> header{};
-    if (!ReceiveAll(mBridgeFd, header)) return false;
+    if (!ReceiveAll(mBridgeFd, header, timeoutMs)) return false;
     if (!std::equal(WN::Nfc::Wire::kMagic.begin(), WN::Nfc::Wire::kMagic.end(), header.begin()) ||
         header[4] != WN::Nfc::Wire::kVersion || header[5] < 1 || header[5] > 6) return false;
 
@@ -159,7 +173,7 @@ bool WsaNfc::ReceiveFrameLocked(Frame& frame) {
 
     frame.type = static_cast<Type>(header[5]);
     frame.payload.resize(length);
-    return frame.payload.empty() || ReceiveAll(mBridgeFd, frame.payload);
+    return frame.payload.empty() || ReceiveAll(mBridgeFd, frame.payload, timeoutMs);
 }
 
 bool WsaNfc::StartBridge() {
@@ -226,10 +240,10 @@ void WsaNfc::AcceptLoop() {
         const std::array<std::uint8_t, 0> empty{};
         Frame frame;
         constexpr std::array<std::uint8_t, 4> expectedHello{'P', 'C', 'S', 'C'};
-        if (!SendFrameLocked(Type::Hello, empty) || !ReceiveFrameLocked(frame) ||
+        if (!SendFrameLocked(Type::Hello, empty) || !ReceiveFrameLocked(frame, 5000) ||
             frame.type != Type::Hello ||
             !std::equal(frame.payload.begin(), frame.payload.end(), expectedHello.begin(), expectedHello.end()) ||
-            !ReceiveFrameLocked(frame) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
+            !ReceiveFrameLocked(frame, 5000) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "Windows PC/SC bridge handshake failed");
             DropBridgeLocked();
             continue;
@@ -264,7 +278,7 @@ bool WsaNfc::PollReaderStateLocked(bool& ready) {
     const std::array<std::uint8_t, 0> empty{};
     Frame frame;
     if (!SendFrameLocked(Type::ReaderState, empty) ||
-        !ReceiveFrameLocked(frame) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
+        !ReceiveFrameLocked(frame, 2000) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
         ready = false;
         DropBridgeLocked();
         return false;
@@ -293,7 +307,7 @@ bool WsaNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::u
     }
 
     Frame frame;
-    if (!ReceiveFrameLocked(frame) || frame.type != Type::ApduResponse || frame.payload.size() < 4) {
+    if (!ReceiveFrameLocked(frame, 10000) || frame.type != Type::ApduResponse || frame.payload.size() < 4) {
         DropBridgeLocked();
         return false;
     }
@@ -414,23 +428,25 @@ bool WsaNfc::StopSession(bool notifyClient) {
     }
 
     mStopPoll = true;
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "session cleanup: waiting for poll thread");
-    if (mPollThread.joinable()) mPollThread.join();
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "session cleanup: poll thread stopped");
-
     mDiscoveryActive = false;
     mTargetAnnounced = false;
     mTargetSleeping = false;
     mIsoDepPollMapped = false;
     mActivated = false;
 
+    // Close/shutdown the transport before joining workers. Bounded receives let
+    // an in-flight bridge read unwind instead of making close() wait forever.
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "session cleanup: stopping PC/SC bridge");
     StopBridge();
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "session cleanup: PC/SC bridge stopped");
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "session cleanup: waiting for poll thread");
+    if (mPollThread.joinable()) mPollThread.join();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "session cleanup: poll thread stopped");
 
     if (notifyClient) {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
