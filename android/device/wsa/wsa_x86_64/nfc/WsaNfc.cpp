@@ -469,9 +469,10 @@ bool WsaNfc::StopSession(bool notifyClient) {
     }
     mNciQueueCondition.notify_all();
     mDiscoveryActive = false;
+    mTypeAPollEnabled = false;
     mTargetAnnounced = false;
     mTargetSleeping = false;
-    mIsoDepPollMapped = false;
+    mIsoDepPollMapped = true;
     mActivated = false;
 
     // Close/shutdown the transport before joining workers. Bounded receives let
@@ -540,9 +541,10 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
 
     if (alreadyOpened) {
         mDiscoveryActive = false;
+        mTypeAPollEnabled = false;
         mTargetAnnounced = false;
         mTargetSleeping = false;
-        mIsoDepPollMapped = false;
+        mIsoDepPollMapped = true;
         mActivated = false;
         {
             std::lock_guard<std::mutex> lock(mNciQueueMutex);
@@ -574,9 +576,10 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
         mPendingData.Reset();
     }
     mDiscoveryActive = false;
+    mTypeAPollEnabled = false;
     mTargetAnnounced = false;
     mTargetSleeping = false;
-    mIsoDepPollMapped = false;
+    mIsoDepPollMapped = true;
     mActivated = false;
     mPollThread = std::thread(&WsaNfc::PollLoop, this);
     mNciThread = std::thread(&WsaNfc::NciLoop, this);
@@ -684,9 +687,10 @@ ndk::ScopedAStatus WsaNfc::powerCycle() {
     // A virtual power cycle resets NFCC protocol state, not the Windows PC/SC
     // transport. The framework will issue CORE_RESET/CORE_INIT again.
     mDiscoveryActive = false;
+    mTypeAPollEnabled = false;
     mTargetAnnounced = false;
     mTargetSleeping = false;
-    mIsoDepPollMapped = false;
+    mIsoDepPollMapped = true;
     mActivated = false;
     if (!SendEventAsync(callback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
         return ndk::ScopedAStatus::fromServiceSpecificError(
@@ -853,6 +857,10 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
         case kRfDiscoverMap: {
             // RF_DISCOVER_MAP_CMD: count followed by (protocol, mode, interface)
             // triplets. Only ISO-DEP over the poll interface is implemented.
+            if (mDiscoveryActive.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
+                return;
+            }
             if (packet.payload.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
@@ -874,10 +882,6 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 }
             }
             mIsoDepPollMapped = isoDepPollMapped;
-            if (!isoDepPollMapped) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
-                return;
-            }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             return;
         }
@@ -902,26 +906,38 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                     typeAPollRequested = true;
                 }
             }
-            if (!mIsoDepPollMapped.load() || !typeAPollRequested) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+            if (mDiscoveryActive.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA0)); // discovery already started
                 return;
             }
 
-            // NCI command response must not wait for the Windows PC/SC reader.
-            // The independent poll thread reports RF_DISCOVER_NTF when a card appears.
+            // The NFCC accepts the requested discovery configuration but only
+            // polls the synthetic Type-A target when Type-A passive poll and the
+            // ISO-DEP poll mapping are both enabled.
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
             mTargetSleeping = false;
+            mTypeAPollEnabled = typeAPollRequested && mIsoDepPollMapped.load();
             mDiscoveryActive = true;
             return;
         }
         case kRfDiscoverSelect:
-            if (packet.payload.size() != 3 || packet.payload[0] != 0x01 ||
-                packet.payload[1] != kProtocolIsoDep ||
-                packet.payload[2] != kRfInterfaceIsoDep ||
-                !mIsoDepPollMapped.load() || !mDiscoveryActive.load() ||
-                !mTargetAnnounced.load() || !mCardReady.load()) {
+            if (!mDiscoveryActive.load() || !mTargetAnnounced.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
+                return;
+            }
+            if (packet.payload.size() != 3) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+            if (packet.payload[0] != 0x01 || packet.payload[1] != kProtocolIsoDep ||
+                packet.payload[2] != kRfInterfaceIsoDep || !mIsoDepPollMapped.load() ||
+                !mTypeAPollEnabled.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+                return;
+            }
+            if (!mCardReady.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1)); // activation failed
                 return;
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
@@ -929,11 +945,20 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             SendNci(TypeAActivatedNotification());
             return;
         case kRfDeactivate: {
-            if (packet.payload.size() != 1 || packet.payload[0] > 0x02) {
+            if (packet.payload.size() != 1) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
             const std::uint8_t type = packet.payload[0];
+            if (type > 0x02) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
+                return;
+            }
+            if (!mActivated.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
+                return;
+            }
+
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
             if (type == 0x00) {
