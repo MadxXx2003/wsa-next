@@ -64,8 +64,6 @@ std::uint32_t ReadU32(std::span<const std::uint8_t> bytes) {
            static_cast<std::uint32_t>(bytes[3]);
 }
 
-// Log NCI headers and lengths only. APDU payloads can contain sensitive card data,
-// so the diagnostic path deliberately never prints packet contents.
 bool SendEventAsync(const std::shared_ptr<INfcClientCallback>& callback,
                     NfcEvent event, NfcStatus status) {
     try {
@@ -102,6 +100,8 @@ bool SendEventAsync(const std::shared_ptr<INfcClientCallback>& callback,
     }
 }
 
+// Log NCI headers and lengths only. APDU payloads can contain sensitive card data,
+// so the diagnostic path deliberately never prints packet contents.
 void LogNciPacket(const char* direction, std::span<const std::uint8_t> packet) {
     if (packet.size() < 3) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "%s malformed NCI packet (%zu bytes)",
