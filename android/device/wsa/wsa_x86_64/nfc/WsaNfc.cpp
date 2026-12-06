@@ -285,27 +285,40 @@ void WsaNfc::SendNci(std::vector<std::uint8_t> packet) {
 }
 
 void WsaNfc::SendEvent(NfcEvent event, NfcStatus status) {
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "sendEvent event=%d status=%d",
-                        static_cast<int>(event), static_cast<int>(status));
+    const auto eventId = static_cast<int>(event);
+    const auto statusId = static_cast<int>(status);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "sendEvent BEGIN event=%d status=%d", eventId, statusId);
+
     std::shared_ptr<INfcClientCallback> callback;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         callback = mCallback;
     }
     if (!callback) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendEvent has no registered NFC callback");
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "sendEvent ABORT: no registered NFC callback");
         return;
     }
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "sendEvent invoking Binder callback event=%d status=%d callback=%p",
+                        eventId, statusId, callback.get());
+    const auto started = std::chrono::steady_clock::now();
     const auto result = callback->sendEvent(event, status);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started).count();
+
     if (!result.isOk()) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendEvent callback failed: %s",
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "sendEvent Binder callback FAILED event=%d status=%d elapsed_ms=%lld: %s",
+                            eventId, statusId, static_cast<long long>(elapsed),
                             result.getDescription().c_str());
     } else {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "sendEvent callback returned OK: event=%d status=%d",
-                            static_cast<int>(event),
-                            static_cast<int>(status));
-    } 
+                            "sendEvent Binder callback RETURNED OK event=%d status=%d elapsed_ms=%lld",
+                            eventId, statusId, static_cast<long long>(elapsed));
+    }
 }
 
 void WsaNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
@@ -361,29 +374,51 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     mTargetAnnounced = false;
     mActivated = false;
     mPollThread = std::thread(&WsaNfc::PollLoop, this);
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "open() initialized; sending OPEN_CPLT");
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "open() initialized; dispatching OPEN_CPLT");
     SendEvent(NfcEvent::OPEN_CPLT, NfcStatus::OK);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "open() returning AIDL success after OPEN_CPLT dispatch");
     return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus WsaNfc::close(NfcCloseType /* type */) {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL close() BEGIN");
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
-        if (!mOpened) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+        if (!mOpened) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                "AIDL close() rejected: HAL is not open");
+            return ndk::ScopedAStatus::fromServiceSpecificError(
+                static_cast<int>(NfcStatus::FAILED));
+        }
         mOpened = false;
     }
+
     mStopPoll = true;
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "close(): waiting for poll thread");
     if (mPollThread.joinable()) mPollThread.join();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "close(): poll thread stopped");
+
     mDiscoveryActive = false;
     mTargetAnnounced = false;
     mActivated = false;
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "close(): stopping PC/SC bridge");
     StopBridge();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "close(): bridge stopped; dispatching CLOSE_CPLT");
+
     SendEvent(NfcEvent::CLOSE_CPLT, NfcStatus::OK);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "close(): CLOSE_CPLT dispatch returned");
+
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         mCallback.reset();
         mPendingData.Reset();
     }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL close() returning success");
     return ndk::ScopedAStatus::ok();
 }
 
@@ -394,6 +429,8 @@ ndk::ScopedAStatus WsaNfc::coreInitialized() {
         return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
     }
     SendEvent(NfcEvent::POST_INIT_CPLT, NfcStatus::OK);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "coreInitialized(): POST_INIT_CPLT dispatch returned");
     return ndk::ScopedAStatus::ok();
 }
 
