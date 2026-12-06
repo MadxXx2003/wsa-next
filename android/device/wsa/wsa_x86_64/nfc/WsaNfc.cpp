@@ -781,8 +781,8 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             if (resetConfig) {
                 mConfigParameters = {
                     {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
-                    {0x01, {0x03}},       // CON_DEVICE_LIMIT (read-only)
-                    {0x08, {0x01}},       // PA_BAIL_OUT
+                    {0x01, {0x01}},       // CON_DEVICE_LIMIT: one synthetic target (read-only)
+                    {0x08, {0x00}},       // PA_BAIL_OUT: NCI 1.0 default
                 };
             }
             {
