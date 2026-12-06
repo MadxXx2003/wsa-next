@@ -233,6 +233,18 @@ void NciApduReassembly() {
     CHECK(complete == expected);
     CHECK(reassembler.buffered() == 0);
 
+    // A chained APDU cannot change NCI connection IDs mid-stream.
+    packet.payload = first;
+    packet.moreFragments = true;
+    packet.groupOrConnection = 0;
+    CHECK(reassembler.Append(packet, complete) == ReassemblyResult::Incomplete);
+    packet.payload = second;
+    packet.moreFragments = false;
+    packet.groupOrConnection = 1;
+    CHECK(reassembler.Append(packet, complete) == ReassemblyResult::InvalidPacket);
+    CHECK(reassembler.buffered() == 0);
+    packet.groupOrConnection = 0;
+
     // A complete APDU must not leak into the next transaction.
     packet.payload = first;
     packet.moreFragments = false;
