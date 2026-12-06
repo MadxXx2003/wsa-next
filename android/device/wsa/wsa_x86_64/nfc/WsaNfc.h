@@ -36,6 +36,7 @@ public:
 
 private:
     bool IsOpened();
+    bool StopSession(bool notifyClient);
     bool StartBridge();
     void StopBridge();
     void AcceptLoop();
@@ -52,6 +53,8 @@ private:
     void HandleData(const WN::Nfc::Nci::PacketView& packet);
     void SendDeactivation(std::uint8_t type, std::uint8_t reason);
 
+    // Serialize open/close and stale-session recovery across Binder threads.
+    std::mutex mLifecycleMutex;
     std::mutex mStateMutex;
     std::mutex mBridgeMutex;
     std::shared_ptr<INfcClientCallback> mCallback;
@@ -59,6 +62,7 @@ private:
     int mBridgeFd = -1;
     int mListenerFd = -1;
     bool mOpened = false;
+    std::uint32_t mDuplicateOpenCount = 0;
     std::atomic_bool mStopPoll{false};
     std::atomic_bool mVerbose{false};
     std::atomic_bool mCardReady{false};
