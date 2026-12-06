@@ -119,6 +119,17 @@ fi
 # Preserve the service_contexts_file label; file_contexts_file is not readable by servicemanager.
 replace_file "$SERVICE_CONTEXTS" /etc/selinux/system_ext_service_contexts 644 /etc/selinux/system_ext_service_contexts
 
+# Fail closed if either service-manager registration or executable domain transition
+# was not added to the runtime context databases.
+grep -Fq '/system_ext/bin/hw/android\\.hardware\\.nfc-service\\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0' "$FILE_CONTEXTS" || {
+    echo "NFC HAL executable file-context mapping is missing." >&2
+    exit 1
+}
+grep -Fq 'android.hardware.nfc.INfc/default    u:object_r:hal_nfc_service:s0' "$SERVICE_CONTEXTS" || {
+    echo "NFC AIDL service-context mapping is missing." >&2
+    exit 1
+}
+
 # Reuse the existing WSA host-bridge domain. The source policy declares
 # hal_server_domain(hal_bluetooth_wsa, hal_nfc) and grants this domain AF_VSOCK
 # listen/accept permissions. For image injection, mirror the macro's three attribute
@@ -143,6 +154,13 @@ for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
             text = text[:match.start(1)] + " ".join(members) + text[match.end(1):]
     else:
         text += f"\n(typeattributeset {attribute} ({domain}))\n"
+# Verify every membership required by hal_server_domain(domain, hal_nfc).
+for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
+    pattern = re.compile(r"\\(typeattributeset\\s+" + attribute + r"\\s+\\(([^()]*)\\)\\)")
+    match = pattern.search(text)
+    if not match or domain not in match.group(1).split():
+        raise SystemExit(f"Failed to add {domain} to SELinux attribute {attribute}")
+
 path.write_text(text, encoding="utf-8")
 PY
 replace_file "$POLICY" /etc/selinux/system_ext_sepolicy.cil 644 /etc/selinux/system_ext_sepolicy.cil
