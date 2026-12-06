@@ -765,7 +765,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
         case kCoreSetConfig: {
             std::vector<std::uint8_t> invalidParameters;
             if (packet.payload.empty()) {
-                SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, {0x02, 0x00}));
+                SendNci(StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02));
                 return;
             }
 
@@ -773,13 +773,13 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             std::size_t offset = 1;
             for (std::size_t i = 0; i < count; ++i) {
                 if (offset + 2 > packet.payload.size()) {
-                    SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, {0x02, 0x00}));
+                    SendNci(StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02));
                     return;
                 }
                 const std::uint8_t id = packet.payload[offset++];
                 const std::size_t length = packet.payload[offset++];
                 if (length > 0xFB || offset + length > packet.payload.size()) {
-                    SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, {0x02, 0x00}));
+                    SendNci(StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02));
                     return;
                 }
 
@@ -797,7 +797,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 offset += length;
             }
             if (offset != packet.payload.size()) {
-                SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, {0x02, 0x00}));
+                SendNci(StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02));
                 return;
             }
 
@@ -812,7 +812,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
         case kCoreGetConfig: {
             if (packet.payload.empty() ||
                 packet.payload.size() != static_cast<std::size_t>(packet.payload[0]) + 1) {
-                SendNci(Control(kMessageResponse, kCoreGroup, kCoreGetConfig, {0x02, 0x00}));
+                SendNci(StatusCountResponse(kCoreGroup, kCoreGetConfig, 0x02));
                 return;
             }
 
