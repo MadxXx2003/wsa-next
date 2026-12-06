@@ -101,9 +101,9 @@ inline std::vector<std::uint8_t> Control(std::uint8_t messageType, std::uint8_t 
     return packet;
 }
 
-inline std::vector<std::uint8_t> CoreResetResponse() {
+inline std::vector<std::uint8_t> CoreResetResponse(std::uint8_t configStatus = 0x00) {
     // NCI 1.0: status, NCI version, configuration status.
-    constexpr std::array<std::uint8_t, 3> payload{0x00, 0x10, 0x00};
+    const std::array<std::uint8_t, 3> payload{0x00, 0x10, configStatus};
     return Control(kMessageResponse, kCoreGroup, kCoreReset, payload);
 }
 
