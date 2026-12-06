@@ -62,6 +62,34 @@ assert {"android.hardware.nfc", "android.hardware.nfc.any"} <= features
 rc = (root / "android.hardware.nfc-service.wsa.rc").read_text()
 assert "service nfc-wsa /system_ext/bin/hw/android.hardware.nfc-service.wsa" in rc
 
+# Validate the AIDL open -> coreInitialized -> close contract in the emulated HAL.
+hal_source = (root / "WsaNfc.cpp").read_text()
+
+def function_body(signature, next_signature):
+    start = hal_source.index(signature)
+    end = hal_source.index(next_signature, start)
+    return hal_source[start:end]
+
+core_init = function_body(
+    "ndk::ScopedAStatus WsaNfc::coreInitialized()",
+    "ndk::ScopedAStatus WsaNfc::factoryReset()")
+close = function_body(
+    "ndk::ScopedAStatus WsaNfc::close(NfcCloseType type)",
+    "ndk::ScopedAStatus WsaNfc::coreInitialized()")
+stop_session = function_body(
+    "bool WsaNfc::StopSession(bool notifyClient)",
+    "ndk::ScopedAStatus WsaNfc::open(")
+
+assert "mLifecycleMutex" in core_init
+assert "SendEvent(NfcEvent::POST_INIT_CPLT, NfcStatus::OK)" in core_init
+assert "close(" not in core_init
+assert "StopSession(true)" in close
+assert "CLOSE_CPLT" in stop_session
+assert stop_session.index("SendEvent(NfcEvent::CLOSE_CPLT") < stop_session.index("mCallback.reset()")
+assert "duplicateAttempt < 3" in hal_source
+assert "duplicateAttempt %u/3" in hal_source
+print("[nfc-artifact-test] PASS: AIDL init/close ordering, callback release and duplicate-open fallback")
+
 # Validate the SELinux source policy and the runtime injection path together.
 device = root.parent
 policy_dir = device / "sepolicy" / "system_ext" / "private"
