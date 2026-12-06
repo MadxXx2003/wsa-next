@@ -12,3 +12,4 @@
 /system_ext/bin/wsa-touch    u:object_r:wsa_touch_exec:s0
 /system_ext/bin/wsa-wifi    u:object_r:wsa_wifi_exec:s0
 /dev/socket/wsa_wifi    u:object_r:wsa_wifi_socket:s0
+/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0

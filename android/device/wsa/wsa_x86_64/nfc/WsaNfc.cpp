@@ -1,0 +1,621 @@
+// WSA-Next © 2026 Marek Wesołowski
+// A minimal NCI 1.0 controller that exposes the PC/SC contact card as a synthetic NFC-A
+// ISO-DEP target. Card presence is discovered by read-only PC/SC polling; APDUs are sent
+// to Windows only when the Android NFC stack submits an NCI data packet.
+#define LOG_TAG "android.hardware.nfc-service.wsa"
+
+#include "WsaNfc.h"
+
+#include "Nci.h"
+#include "Wire.h"
+
+#include <android/log.h>
+#include <errno.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <linux/vm_sockets.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstring>
+#include <span>
+#include <string>
+#include <utility>
+
+namespace aidl::android::hardware::nfc::wsa {
+namespace {
+
+using WN::Nfc::Nci::PacketView;
+using WN::Nfc::Wire::Frame;
+using WN::Nfc::Wire::Type;
+
+constexpr std::uint32_t kBridgePort = 0x57534E46;  // "WSNF"
+constexpr std::uint8_t kCoreSetConfig = 0x02;
+constexpr std::uint8_t kCoreGetConfig = 0x03;
+constexpr std::uint8_t kCoreConnCredits = 0x06;
+
+bool SendAll(int fd, std::span<const std::uint8_t> bytes) {
+    std::size_t sent = 0;
+    while (sent < bytes.size()) {
+        const ssize_t count = TEMP_FAILURE_RETRY(::send(fd, bytes.data() + sent, bytes.size() - sent, MSG_NOSIGNAL));
+        if (count <= 0) return false;
+        sent += static_cast<std::size_t>(count);
+    }
+    return true;
+}
+
+bool ReceiveAll(int fd, std::span<std::uint8_t> bytes) {
+    std::size_t received = 0;
+    while (received < bytes.size()) {
+        const ssize_t count = TEMP_FAILURE_RETRY(::recv(fd, bytes.data() + received, bytes.size() - received, 0));
+        if (count <= 0) return false;
+        received += static_cast<std::size_t>(count);
+    }
+    return true;
+}
+
+std::uint32_t ReadU32(std::span<const std::uint8_t> bytes) {
+    return (static_cast<std::uint32_t>(bytes[0]) << 24) |
+           (static_cast<std::uint32_t>(bytes[1]) << 16) |
+           (static_cast<std::uint32_t>(bytes[2]) << 8) |
+           static_cast<std::uint32_t>(bytes[3]);
+}
+
+// Log NCI headers and lengths only. APDU payloads can contain sensitive card data,
+// so the diagnostic path deliberately never prints packet contents.
+void LogNciPacket(const char* direction, std::span<const std::uint8_t> packet) {
+    if (packet.size() < 3) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "%s malformed NCI packet (%zu bytes)",
+                            direction, packet.size());
+        return;
+    }
+
+    const std::uint8_t messageType = packet[0] & 0xE0;
+    const std::uint8_t groupOrConnection = packet[0] & 0x0F;
+    const std::uint8_t opcode = packet[1] & 0x3F;
+    if (messageType == WN::Nfc::Nci::kMessageData) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "%s NCI DATA conn=%u pbf=%u payload=%u",
+                            direction, static_cast<unsigned>(groupOrConnection),
+                            static_cast<unsigned>((packet[0] & 0x10) != 0),
+                            static_cast<unsigned>(packet[2]));
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "%s NCI CTRL mt=0x%02X gid=%u oid=0x%02X payload=%u",
+                            direction, static_cast<unsigned>(messageType),
+                            static_cast<unsigned>(groupOrConnection),
+                            static_cast<unsigned>(opcode), static_cast<unsigned>(packet[2]));
+    }
+}
+
+}  // namespace
+
+WsaNfc::~WsaNfc() {
+    (void)close(NfcCloseType::DISABLE);
+}
+
+bool WsaNfc::IsOpened() {
+    std::lock_guard<std::mutex> lock(mStateMutex);
+    return mOpened;
+}
+
+bool WsaNfc::SendFrameLocked(Type type, std::span<const std::uint8_t> payload) {
+    if (mBridgeFd < 0) return false;
+    const auto bytes = WN::Nfc::Wire::Encode(type, payload);
+    return !bytes.empty() && SendAll(mBridgeFd, bytes);
+}
+
+bool WsaNfc::ReceiveFrameLocked(Frame& frame) {
+    if (mBridgeFd < 0) return false;
+    std::array<std::uint8_t, WN::Nfc::Wire::kHeaderSize> header{};
+    if (!ReceiveAll(mBridgeFd, header)) return false;
+    if (!std::equal(WN::Nfc::Wire::kMagic.begin(), WN::Nfc::Wire::kMagic.end(), header.begin()) ||
+        header[4] != WN::Nfc::Wire::kVersion || header[5] < 1 || header[5] > 6) return false;
+
+    const std::size_t length = (static_cast<std::size_t>(header[6]) << 24) |
+                               (static_cast<std::size_t>(header[7]) << 16) |
+                               (static_cast<std::size_t>(header[8]) << 8) |
+                               static_cast<std::size_t>(header[9]);
+    if (length > WN::Nfc::Wire::kMaxPayload) return false;
+
+    frame.type = static_cast<Type>(header[5]);
+    frame.payload.resize(length);
+    return frame.payload.empty() || ReceiveAll(mBridgeFd, frame.payload);
+}
+
+bool WsaNfc::StartBridge() {
+    std::lock_guard<std::mutex> lock(mBridgeMutex);
+    if (mListenerFd >= 0) return true;
+
+    const int fd = ::socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "AF_VSOCK socket: %s", strerror(errno));
+        return false;
+    }
+
+    sockaddr_vm address{};
+    address.svm_family = AF_VSOCK;
+    address.svm_cid = VMADDR_CID_ANY;
+    address.svm_port = kBridgePort;
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 || ::listen(fd, 1) != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "bind/listen on NFC vsock: %s", strerror(errno));
+        ::close(fd);
+        return false;
+    }
+
+    mListenerFd = fd;
+    mAcceptThread = std::thread(&WsaNfc::AcceptLoop, this);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "Listening for Windows PC/SC bridge on vsock port 0x%08X", kBridgePort);
+    return true;
+}
+
+void WsaNfc::DropBridgeLocked() {
+    if (mBridgeFd >= 0) {
+        (void)::shutdown(mBridgeFd, SHUT_RDWR);
+        ::close(mBridgeFd);
+        mBridgeFd = -1;
+    }
+    mCardReady = false;
+}
+
+void WsaNfc::AcceptLoop() {
+    while (!mStopPoll.load()) {
+        int listener = -1;
+        {
+            std::lock_guard<std::mutex> lock(mBridgeMutex);
+            listener = mListenerFd;
+        }
+        if (listener < 0) return;
+
+        pollfd descriptor{};
+        descriptor.fd = listener;
+        descriptor.events = POLLIN;
+        const int polled = TEMP_FAILURE_RETRY(::poll(&descriptor, 1, 250));
+        if (polled <= 0 || !(descriptor.revents & POLLIN)) continue;
+
+        const int client = ::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
+        if (client < 0) continue;
+
+        std::lock_guard<std::mutex> lock(mBridgeMutex);
+        if (mStopPoll.load() || listener != mListenerFd) {
+            ::close(client);
+            return;
+        }
+        DropBridgeLocked();
+        mBridgeFd = client;
+
+        const std::array<std::uint8_t, 0> empty{};
+        Frame frame;
+        constexpr std::array<std::uint8_t, 4> expectedHello{'P', 'C', 'S', 'C'};
+        if (!SendFrameLocked(Type::Hello, empty) || !ReceiveFrameLocked(frame) ||
+            frame.type != Type::Hello ||
+            !std::equal(frame.payload.begin(), frame.payload.end(), expectedHello.begin(), expectedHello.end()) ||
+            !ReceiveFrameLocked(frame) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "Windows PC/SC bridge handshake failed");
+            DropBridgeLocked();
+            continue;
+        }
+
+        mCardReady = frame.payload[0] == 1;
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "Windows PC/SC bridge connected; card %s",
+                            mCardReady ? "present" : "absent");
+    }
+}
+
+
+void WsaNfc::StopBridge() {
+    {
+        std::lock_guard<std::mutex> lock(mBridgeMutex);
+        if (mBridgeFd >= 0) {
+            const std::array<std::uint8_t, 0> empty{};
+            (void)SendFrameLocked(Type::Close, empty);
+            DropBridgeLocked();
+        }
+        if (mListenerFd >= 0) {
+            (void)::shutdown(mListenerFd, SHUT_RDWR);
+            ::close(mListenerFd);
+            mListenerFd = -1;
+        }
+    }
+    if (mAcceptThread.joinable()) mAcceptThread.join();
+}
+
+
+bool WsaNfc::PollReaderStateLocked(bool& ready) {
+    const std::array<std::uint8_t, 0> empty{};
+    Frame frame;
+    if (!SendFrameLocked(Type::ReaderState, empty) ||
+        !ReceiveFrameLocked(frame) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
+        ready = false;
+        DropBridgeLocked();
+        return false;
+    }
+    ready = frame.payload[0] == 1;
+    return true;
+}
+
+bool WsaNfc::PollReaderState() {
+    std::lock_guard<std::mutex> lock(mBridgeMutex);
+    bool ready = false;
+    if (!PollReaderStateLocked(ready)) {
+        mCardReady = false;
+        return false;
+    }
+    mCardReady = ready;
+    return ready;
+}
+
+bool WsaNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response) {
+    if (apdu.size() < 4 || apdu.size() > WN::Nfc::Nci::kMaxReassembledApdu) return false;
+    std::lock_guard<std::mutex> lock(mBridgeMutex);
+    if (!SendFrameLocked(Type::ApduRequest, apdu)) {
+        DropBridgeLocked();
+        return false;
+    }
+
+    Frame frame;
+    if (!ReceiveFrameLocked(frame) || frame.type != Type::ApduResponse || frame.payload.size() < 4) {
+        DropBridgeLocked();
+        return false;
+    }
+    if (ReadU32(frame.payload) != 0) return false;
+    response.assign(frame.payload.begin() + 4, frame.payload.end());
+    return !response.empty();
+}
+
+void WsaNfc::SendNci(std::vector<std::uint8_t> packet) {
+    if (packet.empty()) return;
+    LogNciPacket("TX", packet);
+    std::shared_ptr<INfcClientCallback> callback;
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        callback = mCallback;
+    }
+    if (!callback) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sendData has no registered NFC callback");
+        return;
+    }
+    const auto result = callback->sendData(packet);
+    if (!result.isOk()) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendData callback failed: %s",
+                            result.getDescription().c_str());
+    } 
+}
+
+void WsaNfc::SendEvent(NfcEvent event, NfcStatus status) {
+    const auto eventId = static_cast<int>(event);
+    const auto statusId = static_cast<int>(status);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "sendEvent BEGIN event=%d status=%d", eventId, statusId);
+
+    std::shared_ptr<INfcClientCallback> callback;
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        callback = mCallback;
+    }
+    if (!callback) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "sendEvent ABORT: no registered NFC callback");
+        return;
+    }
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "sendEvent invoking Binder callback event=%d status=%d callback=%p",
+                        eventId, statusId, callback.get());
+    const auto started = std::chrono::steady_clock::now();
+    const auto result = callback->sendEvent(event, status);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started).count();
+
+    if (!result.isOk()) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "sendEvent Binder callback FAILED event=%d status=%d elapsed_ms=%lld: %s",
+                            eventId, statusId, static_cast<long long>(elapsed),
+                            result.getDescription().c_str());
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "sendEvent Binder callback RETURNED OK event=%d status=%d elapsed_ms=%lld",
+                            eventId, statusId, static_cast<long long>(elapsed));
+    }
+}
+
+void WsaNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
+    mActivated = false;
+    SendNci(WN::Nfc::Nci::DeactivationNotification(type, reason));
+}
+
+void WsaNfc::PollLoop() {
+    while (!mStopPoll.load()) {
+        if (mDiscoveryActive.load()) {
+            const bool ready = PollReaderState();
+            const bool announced = mTargetAnnounced.load();
+            if (ready && !announced) {
+                if (!mTargetAnnounced.exchange(true)) SendNci(WN::Nfc::Nci::TypeADiscoveryNotification());
+            } else if (!ready && announced) {
+                if (mTargetAnnounced.exchange(false)) SendDeactivation(0x00, 0x02); // RF link loss
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+    }
+}
+
+ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clientCallback) {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL open() called; callback=%s",
+                        clientCallback ? "present" : "null");
+    if (!clientCallback) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() rejected: null callback");
+        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    }
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        if (mOpened) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() rejected: HAL already opened");
+            return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+        }
+        mCallback = clientCallback;
+    }
+
+    mStopPoll = false;
+    if (!StartBridge()) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() failed: StartBridge() failed");
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        mCallback.reset();
+        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::ERR_TRANSPORT));
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        mOpened = true;
+        mPendingData.Reset();
+    }
+    mDiscoveryActive = false;
+    mTargetAnnounced = false;
+    mActivated = false;
+    mPollThread = std::thread(&WsaNfc::PollLoop, this);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "open() initialized; dispatching OPEN_CPLT");
+    SendEvent(NfcEvent::OPEN_CPLT, NfcStatus::OK);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "open() returning AIDL success after OPEN_CPLT dispatch");
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus WsaNfc::close(NfcCloseType /* type */) {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL close() BEGIN");
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        if (!mOpened) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                "AIDL close() rejected: HAL is not open");
+            return ndk::ScopedAStatus::fromServiceSpecificError(
+                static_cast<int>(NfcStatus::FAILED));
+        }
+        mOpened = false;
+    }
+
+    mStopPoll = true;
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "close(): waiting for poll thread");
+    if (mPollThread.joinable()) mPollThread.join();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "close(): poll thread stopped");
+
+    mDiscoveryActive = false;
+    mTargetAnnounced = false;
+    mActivated = false;
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "close(): stopping PC/SC bridge");
+    StopBridge();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "close(): bridge stopped; dispatching CLOSE_CPLT");
+
+    SendEvent(NfcEvent::CLOSE_CPLT, NfcStatus::OK);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "close(): CLOSE_CPLT dispatch returned");
+
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        mCallback.reset();
+        mPendingData.Reset();
+    }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL close() returning success");
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus WsaNfc::coreInitialized() {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL coreInitialized() called");
+    if (!IsOpened()) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "coreInitialized() rejected: HAL is not open");
+        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    }
+    SendEvent(NfcEvent::POST_INIT_CPLT, NfcStatus::OK);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "coreInitialized(): POST_INIT_CPLT dispatch returned");
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus WsaNfc::factoryReset() {
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus WsaNfc::getConfig(NfcConfig* config) {
+    if (!config) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    *config = NfcConfig{};
+    config->maxIsoDepTransceiveLength = 65535;
+    config->presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus WsaNfc::powerCycle() {
+    if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    mDiscoveryActive = false;
+    mTargetAnnounced = false;
+    mActivated = false;
+    SendEvent(NfcEvent::OPEN_CPLT, NfcStatus::OK);
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus WsaNfc::preDiscover() {
+    if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    SendEvent(NfcEvent::PRE_DISCOVER_CPLT, NfcStatus::OK);
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus WsaNfc::setEnableVerboseLogging(bool enable) {
+    mVerbose = enable;
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus WsaNfc::isVerboseLoggingEnabled(bool* enabled) {
+    if (!enabled) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    *enabled = mVerbose.load();
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus WsaNfc::controlGranted(NfcStatus* status) {
+    if (!status) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    *status = NfcStatus::OK;
+    return ndk::ScopedAStatus::ok();
+}
+
+void WsaNfc::HandleCommand(const PacketView& packet) {
+    using namespace WN::Nfc::Nci;
+    if (packet.groupOrConnection == kCoreGroup) {
+        switch (packet.opcode) {
+        case kCoreReset:
+            mDiscoveryActive = false;
+            mTargetAnnounced = false;
+            mActivated = false;
+            {
+                std::lock_guard<std::mutex> lock(mStateMutex);
+                mPendingData.Reset();
+            }
+            SendNci(CoreResetResponse());
+            return;
+        case kCoreInit:
+            SendNci(CoreInitResponse());
+            return;
+        case kCoreSetConfig: {
+            std::vector<std::uint8_t> response{0x00, 0x00};
+            if (!packet.payload.empty()) {
+                const std::size_t count = packet.payload[0];
+                std::size_t offset = 1;
+                response[1] = static_cast<std::uint8_t>(count);
+                for (std::size_t i = 0; i < count; ++i) {
+                    if (offset + 2 > packet.payload.size()) {
+                        response = {0x03, 0x00};
+                        break;
+                    }
+                    const std::uint8_t id = packet.payload[offset++];
+                    const std::size_t length = packet.payload[offset++];
+                    if (offset + length > packet.payload.size()) {
+                        response = {0x03, 0x00};
+                        break;
+                    }
+                    offset += length;
+                    response.push_back(id);
+                    response.push_back(0x00); // accepted; WSA has no vendor-specific RF config
+                }
+                if (offset != packet.payload.size()) response = {0x03, 0x00};
+            }
+            SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, response));
+            return;
+        }
+        case kCoreGetConfig: {
+            constexpr std::array<std::uint8_t, 2> response{0x00, 0x00};
+            SendNci(Control(kMessageResponse, kCoreGroup, kCoreGetConfig, response));
+            return;
+        }
+        default:
+            SendNci(StatusResponse(kCoreGroup, packet.opcode, 0x01));
+            return;
+        }
+    }
+
+    if (packet.groupOrConnection == kRfGroup) {
+        switch (packet.opcode) {
+        case kRfDiscoverMap:
+            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            return;
+        case kRfDiscover: {
+            mDiscoveryActive = true;
+            const bool ready = PollReaderState();
+            mTargetAnnounced = ready;
+            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            if (ready) SendNci(TypeADiscoveryNotification());
+            return;
+        }
+        case kRfDiscoverSelect:
+            if (packet.payload.size() < 3 || packet.payload[1] != kProtocolIsoDep ||
+                packet.payload[2] != kRfInterfaceIsoDep || !mCardReady.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+                return;
+            }
+            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            mActivated = true;
+            SendNci(TypeAActivatedNotification());
+            return;
+        case kRfDeactivate: {
+            const std::uint8_t type = packet.payload.empty() ? 0x00 : packet.payload[0];
+            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            SendDeactivation(type, 0x00);
+            if (type == 0x00) {
+                mDiscoveryActive = false;
+                mTargetAnnounced = false;
+            }
+            return;
+        }
+        default:
+            SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+            return;
+        }
+    }
+
+    SendNci(StatusResponse(packet.groupOrConnection, packet.opcode, 0x01));
+}
+
+void WsaNfc::HandleData(const PacketView& packet) {
+    using namespace WN::Nfc::Nci;
+    if (!mActivated.load() || packet.groupOrConnection != 0) return;
+
+    std::vector<std::uint8_t> apdu;
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        const auto result = mPendingData.Append(packet, apdu);
+        if (result == WN::Nfc::Nci::ReassemblyResult::Incomplete) return;
+        if (result != WN::Nfc::Nci::ReassemblyResult::Complete) {
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "Discarded invalid or oversized NCI data chain");
+            return;
+        }
+    }
+
+    std::vector<std::uint8_t> response;
+    if (!ExchangeApdu(apdu, response)) response = {0x6F, 0x00};
+
+    for (auto& fragment : WN::Nfc::Nci::FragmentData(response, packet.groupOrConnection)) {
+        SendNci(std::move(fragment));
+    }
+
+    const std::array<std::uint8_t, 3> credit{0x01, 0x00, 0x01};
+    SendNci(Control(kMessageNotification, kCoreGroup, kCoreConnCredits, credit));
+}
+
+ndk::ScopedAStatus WsaNfc::write(const std::vector<std::uint8_t>& data, std::int32_t* written) {
+    if (!written) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    *written = 0;
+    if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    PacketView packet;
+    if (!WN::Nfc::Nci::Parse(data, packet)) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "write() rejected malformed NCI packet (%zu bytes)",
+                            data.size());
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    LogNciPacket("RX", data);
+    if (packet.messageType == WN::Nfc::Nci::kMessageCommand) HandleCommand(packet);
+    else HandleData(packet);
+    *written = static_cast<std::int32_t>(data.size());
+    return ndk::ScopedAStatus::ok();
+}
+
+}  // namespace aidl::android::hardware::nfc::wsa

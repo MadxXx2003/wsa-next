@@ -22,7 +22,9 @@ itself. WSA-Next replaces the Android **system**, **system_ext**, **product** im
 and the **Linux 6.18.64.1 LTS kernel** (built from Microsoft's `linux-msft-wsl-6.18.y`
 baseline with Android 15 ACK ports), while keeping Microsoft's Windows host and vendor partition.
 
-**Download:** `WSA-Next.msi` (installer) or `WSA-Next.zip` (portable) from the [latest release](https://github.com/wesmar/wsa-next/releases/latest).
+**Download:** `WSA-Next.msi` (installer) or `WSA-Next.zip` (portable) from the [latest release](https://github.com/MadxXx2003/wsa-next/releases/latest).
+
+**NFC preview:** This fork adds NFC-over-PC/SC support: Android NFC requests are forwarded through the WSA Hyper-V socket bridge to a Windows PC/SC reader.
 
 ## Quick start
 
@@ -33,11 +35,11 @@ unpack `WSA-Next.zip`); it installs `WSA-Next.exe` and its 20 language files int
 It needs 64-bit Windows 11, version 21H2 or newer: 26H2 is the current release it is tested on,
 and current Windows Insider builds work as well. Still on Windows 10 (version 2004 or newer)? A
 separate, legacy build installs the same Android release:
-[WSA-Next for Windows 10](https://github.com/wesmar/wsa-next/releases/tag/windows10).
+[WSA-Next for Windows 10](https://github.com/MadxXx2003/wsa-next/releases/tag/windows10).
 Windows on ARM (Snapdragon X)? Get `WSA-Next-arm64.msi` from the experimental
-[ARM64 preview](https://github.com/wesmar/wsa-next/releases/tag/arm64-preview). Android starts
+[ARM64 preview](https://github.com/MadxXx2003/wsa-next/releases/tag/arm64-preview). Android starts
 and runs 64-bit apps on Snapdragon X. Apps with native code need an `arm64-v8a` build.
-Share test results in [Discussion #24](https://github.com/wesmar/wsa-next/discussions/24).
+Share test results in [Discussion #24](https://github.com/MadxXx2003/wsa-next/discussions/24).
 
 **1. Install.** Run `WSA-Next.msi`, then press **Install** in WSA-Next. Windows asks for administrator rights;
 WSA-Next may ask to turn on developer mode and the Virtual Machine Platform (then Windows
@@ -470,7 +472,7 @@ can check. So the previous Android release stays on GitHub in full, signed like 
 as the pre-release `components-<version>` (one at a time: it is replaced when the next release
 comes out). If a new release works worse on your PC than the one before, choose **Source › Custom**,
 enter the previous release's `manifest.json`
-(`https://github.com/wesmar/wsa-next/releases/download/components-<version>/manifest.json`) and
+(`https://github.com/MadxXx2003/wsa-next/releases/download/components-<version>/manifest.json`) and
 click **Roll back**, or run `WSA-Next.exe install --source <that address> --older`. The Android
 apps and their data stay. Please open an issue saying what went wrong and on which hardware, so
 the fix lands in the next release. Updates themselves never go back: when a source offers an
@@ -1540,14 +1542,14 @@ Debugging notes:
 ## Questions and bug reports
 
 WSA-Next is made by one person on one laptop. How, and why releases come in batches every few
-days, is in [Discussions #44](https://github.com/wesmar/wsa-next/discussions/44). Every report is
+days, is in [Discussions #44](https://github.com/MadxXx2003/wsa-next/discussions/44). Every report is
 read, and fixes go out with the next release.
 
-* **Something doesn't work:** [open an issue](https://github.com/wesmar/wsa-next/issues/new/choose).
+* **Something doesn't work:** [open an issue](https://github.com/MadxXx2003/wsa-next/issues/new/choose).
   The form shows where to find the version and the logs; fill in what you can, and if nothing
   fits, pick "Something else, or not sure".
-* **Questions and ideas:** [Discussions](https://github.com/wesmar/wsa-next/discussions).
-* **Windows on ARM:** [Discussions #24](https://github.com/wesmar/wsa-next/discussions/24).
+* **Questions and ideas:** [Discussions](https://github.com/MadxXx2003/wsa-next/discussions).
+* **Windows on ARM:** [Discussions #24](https://github.com/MadxXx2003/wsa-next/discussions/24).
 
 ## Support
 

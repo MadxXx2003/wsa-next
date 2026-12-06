@@ -32,6 +32,7 @@
 #include "support/Text.h"
 #include "telephony/AtModem.h"
 #include "telephony/Modem.h"
+#include "nfc/Pcsc.h"
 #include <Windows.h>
 #include <dxgi1_6.h>
 #include <objbase.h>
@@ -594,6 +595,40 @@ DeliverInfo Describe(const std::string& hex) {
     return info;
 }
 
+int NfcCheck(Console& con) {
+    const Nfc::Scan scan = Nfc::Inspect();
+    if (scan.error != SCARD_S_SUCCESS) {
+        con.Line(std::format(L"PC/SC could not enumerate readers (error 0x{:08X})", static_cast<unsigned long>(scan.error)));
+        return kUnavailable;
+    }
+    if (scan.readers.empty()) {
+        con.Line(L"PC/SC reports no smart-card readers");
+        return kUnavailable;
+    }
+
+    bool connected = false;
+    for (const Nfc::Reader& reader : scan.readers) {
+        con.Line(std::format(L"Reader  {}", reader.name));
+        if (reader.error != SCARD_S_SUCCESS) {
+            con.Line(std::format(L"  No connected card or connection failed (PC/SC 0x{:08X})",
+                                 static_cast<unsigned long>(reader.error)));
+            continue;
+        }
+        connected = true;
+        const wchar_t* protocol = reader.protocol == SCARD_PROTOCOL_T0 ? L"T=0"
+                                  : reader.protocol == SCARD_PROTOCOL_T1 ? L"T=1"
+                                                                         : L"unknown";
+        con.Line(std::format(L"  Protocol  {}", protocol));
+        std::wstring atr;
+        for (const std::uint8_t byte : reader.atr) {
+            if (!atr.empty()) atr += L' ';
+            atr += std::format(L"{:02X}", static_cast<unsigned>(byte));
+        }
+        con.Line(std::format(L"  ATR       {}", atr.empty() ? L"(not available)" : atr));
+    }
+    return connected ? kOk : kUnavailable;
+}
+
 int ModemCheck(Console& con) {
     const auto modem = Tel::Modem::Open();
     if (!modem) {
@@ -751,6 +786,7 @@ std::wstring HelpText() {
         L"                       30 minutes, or until Windows is locked, after one Windows Hello confirmation\n"
         L"                       (off by default; locking Windows always ends it; root still asks every time)\n"
         L"  modem                the PC's modem as Android sees it: SIM, network, signal, SMS centre (diagnostics)\n"
+        L"  nfc                  inspect Windows PC/SC smart-card readers and show a connected card ATR (read-only)\n"
         L"  elevation [on|off]   root for Android apps: an app runs \"0 [command]\" (root is uid 0) and Windows\n"
         L"                       Hello confirms every request on this PC (off by default)\n"
         L"  elevation su on|off  also offer root apps the name they look for, su (a link to 0)\n"
@@ -1215,6 +1251,7 @@ int Run(int argc, wchar_t** argv) {
         return InstallApk(con, args);
     }
     if (args.command == L"modem") return ModemCheck(con);
+    if (args.command == L"nfc") return NfcCheck(con);
     if (args.command == L"verify") {
         // The background host's check, run here: the WSA package folder (or the given one).
         fs::path folder;

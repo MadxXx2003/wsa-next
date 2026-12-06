@@ -32,7 +32,7 @@ BEGIN
             VALUE "OriginalFilename", "WSA-Next.exe"
             VALUE "ProductName", "WSA-Next"
             VALUE "ProductVersion", "0.2.8.0"
-            VALUE "Comments", "https://github.com/wesmar/wsa-next"
+            VALUE "Comments", "https://github.com/MadxXx2003/wsa-next"
         END
     END
     BLOCK "VarFileInfo"

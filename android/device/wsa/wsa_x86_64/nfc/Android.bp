@@ -1,0 +1,32 @@
+// WSA-Next © 2026 Marek Wesołowski
+// NFC AIDL HAL. The service runs in the existing WSA host-bridge SELinux domain so it can
+// reach the Windows PC/SC endpoint over AF_VSOCK without requiring a second policy domain.
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_binary {
+    name: "android.hardware.nfc-service.wsa",
+    relative_install_path: "hw",
+    system_ext_specific: true,
+    init_rc: ["android.hardware.nfc-service.wsa.rc"],
+    vintf_fragments: ["android.hardware.nfc-service.wsa.xml"],
+    srcs: [
+        "WsaNfc.cpp",
+        "service.cpp",
+    ],
+    local_include_dirs: ["."],
+    cpp_std: "c++20",
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    shared_libs: [
+        "libbinder_ndk",
+        "liblog",
+    ],
+    static_libs: [
+        "android.hardware.nfc-V2-ndk",
+    ],
+}

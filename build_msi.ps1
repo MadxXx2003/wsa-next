@@ -32,6 +32,15 @@
 .PARAMETER AllowUnsigned
     Test builds: accept an unsigned bin\WSA-Next.exe. Official packages carry a signed executable.
 
+.PARAMETER ExpectedSignerThumbprint
+    Expected signer for CI verification when the private root is not installed in the runner's trust store.
+
+.PARAMETER TrustedRootCertificatePath
+    Public DER root certificate used for isolated custom-root chain validation.
+
+.PARAMETER TrustedRootThumbprint
+    SHA-1 thumbprint pinned for the supplied trusted root certificate.
+
 .EXAMPLE
     .\build.ps1; <sign bin\WSA-Next.exe>; .\build_msi.ps1 -SignScript C:\path\to\sign.ps1
 #>
@@ -39,6 +48,9 @@
 param(
     [string]$SignScript,
     [switch]$AllowUnsigned,
+    [string]$ExpectedSignerThumbprint,
+    [string]$TrustedRootCertificatePath,
+    [string]$TrustedRootThumbprint,
     # x64 by default. ARM64 (a test build for Windows on ARM, only when asked for): packages
     # bin\arm64\WSA-Next.exe (.\build.ps1 -Platform ARM64) as bin\arm64\WSA-Next-arm64.msi / .zip.
     [ValidateSet('x64', 'ARM64')][string]$Platform = 'x64'
@@ -72,15 +84,49 @@ $bytes = [IO.File]::ReadAllBytes($exePath)
 $pe = [BitConverter]::ToInt32($bytes, 0x3C)
 if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne $machine) { throw "$exePath is not an $Platform executable." }
 $exeSignature = Get-AuthenticodeSignature -LiteralPath $exePath
-if ($exeSignature.Status -ne 'Valid' -and -not $AllowUnsigned) {
+if ($ExpectedSignerThumbprint -or $TrustedRootCertificatePath -or $TrustedRootThumbprint) {
+    if (-not $ExpectedSignerThumbprint -or -not $TrustedRootCertificatePath -or -not $TrustedRootThumbprint) {
+        throw 'ExpectedSignerThumbprint, TrustedRootCertificatePath, and TrustedRootThumbprint must be supplied together.'
+    }
+    if (-not $exeSignature.SignerCertificate) { throw "$exePath has no Authenticode signer certificate ($($exeSignature.Status))." }
+    if ($exeSignature.SignerCertificate.Thumbprint -ne $ExpectedSignerThumbprint) {
+        throw "$exePath signer mismatch. Expected $ExpectedSignerThumbprint, got $($exeSignature.SignerCertificate.Thumbprint)."
+    }
+    $untrustedPrivateRoot = $exeSignature.Status -eq 'UnknownError' -and $exeSignature.StatusMessage -like '*root certificate which is not trusted by the trust provider*'
+    if ($exeSignature.Status -ne 'Valid' -and -not $untrustedPrivateRoot) {
+        throw "$exePath Authenticode signature failed: $($exeSignature.Status) - $($exeSignature.StatusMessage)"
+    }
+    if (-not (Test-Path -LiteralPath $TrustedRootCertificatePath)) { throw "Trusted root certificate not found: $TrustedRootCertificatePath" }
+    $trustedRoot = [Security.Cryptography.X509Certificates.X509Certificate2]::new([IO.File]::ReadAllBytes($TrustedRootCertificatePath))
+    try {
+        if ($trustedRoot.Thumbprint -ne $TrustedRootThumbprint) {
+            throw "Trusted root thumbprint mismatch. Expected $TrustedRootThumbprint, got $($trustedRoot.Thumbprint)."
+        }
+        $chain = [Security.Cryptography.X509Certificates.X509Chain]::new()
+        try {
+            $chain.ChainPolicy.TrustMode = [Security.Cryptography.X509Certificates.X509ChainTrustMode]::CustomRootTrust
+            [void]$chain.ChainPolicy.CustomTrustStore.Add($trustedRoot)
+            $chain.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+            [void]$chain.ChainPolicy.ApplicationPolicy.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
+            if (-not $chain.Build($exeSignature.SignerCertificate)) {
+                $status = ($chain.ChainStatus | ForEach-Object { "$($_.Status): $($_.StatusInformation.Trim())" }) -join '; '
+                throw "$exePath signer chain validation failed: $status"
+            }
+        } finally {
+            $chain.Dispose()
+        }
+    } finally {
+        $trustedRoot.Dispose()
+    }
+} elseif ($exeSignature.Status -ne 'Valid' -and -not $AllowUnsigned) {
     throw "$exePath is not signed ($($exeSignature.Status)). Sign it first, or pass -AllowUnsigned for a test build."
 }
 $fileVersion = [version](Get-Item -LiteralPath $exePath).VersionInfo.FileVersion
 $productVersion = '{0}.{1}.{2}' -f $fileVersion.Major, $fileVersion.Minor, $fileVersion.Build  # MSI compares three fields
 $lngFiles = @(Get-ChildItem -LiteralPath $langDir -Filter '*.lng' -File -ErrorAction SilentlyContinue | Sort-Object Name)
 $text = Get-Content -LiteralPath $stringsPath -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
-$en = $text.strings.en
 [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
+$en = $text['strings']['en']
 
 Write-Host "WSA-Next Setup  |  v$productVersion  |  WSA-Next.exe $fileVersion ($($exeSignature.Status))  |  $($lngFiles.Count) language files  |  $($text.languages.Count + 1) setup languages" -ForegroundColor Cyan
 
@@ -166,6 +212,82 @@ function ForCodePage([string]$value, [int]$codePage, $replace, [string]$what) {
     }
     $out.ToString()
 }
+
+
+# Validate the complete language data before creating any MSI database or transforms.
+if ($text -isnot [Collections.IDictionary] -or -not $text.Contains('languages') -or -not $text.Contains('strings')) {
+    throw 'msi-strings.json must contain languages and strings dictionaries.'
+}
+$languages = $text['languages']
+$translationSets = $text['strings']
+if ($languages -isnot [Collections.IDictionary] -or $translationSets -isnot [Collections.IDictionary]) {
+    throw 'msi-strings.json languages and strings must be dictionaries.'
+}
+if (-not $translationSets.Contains('en') -or $translationSets['en'] -isnot [Collections.IDictionary]) {
+    throw 'msi-strings.json must contain an English strings dictionary.'
+}
+$en = $translationSets['en']
+$expectedKeys = @($en.Keys | ForEach-Object { [string]$_ } | Sort-Object)
+$metadataLanguages = @($languages.Keys | ForEach-Object { [string]$_ } | Sort-Object)
+$translatedLanguages = @($translationSets.Keys | Where-Object { $_ -ne 'en' } | ForEach-Object { [string]$_ } | Sort-Object)
+if (($metadataLanguages -join '|') -cne ($translatedLanguages -join '|')) {
+    throw "Language metadata and translation sets differ. Metadata=[$($metadataLanguages -join ', ')], translations=[$($translatedLanguages -join ', ')]."
+}
+foreach ($key in $expectedKeys) {
+    if ($en[$key] -isnot [string]) { throw "English string '$key' must be a string." }
+}
+$seenLcids = [Collections.Generic.HashSet[int]]::new()
+foreach ($lang in $metadataLanguages) {
+    $info = $languages[$lang]
+    $dict = $translationSets[$lang]
+    if ($info -isnot [Collections.IDictionary]) { throw "Language metadata for '$lang' must be a dictionary." }
+    if (-not $info.Contains('codepage') -or -not $info.Contains('lcids')) {
+        throw "Language '$lang' must define codepage and lcids."
+    }
+    $codePageValue = $info['codepage']
+    if (($codePageValue -isnot [int]) -and ($codePageValue -isnot [long])) {
+        throw "Language '$lang' codepage must be an integer."
+    }
+    $codePage = [int]$codePageValue
+    if ($codePage -le 0) { throw "Language '$lang' has invalid codepage $codePage." }
+    [void][Text.Encoding]::GetEncoding($codePage, [Text.EncoderFallback]::ExceptionFallback, [Text.DecoderFallback]::ExceptionFallback)
+    $lcids = @($info['lcids'])
+    if ($lcids.Count -eq 0) { throw "Language '$lang' must define at least one LCID." }
+    foreach ($lcidValue in $lcids) {
+        if (($lcidValue -isnot [int]) -and ($lcidValue -isnot [long])) {
+            throw "Language '$lang' contains a non-integer LCID: '$lcidValue'."
+        }
+        $lcid = [int]$lcidValue
+        if ($lcid -lt 1 -or $lcid -gt 65535) { throw "Language '$lang' contains an invalid LCID: $lcid." }
+        if (-not $seenLcids.Add($lcid)) { throw "LCID $lcid is assigned to more than one setup language." }
+    }
+    if ($info.Contains('rtl') -and $info['rtl'] -isnot [bool]) {
+        throw "Optional rtl metadata for '$lang' must be a Boolean when present."
+    }
+    $replace = $null
+    if ($info.Contains('replace')) {
+        $replace = $info['replace']
+        if ($replace -isnot [Collections.IDictionary]) { throw "Optional replace metadata for '$lang' must be a dictionary when present." }
+        foreach ($from in $replace.Keys) {
+            if ([string]::IsNullOrEmpty([string]$from) -or $replace[$from] -isnot [string]) {
+                throw "Language '$lang' has an invalid replacement entry."
+            }
+        }
+    }
+    if ($dict -isnot [Collections.IDictionary]) { throw "Translations for '$lang' must be a dictionary." }
+    $actualKeys = @($dict.Keys | ForEach-Object { [string]$_ } | Sort-Object)
+    if (($expectedKeys -join '|') -cne ($actualKeys -join '|')) {
+        $missing = @($expectedKeys | Where-Object { $_ -notin $actualKeys })
+        $extra = @($actualKeys | Where-Object { $_ -notin $expectedKeys })
+        throw "Translation keys for '$lang' differ from English. Missing=[$($missing -join ', ')], extra=[$($extra -join ', ')]."
+    }
+    foreach ($key in $expectedKeys) {
+        $value = $dict[$key]
+        if ($value -isnot [string]) { throw "Translation '$lang/$key' must be a string." }
+        [void](ForCodePage $value $codePage $replace "$lang/$key")
+    }
+}
+Write-Host "Validated $($metadataLanguages.Count) language metadata entries and $($expectedKeys.Count) translation keys per language." -ForegroundColor DarkGray
 
 # --- Staging: cabinet, bitmaps, license ----------------------------------------------------------
 $stage = Join-Path ([IO.Path]::GetTempPath()) "wsa-next-msi-$PID"
@@ -284,8 +406,8 @@ try {
         ALLUSERS               = '1'
         ARPPRODUCTICON         = 'WsaNextIcon.ico'
         ARPURLINFOABOUT        = 'https://kvc.pl/wsa-next'
-        ARPHELPLINK            = 'https://github.com/wesmar/wsa-next/issues'
-        ARPURLUPDATEINFO       = 'https://github.com/wesmar/wsa-next/releases'
+        ARPHELPLINK            = 'https://github.com/MadxXx2003/wsa-next/issues'
+        ARPURLUPDATEINFO       = 'https://github.com/MadxXx2003/wsa-next/releases'
         ARPCOMMENTS            = $en.ShortcutDesc
         ARPNOMODIFY            = '1'
         REINSTALLMODE          = 'amus'
@@ -593,7 +715,7 @@ try {
     $summary = Inv $db 'SummaryInformation' $Get @([int]20)
     $summaryValues = [ordered]@{
         1 = [int]1252; 2 = 'Installation Database'; 3 = 'WSA-Next'; 4 = $manufacturerAscii; 5 = 'Installer, WSA-Next, Windows Subsystem for Android, Android 15'
-        6 = 'WSA-Next: Android 15 for the Windows Subsystem for Android. https://github.com/wesmar/wsa-next'; 7 = "$msiPlatform;1033"; 9 = (NewGuid)
+        6 = 'WSA-Next: Android 15 for the Windows Subsystem for Android. https://github.com/MadxXx2003/wsa-next'; 7 = "$msiPlatform;1033"; 9 = (NewGuid)
         12 = [datetime]::Now; 13 = [datetime]::Now; 14 = [int]500; 15 = [int]2; 18 = 'WSA-Next build_msi.ps1 (Windows Installer COM)'; 19 = [int]2
     }
     foreach ($kv in $summaryValues.GetEnumerator()) { [void](Inv $summary 'Property' $Set @([int]$kv.Key, $kv.Value)) }
@@ -610,8 +732,12 @@ try {
         $info = $text.languages[$lang]
         $strings = $text.strings[$lang]
         if (-not $strings) { throw "No strings for $lang in msi-strings.json." }
-        $codePage = [int]$info.codepage
-        $s = { param([string]$key) ForCodePage $strings[$key] $codePage $info.replace "$lang/$key" }
+        $codePage = [int]$info['codepage']
+        $lcids = @($info['lcids'])
+        $replace = $info['replace']
+        $isRtl = $false
+        if ($info.Contains('rtl')) { $isRtl = [bool]$info['rtl'] }
+        $s = { param([string]$key) ForCodePage $strings[$key] $codePage $replace "$lang/$key" }
         $copy = Join-Path $stage "$lang.msi"
         Copy-Item -LiteralPath $msiPath -Destination $copy -Force
         $ldb = Inv $installer 'OpenDatabase' $Method @($copy, [int]1)  # transacted
@@ -621,7 +747,7 @@ try {
             Sql $ldb 'UPDATE `Control` SET `Text` = ? WHERE `Dialog_` = ? AND `Control` = ?' @(([string]$c.Prefix + (& $s $c.Key)), $c.Dialog, $c.Name)
         }
         foreach ($d in $dialogs) { Sql $ldb 'UPDATE `Dialog` SET `Title` = ? WHERE `Dialog` = ?' @((& $s 'SetupTitle'), $d[0]) }
-        $lcid = [int]$info.lcids[0]
+        $lcid = [int]$lcids[0]
         $localManufacturer = try { ForCodePage $manufacturer $codePage $null 'Manufacturer' } catch { $manufacturerAscii }
         Sql $ldb 'UPDATE `Property` SET `Value` = ? WHERE `Property` = ?' @("$lcid", 'ProductLanguage')
         Sql $ldb 'UPDATE `Property` SET `Value` = ? WHERE `Property` = ?' @($localManufacturer, 'Manufacturer')
@@ -630,7 +756,7 @@ try {
         Sql $ldb 'UPDATE `LaunchCondition` SET `Description` = ? WHERE `Condition` = ?' @((& $s 'NewerInstalled'), 'NOT NEWERVERSIONDETECTED OR Installed')
         foreach ($sc in 'StartMenuShortcut', 'DesktopShortcut') { Sql $ldb 'UPDATE `Shortcut` SET `Description` = ? WHERE `Shortcut` = ?' @((& $s 'ShortcutDesc'), $sc) }
         foreach ($kv in $actionTexts.GetEnumerator()) { Sql $ldb 'UPDATE `ActionText` SET `Description` = ? WHERE `Action` = ?' @((& $s $kv.Value), $kv.Key) }
-        if ($info.rtl) {
+        if ($isRtl) {
             # Right to left: text, check boxes and the dialogs themselves (32 + 64 + 128 per control,
             # 128 + 256 + 512 per dialog). The license stays English, left to right.
             foreach ($c in ($controls | Where-Object { $_.Type -in 'Text', 'CheckBox' })) {
@@ -645,13 +771,13 @@ try {
         [void](Inv $ldb 'CreateTransformSummaryInfo' $Method @($reference, $mst, [int]0, [int]0))
         Free $reference; Free $ldb
         $base = Inv $installer 'OpenDatabase' $Method @($msiPath, [int]1)
-        foreach ($id in $info.lcids) {
+        foreach ($id in $lcids) {
             Sql $base 'INSERT INTO `_Storages` (`Name`, `Data`) VALUES (?, ?)' @("$id", [IO.FileInfo]$mst)
             $templateLanguages.Add([int]$id)
         }
         [void](Inv $base 'Commit' $Method $null)
         Free $base
-        Write-Host ("  {0,-6} code page {1,-4} -> {2}" -f $lang, $codePage, (($info.lcids | ForEach-Object { $_ }) -join ', '))
+        Write-Host ("  {0,-6} code page {1,-4} -> {2}" -f $lang, $codePage, ($lcids -join ', '))
     }
     $base = Inv $installer 'OpenDatabase' $Method @($msiPath, [int]1)
     $summary = Inv $base 'SummaryInformation' $Get @([int]1)
