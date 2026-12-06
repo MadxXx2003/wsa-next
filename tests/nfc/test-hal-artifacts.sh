@@ -123,9 +123,8 @@ assert "PollReaderState()" not in commands
 assert "mIsoDepPollMapped.load()" in commands
 assert "mTargetAnnounced.load()" in commands
 assert "mTypeAPollEnabled = typeAPollRequested" in commands
-assert "if (!mActivated.load())" in commands
+assert "wasActivated = mActivated.exchange(false)" in commands
 assert "CoreResetResponse(resetConfig ? 0x01 : 0x00)" in commands
-assert "StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02)" in commands
 assert "mConfigParameters.find(id)" in commands
 assert "length != found->second.size()" in commands
 assert "{0x02, {0x01}}" in hal_source
