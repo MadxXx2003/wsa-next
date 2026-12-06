@@ -1081,17 +1081,29 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
     }
 
     if (packet.groupOrConnection == kProprietaryGroup && packet.opcode == kAndroidOid) {
-        if (!packet.payload.empty() && packet.payload[0] == kAndroidGetCaps) {
+        const std::uint8_t subOpcode = packet.payload.empty() ? 0x00 : packet.payload[0];
+        if (subOpcode == kAndroidGetCaps && packet.payload.size() == 1) {
             // No Android-specific NFCC extensions are implemented. Report a
             // successful, empty capability list so Android does not infer
             // observe-mode, polling-frame, or exit-frame support.
             const std::array<std::uint8_t, 5> response{
                 kAndroidGetCaps, 0x00, 0x00, 0x00, 0x00};
             SendNci(Control(kMessageResponse, kProprietaryGroup, kAndroidOid, response));
+        } else if (subOpcode == 0x01 && packet.payload.size() == 2 &&
+                   packet.payload[1] <= 0x01) {
+            // Power-saving is a no-op for a software NFCC, but acknowledge the
+            // Android extension so its synchronous command waiter can continue.
+            const std::array<std::uint8_t, 2> response{subOpcode, 0x00};
+            SendNci(Control(kMessageResponse, kProprietaryGroup, kAndroidOid, response));
+        } else if (subOpcode == 0x02 && packet.payload.size() == 2) {
+            // Passive observe mode is deliberately unsupported.
+            const std::array<std::uint8_t, 2> response{subOpcode, 0x01};
+            SendNci(Control(kMessageResponse, kProprietaryGroup, kAndroidOid, response));
+        } else if (subOpcode == 0x04 && packet.payload.size() == 1) {
+            const std::array<std::uint8_t, 3> response{subOpcode, 0x01, 0x00};
+            SendNci(Control(kMessageResponse, kProprietaryGroup, kAndroidOid, response));
         } else {
-            const std::uint8_t subOpcode = packet.payload.empty() ? 0x00 : packet.payload[0];
-            const std::array<std::uint8_t, 5> response{
-                subOpcode, 0x09, 0x00, 0x00, 0x00};
+            const std::array<std::uint8_t, 2> response{subOpcode, 0x09};
             SendNci(Control(kMessageResponse, kProprietaryGroup, kAndroidOid, response));
         }
         return;
