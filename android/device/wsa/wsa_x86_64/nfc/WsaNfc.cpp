@@ -420,6 +420,34 @@ void WsaNfc::PollLoop() {
     }
 }
 
+void WsaNfc::NciLoop() {
+    while (true) {
+        std::vector<std::uint8_t> data;
+        {
+            std::unique_lock<std::mutex> lock(mNciQueueMutex);
+            mNciQueueCondition.wait(lock, [this] {
+                return mStopNci.load() || !mNciQueue.empty();
+            });
+            if (mStopNci.load()) return;
+            data = std::move(mNciQueue.front());
+            mNciQueue.pop_front();
+        }
+
+        PacketView packet;
+        if (!WN::Nfc::Nci::Parse(data, packet)) {
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                "NCI worker discarded malformed queued packet (%zu bytes)",
+                                data.size());
+            continue;
+        }
+        if (packet.messageType == WN::Nfc::Nci::kMessageCommand) {
+            HandleCommand(packet);
+        } else {
+            HandleData(packet);
+        }
+    }
+}
+
 bool WsaNfc::StopSession(bool notifyClient) {
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
@@ -428,6 +456,12 @@ bool WsaNfc::StopSession(bool notifyClient) {
     }
 
     mStopPoll = true;
+    mStopNci = true;
+    {
+        std::lock_guard<std::mutex> lock(mNciQueueMutex);
+        mNciQueue.clear();
+    }
+    mNciQueueCondition.notify_all();
     mDiscoveryActive = false;
     mTargetAnnounced = false;
     mTargetSleeping = false;
@@ -445,8 +479,9 @@ bool WsaNfc::StopSession(bool notifyClient) {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "session cleanup: waiting for poll thread");
     if (mPollThread.joinable()) mPollThread.join();
+    if (mNciThread.joinable()) mNciThread.join();
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "session cleanup: poll thread stopped");
+                        "session cleanup: poll and NCI workers stopped");
 
     if (notifyClient) {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
@@ -503,6 +538,10 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
         mTargetSleeping = false;
         mIsoDepPollMapped = false;
         mActivated = false;
+        {
+            std::lock_guard<std::mutex> lock(mNciQueueMutex);
+            mNciQueue.clear();
+        }
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                             "open() retry on active virtual NFCC; preserving PC/SC bridge and rebinding callback");
         if (!SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
@@ -515,6 +554,7 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     }
 
     mStopPoll = false;
+    mStopNci = false;
     if (!StartBridge()) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() failed: StartBridge() failed");
         std::lock_guard<std::mutex> lock(mStateMutex);
@@ -533,14 +573,18 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     mIsoDepPollMapped = false;
     mActivated = false;
     mPollThread = std::thread(&WsaNfc::PollLoop, this);
+    mNciThread = std::thread(&WsaNfc::NciLoop, this);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "open() initialized; queueing asynchronous OPEN_CPLT");
     if (!SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
         // Do not fall back to a synchronous callback: that would recreate the
         // JNI DownloadFirmware() lock inversion. Roll back the partially opened HAL.
         mStopPoll = true;
-        if (mPollThread.joinable()) mPollThread.join();
+        mStopNci = true;
+        mNciQueueCondition.notify_all();
         StopBridge();
+        if (mPollThread.joinable()) mPollThread.join();
+        if (mNciThread.joinable()) mNciThread.join();
         {
             std::lock_guard<std::mutex> lock(mStateMutex);
             mOpened = false;
@@ -625,6 +669,10 @@ ndk::ScopedAStatus WsaNfc::powerCycle() {
         }
         callback = mCallback;
         mPendingData.Reset();
+    }
+    {
+        std::lock_guard<std::mutex> lock(mNciQueueMutex);
+        mNciQueue.clear();
     }
 
     // A virtual power cycle resets NFCC protocol state, not the Windows PC/SC
@@ -867,16 +915,36 @@ void WsaNfc::HandleData(const PacketView& packet) {
 ndk::ScopedAStatus WsaNfc::write(const std::vector<std::uint8_t>& data, std::int32_t* written) {
     if (!written) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     *written = 0;
-    if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    if (!IsOpened() || mStopNci.load()) {
+        return ndk::ScopedAStatus::fromServiceSpecificError(
+            static_cast<int>(NfcStatus::FAILED));
+    }
+
     PacketView packet;
     if (!WN::Nfc::Nci::Parse(data, packet)) {
-        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "write() rejected malformed NCI packet (%zu bytes)",
-                            data.size());
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "write() rejected malformed NCI packet (%zu bytes)", data.size());
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
+
     LogNciPacket("RX", data);
-    if (packet.messageType == WN::Nfc::Nci::kMessageCommand) HandleCommand(packet);
-    else HandleData(packet);
+    {
+        std::lock_guard<std::mutex> lock(mNciQueueMutex);
+        constexpr std::size_t kMaxQueuedNciPackets = 64;
+        if (mStopNci.load() || mNciQueue.size() >= kMaxQueuedNciPackets) {
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                "write() NCI queue unavailable/full; queued=%zu",
+                                mNciQueue.size());
+            return ndk::ScopedAStatus::fromServiceSpecificError(
+                static_cast<int>(NfcStatus::ERR_TRANSPORT));
+        }
+        mNciQueue.emplace_back(data);
+    }
+    mNciQueueCondition.notify_one();
+
+    // AIDL write() acknowledges that the packet was accepted in order. The
+    // NCI worker sends responses/notifications independently, like a controller
+    // transport read thread; PC/SC latency never blocks this Binder transaction.
     *written = static_cast<std::int32_t>(data.size());
     return ndk::ScopedAStatus::ok();
 }
