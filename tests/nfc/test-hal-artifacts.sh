@@ -121,7 +121,7 @@ assert "if (!mActivated.load())" in commands
 assert "CoreResetResponse(resetConfig ? 0x01 : 0x00)" in commands
 assert "StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02)" in commands
 assert "mConfigParameters.find(id)" in commands
-assert "DefaultNciConfigValue(id)" in commands
+assert "length != found->second.size()" in commands
 assert "{0x02, {0x01}}" in hal_source
 assert "{0x03, {0x02}}" in hal_source
 assert "{0x08, {0x00}}" in hal_source
