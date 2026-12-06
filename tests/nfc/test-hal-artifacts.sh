@@ -102,7 +102,7 @@ nci_worker = function_body(
     "void WsaNfc::NciLoop()",
     "bool WsaNfc::StopSession(")
 write_start = hal_source.index("ndk::ScopedAStatus WsaNfc::write(")
-write_end = hal_source.index("\\n}  // namespace", write_start)
+write_end = hal_source.index("\n}  // namespace", write_start)
 write_body = hal_source[write_start:write_end]
 
 assert "alreadyOpened = mOpened" in open_body
