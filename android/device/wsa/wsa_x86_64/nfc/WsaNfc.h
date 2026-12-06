@@ -62,7 +62,6 @@ private:
     int mBridgeFd = -1;
     int mListenerFd = -1;
     bool mOpened = false;
-    std::uint32_t mDuplicateOpenCount = 0;
     std::atomic_bool mStopPoll{false};
     std::atomic_bool mVerbose{false};
     std::atomic_bool mCardReady{false};
