@@ -145,7 +145,7 @@ for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
         text += f"\n(typeattributeset {attribute} ({domain}))\n"
 # Verify every membership required by hal_server_domain(domain, hal_nfc).
 for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
-    pattern = re.compile(r"\\(typeattributeset\\s+" + attribute + r"\\s+\\(([^()]*)\\)\\)")
+    pattern = re.compile(r"\(typeattributeset\s+" + attribute + r"\s+\(([^()]*)\)\)")
     match = pattern.search(text)
     if not match or domain not in match.group(1).split():
         raise SystemExit(f"Failed to add {domain} to SELinux attribute {attribute}")
