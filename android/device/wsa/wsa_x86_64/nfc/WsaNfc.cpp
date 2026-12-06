@@ -324,8 +324,13 @@ void WsaNfc::SendNci(std::vector<std::uint8_t> packet) {
 void WsaNfc::SendEvent(NfcEvent event, NfcStatus status) {
     const auto eventId = static_cast<int>(event);
     const auto statusId = static_cast<int>(status);
+    const bool isCloseComplete = event == NfcEvent::CLOSE_CPLT;
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "sendEvent BEGIN event=%d status=%d", eventId, statusId);
+    if (isCloseComplete) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "CLOSE_CPLT dispatch BEGIN status=%d", statusId);
+    }
 
     std::shared_ptr<INfcClientCallback> callback;
     {
@@ -335,12 +340,20 @@ void WsaNfc::SendEvent(NfcEvent event, NfcStatus status) {
     if (!callback) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                             "sendEvent ABORT: no registered NFC callback");
+        if (isCloseComplete) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                "CLOSE_CPLT dispatch ABORT: no registered callback");
+        }
         return;
     }
 
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "sendEvent invoking Binder callback event=%d status=%d callback=%p",
                         eventId, statusId, callback.get());
+    if (isCloseComplete) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "CLOSE_CPLT invoking Binder callback=%p", callback.get());
+    }
     const auto started = std::chrono::steady_clock::now();
     const auto result = callback->sendEvent(event, status);
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -351,10 +364,21 @@ void WsaNfc::SendEvent(NfcEvent event, NfcStatus status) {
                             "sendEvent Binder callback FAILED event=%d status=%d elapsed_ms=%lld: %s",
                             eventId, statusId, static_cast<long long>(elapsed),
                             result.getDescription().c_str());
+        if (isCloseComplete) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                "CLOSE_CPLT Binder callback FAILED status=%d elapsed_ms=%lld: %s",
+                                statusId, static_cast<long long>(elapsed),
+                                result.getDescription().c_str());
+        }
     } else {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                             "sendEvent Binder callback RETURNED OK event=%d status=%d elapsed_ms=%lld",
                             eventId, statusId, static_cast<long long>(elapsed));
+        if (isCloseComplete) {
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                "CLOSE_CPLT Binder callback RETURNED OK status=%d elapsed_ms=%lld",
+                                statusId, static_cast<long long>(elapsed));
+        }
     }
 }
 
@@ -378,20 +402,94 @@ void WsaNfc::PollLoop() {
     }
 }
 
+bool WsaNfc::StopSession(bool notifyClient) {
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        if (!mOpened) return false;
+        mOpened = false;
+    }
+
+    mStopPoll = true;
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "session cleanup: waiting for poll thread");
+    if (mPollThread.joinable()) mPollThread.join();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "session cleanup: poll thread stopped");
+
+    mDiscoveryActive = false;
+    mTargetAnnounced = false;
+    mActivated = false;
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "session cleanup: stopping PC/SC bridge");
+    StopBridge();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "session cleanup: PC/SC bridge stopped");
+
+    if (notifyClient) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "session cleanup: dispatching CLOSE_CPLT to existing callback");
+        SendEvent(NfcEvent::CLOSE_CPLT, NfcStatus::OK);
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "session cleanup: CLOSE_CPLT dispatch returned");
+    } else {
+        // This is stale-session recovery from inside open(). Never call back
+        // synchronously here: JNI may be holding the same callback mutex.
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "session cleanup: stale session reset without CLOSE_CPLT callback");
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        mCallback.reset();
+        mPendingData.Reset();
+        mDuplicateOpenCount = 0;
+    }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "session cleanup complete; notifyClient=%d", notifyClient ? 1 : 0);
+    return true;
+}
+
 ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clientCallback) {
+    std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL open() called; callback=%s",
                         clientCallback ? "present" : "null");
     if (!clientCallback) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() rejected: null callback");
         return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
     }
+
+    std::uint32_t duplicateAttempt = 0;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         if (mOpened) {
-            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() rejected: HAL already opened");
-            return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+            duplicateAttempt = ++mDuplicateOpenCount;
+        } else {
+            mCallback = clientCallback;
         }
-        mCallback = clientCallback;
+    }
+    if (duplicateAttempt != 0) {
+        if (duplicateAttempt < 3) {
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                "open() duplicate attempt %u/3; rejecting and preserving current session",
+                                duplicateAttempt);
+            return ndk::ScopedAStatus::fromServiceSpecificError(
+                static_cast<int>(NfcStatus::FAILED));
+        }
+
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "open() duplicate attempt %u/3; tearing down stale session; this request will be rejected for Android retry",
+                            duplicateAttempt);
+        if (!StopSession(false)) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                "open() stale-session recovery failed: session was no longer open");
+            return ndk::ScopedAStatus::fromServiceSpecificError(
+                static_cast<int>(NfcStatus::FAILED));
+        }
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "open() stale session closed; next Android open() can start a fresh session");
+        return ndk::ScopedAStatus::fromServiceSpecificError(
+            static_cast<int>(NfcStatus::FAILED));
     }
 
     mStopPoll = false;
@@ -405,6 +503,7 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         mOpened = true;
+        mDuplicateOpenCount = 0;
         mPendingData.Reset();
     }
     mDiscoveryActive = false;
@@ -434,40 +533,13 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
 }
 
 ndk::ScopedAStatus WsaNfc::close(NfcCloseType /* type */) {
+    std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL close() BEGIN");
-    {
-        std::lock_guard<std::mutex> lock(mStateMutex);
-        if (!mOpened) {
-            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                "AIDL close() rejected: HAL is not open");
-            return ndk::ScopedAStatus::fromServiceSpecificError(
-                static_cast<int>(NfcStatus::FAILED));
-        }
-        mOpened = false;
-    }
-
-    mStopPoll = true;
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "close(): waiting for poll thread");
-    if (mPollThread.joinable()) mPollThread.join();
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "close(): poll thread stopped");
-
-    mDiscoveryActive = false;
-    mTargetAnnounced = false;
-    mActivated = false;
-
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "close(): stopping PC/SC bridge");
-    StopBridge();
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "close(): bridge stopped; dispatching CLOSE_CPLT");
-
-    SendEvent(NfcEvent::CLOSE_CPLT, NfcStatus::OK);
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "close(): CLOSE_CPLT dispatch returned");
-
-    {
-        std::lock_guard<std::mutex> lock(mStateMutex);
-        mCallback.reset();
-        mPendingData.Reset();
+    if (!StopSession(true)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "AIDL close() rejected: HAL is not open");
+        return ndk::ScopedAStatus::fromServiceSpecificError(
+            static_cast<int>(NfcStatus::FAILED));
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL close() returning success");
     return ndk::ScopedAStatus::ok();
