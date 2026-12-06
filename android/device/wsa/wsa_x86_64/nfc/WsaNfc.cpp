@@ -1011,7 +1011,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 }
             }
             if (mDiscoveryActive.load()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA0)); // already started
                 return;
             }
 
