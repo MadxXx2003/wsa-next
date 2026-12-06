@@ -63,6 +63,29 @@ std::uint32_t ReadU32(std::span<const std::uint8_t> bytes) {
            static_cast<std::uint32_t>(bytes[3]);
 }
 
+// Log NCI headers and lengths only. APDU payloads can contain sensitive card data,
+// so the diagnostic path deliberately never prints packet contents.
+void LogNciPacket(const char* direction, std::span<const std::uint8_t> packet) {
+    if (packet.size() < 3) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "%s malformed NCI packet (%zu bytes)",
+                            direction, packet.size());
+        return;
+    }
+
+    const std::uint8_t messageType = packet[0] & 0xE0;
+    const std::uint8_t groupOrConnection = packet[0] & 0x0F;
+    const std::uint8_t opcode = packet[1] & 0x3F;
+    if (messageType == WN::Nfc::Nci::kMessageData) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "%s NCI DATA conn=%u pbf=%u payload=%u",
+                            direction, groupOrConnection, (packet[0] & 0x10) != 0, packet[2]);
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "%s NCI CTRL mt=0x%02X gid=%u oid=0x%02X payload=%u",
+                            direction, messageType, groupOrConnection, opcode, packet[2]);
+    }
+}
+
 }  // namespace
 
 WsaNfc::~WsaNfc() {
@@ -240,25 +263,40 @@ bool WsaNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::u
 
 void WsaNfc::SendNci(std::vector<std::uint8_t> packet) {
     if (packet.empty()) return;
+    LogNciPacket("TX", packet);
     std::shared_ptr<INfcClientCallback> callback;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         callback = mCallback;
     }
-    if (!callback) return;
-    const auto status = callback->sendData(packet);
-    if (!status.isOk()) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sendData callback failed");
+    if (!callback) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sendData has no registered NFC callback");
+        return;
+    }
+    const auto result = callback->sendData(packet);
+    if (!result.isOk()) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendData callback failed: %s",
+                            result.getDescription().c_str());
+    }
 }
 
 void WsaNfc::SendEvent(NfcEvent event, NfcStatus status) {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "sendEvent event=%d status=%d",
+                        static_cast<int>(event), static_cast<int>(status));
     std::shared_ptr<INfcClientCallback> callback;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         callback = mCallback;
     }
-    if (!callback) return;
+    if (!callback) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendEvent has no registered NFC callback");
+        return;
+    }
     const auto result = callback->sendEvent(event, status);
-    if (!result.isOk()) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sendEvent callback failed");
+    if (!result.isOk()) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendEvent callback failed: %s",
+                            result.getDescription().c_str());
+    }
 }
 
 void WsaNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
@@ -282,15 +320,24 @@ void WsaNfc::PollLoop() {
 }
 
 ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clientCallback) {
-    if (!clientCallback) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL open() called; callback=%s",
+                        clientCallback ? "present" : "null");
+    if (!clientCallback) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() rejected: null callback");
+        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    }
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
-        if (mOpened) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+        if (mOpened) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() rejected: HAL already opened");
+            return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+        }
         mCallback = clientCallback;
     }
 
     mStopPoll = false;
     if (!StartBridge()) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() failed: StartBridge() failed");
         std::lock_guard<std::mutex> lock(mStateMutex);
         mCallback.reset();
         return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::ERR_TRANSPORT));
@@ -305,6 +352,7 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     mTargetAnnounced = false;
     mActivated = false;
     mPollThread = std::thread(&WsaNfc::PollLoop, this);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "open() initialized; sending OPEN_CPLT");
     SendEvent(NfcEvent::OPEN_CPLT, NfcStatus::OK);
     return ndk::ScopedAStatus::ok();
 }
@@ -331,7 +379,11 @@ ndk::ScopedAStatus WsaNfc::close(NfcCloseType /* type */) {
 }
 
 ndk::ScopedAStatus WsaNfc::coreInitialized() {
-    if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL coreInitialized() called");
+    if (!IsOpened()) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "coreInitialized() rejected: HAL is not open");
+        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+    }
     SendEvent(NfcEvent::POST_INIT_CPLT, NfcStatus::OK);
     return ndk::ScopedAStatus::ok();
 }
@@ -509,8 +561,11 @@ ndk::ScopedAStatus WsaNfc::write(const std::vector<std::uint8_t>& data, std::int
     if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
     PacketView packet;
     if (!WN::Nfc::Nci::Parse(data, packet)) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "write() rejected malformed NCI packet (%zu bytes)",
+                            data.size());
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
+    LogNciPacket("RX", data);
     if (packet.messageType == WN::Nfc::Nci::kMessageCommand) HandleCommand(packet);
     else HandleData(packet);
     *written = static_cast<std::int32_t>(data.size());
