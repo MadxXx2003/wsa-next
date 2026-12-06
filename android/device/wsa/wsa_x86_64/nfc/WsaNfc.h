@@ -15,6 +15,7 @@
 #include <span>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace aidl::android::hardware::nfc::wsa {
@@ -73,9 +74,14 @@ private:
     std::atomic_bool mVerbose{false};
     std::atomic_bool mCardReady{false};
     std::atomic_bool mDiscoveryActive{false};
+    std::atomic_bool mTypeAPollEnabled{false};
     std::atomic_bool mTargetAnnounced{false};
     std::atomic_bool mTargetSleeping{false};
-    std::atomic_bool mIsoDepPollMapped{false};
+    std::atomic_bool mIsoDepPollMapped{true};
+    std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
+        {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
+        {0x01, {0x01}},       // CON_DISCOVERY_PARAM: NFC-A/B/F poll
+    };
     std::atomic_bool mActivated{false};
     std::thread mPollThread;
     std::thread mNciThread;
