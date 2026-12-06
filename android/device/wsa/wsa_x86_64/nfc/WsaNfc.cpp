@@ -22,6 +22,7 @@
 #include <cstring>
 #include <span>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace aidl::android::hardware::nfc::wsa {
@@ -61,6 +62,42 @@ std::uint32_t ReadU32(std::span<const std::uint8_t> bytes) {
            (static_cast<std::uint32_t>(bytes[1]) << 16) |
            (static_cast<std::uint32_t>(bytes[2]) << 8) |
            static_cast<std::uint32_t>(bytes[3]);
+}
+
+bool SendEventAsync(const std::shared_ptr<INfcClientCallback>& callback,
+                    NfcEvent event, NfcStatus status) {
+    try {
+        // open() is called synchronously by JNI while DownloadFirmware() holds
+        // the callback mutex. Dispatch on another thread so open() can return,
+        // allowing JNI's condition wait to release that mutex.
+        std::thread([callback, event, status] {
+            const auto eventId = static_cast<int>(event);
+            const auto statusId = static_cast<int>(status);
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                "sendEvent async BEGIN event=%d status=%d callback=%p",
+                                eventId, statusId, callback.get());
+            const auto started = std::chrono::steady_clock::now();
+            const auto result = callback->sendEvent(event, status);
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - started).count();
+            if (!result.isOk()) {
+                __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                    "sendEvent async Binder callback FAILED event=%d status=%d elapsed_ms=%lld: %s",
+                                    eventId, statusId, static_cast<long long>(elapsed),
+                                    result.getDescription().c_str());
+            } else {
+                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                    "sendEvent async Binder callback RETURNED OK event=%d status=%d elapsed_ms=%lld",
+                                    eventId, statusId, static_cast<long long>(elapsed));
+            }
+        }).detach();
+        return true;
+    } catch (const std::system_error& error) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "sendEvent async thread creation failed event=%d status=%d: %s",
+                            static_cast<int>(event), static_cast<int>(status), error.what());
+        return false;
+    }
 }
 
 // Log NCI headers and lengths only. APDU payloads can contain sensitive card data,
@@ -375,10 +412,24 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     mActivated = false;
     mPollThread = std::thread(&WsaNfc::PollLoop, this);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "open() initialized; dispatching OPEN_CPLT");
-    SendEvent(NfcEvent::OPEN_CPLT, NfcStatus::OK);
+                        "open() initialized; queueing asynchronous OPEN_CPLT");
+    if (!SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
+        // Do not fall back to a synchronous callback: that would recreate the
+        // JNI DownloadFirmware() lock inversion. Roll back the partially opened HAL.
+        mStopPoll = true;
+        if (mPollThread.joinable()) mPollThread.join();
+        StopBridge();
+        {
+            std::lock_guard<std::mutex> lock(mStateMutex);
+            mOpened = false;
+            mCallback.reset();
+            mPendingData.Reset();
+        }
+        return ndk::ScopedAStatus::fromServiceSpecificError(
+            static_cast<int>(NfcStatus::ERR_TRANSPORT));
+    }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "open() returning AIDL success after OPEN_CPLT dispatch");
+                        "open() returning AIDL success; OPEN_CPLT callback is asynchronous");
     return ndk::ScopedAStatus::ok();
 }
 
