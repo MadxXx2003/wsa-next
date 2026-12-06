@@ -86,9 +86,31 @@ assert "StopSession(" not in core_init
 assert "StopSession(true)" in close
 assert "CLOSE_CPLT" in stop_session
 assert stop_session.index("SendEvent(NfcEvent::CLOSE_CPLT") < stop_session.index("mCallback.reset()")
-assert "duplicateAttempt < 3" in hal_source
-assert "duplicate attempt %u/3" in hal_source
-print("[nfc-artifact-test] PASS: AIDL init/close ordering, callback release and duplicate-open fallback")
+open_body = function_body(
+    "ndk::ScopedAStatus WsaNfc::open(",
+    "ndk::ScopedAStatus WsaNfc::close(")
+config = function_body(
+    "ndk::ScopedAStatus WsaNfc::getConfig(",
+    "ndk::ScopedAStatus WsaNfc::powerCycle(")
+pre_discover = function_body(
+    "ndk::ScopedAStatus WsaNfc::preDiscover(",
+    "ndk::ScopedAStatus WsaNfc::setEnableVerboseLogging(")
+commands = function_body(
+    "void WsaNfc::HandleCommand(",
+    "void WsaNfc::HandleData(")
+
+assert "alreadyOpened = mOpened" in open_body
+assert "mCallback = clientCallback" in open_body
+assert "SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT" in open_body
+assert "duplicateAttempt" not in open_body
+assert "protocol18092Active = kUnsupported" in config
+assert "discoveryListenBPrime = kUnsupported" in config
+assert "PRE_DISCOVER_CPLT" not in pre_discover
+assert "fromServiceSpecificError" in pre_discover
+assert "PollReaderState()" not in commands
+assert "mIsoDepPollMapped.load()" in commands
+assert "mTargetAnnounced.load()" in commands
+print("[nfc-artifact-test] PASS: AIDL lifecycle, idempotent open, config sentinels and nonblocking discovery command path")
 
 # Validate the SELinux source policy and the runtime injection path together.
 device = root.parent
