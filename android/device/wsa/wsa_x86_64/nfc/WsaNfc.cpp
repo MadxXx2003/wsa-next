@@ -786,9 +786,13 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             SendNci(CoreInitResponse());
             return;
         case kCoreSetConfig: {
+            if (mDiscoveryActive.load()) {
+                SendNci(StatusResponse(kCoreGroup, packet.opcode, 0x06)); // semantic error
+                return;
+            }
             std::vector<std::uint8_t> invalidParameters;
             if (packet.payload.empty()) {
-                SendNci(StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02));
+                SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                 return;
             }
 
@@ -831,7 +835,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
         case kCoreGetConfig: {
             if (packet.payload.empty() ||
                 packet.payload.size() != static_cast<std::size_t>(packet.payload[0]) + 1) {
-                SendNci(StatusCountResponse(kCoreGroup, kCoreGetConfig, 0x02));
+                SendNci(StatusResponse(kCoreGroup, kCoreGetConfig, 0x02));
                 return;
             }
 
@@ -890,16 +894,20 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
 
-            bool isoDepPollMapped = false;
+            // NCI defines ISO-DEP -> ISO-DEP as the default poll mapping.
+            // Only an explicit ISO-DEP poll mapping overrides that default.
+            bool isoDepPollMapped = true;
+            bool isoDepPollMappingSpecified = false;
             for (std::size_t i = 0, offset = 1; i < count; ++i, offset += 3) {
                 const std::uint8_t protocol = packet.payload[offset];
                 const std::uint8_t mode = packet.payload[offset + 1];
                 const std::uint8_t rfInterface = packet.payload[offset + 2];
-                if (protocol == kProtocolIsoDep && (mode & 0x01) != 0 &&
-                    rfInterface == kRfInterfaceIsoDep) {
-                    isoDepPollMapped = true;
+                if (protocol == kProtocolIsoDep && (mode & 0x01) != 0) {
+                    isoDepPollMappingSpecified = true;
+                    isoDepPollMapped = rfInterface == kRfInterfaceIsoDep;
                 }
             }
+            (void)isoDepPollMappingSpecified;
             mIsoDepPollMapped = isoDepPollMapped;
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             return;
@@ -925,7 +933,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 }
             }
             if (mDiscoveryActive.load()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA0)); // discovery already started
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
                 return;
             }
 
@@ -976,15 +984,16 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
                 return;
             }
-            if (!mActivated.load()) {
+            if (!mDiscoveryActive.load() || (!mActivated.load() && type != 0x00)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
                 return;
             }
 
+            const bool wasActivated = mActivated.exchange(false);
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
             if (type == 0x00) {
-                mDiscoveryActive = false;  // Idle
+                mDiscoveryActive = false;  // Idle, valid from Discovery/WaitForHostSelect too
                 mTargetSleeping = false;
             } else if (type == 0x01) {
                 mDiscoveryActive = true;   // Sleep: do not rediscover until removal
@@ -995,7 +1004,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 mDiscoveryActive = true;
                 mTargetSleeping = true;
             }
-            SendDeactivation(type, 0x00);
+            if (wasActivated) SendDeactivation(type, 0x00);
             if (type == 0x02) mTargetSleeping = false;
             return;
         }
