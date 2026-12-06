@@ -23,7 +23,6 @@ trap 'rm -rf "$WORK"' EXIT
 RAW="$WORK/system_ext.raw"
 LABEL="$WORK/selinux-label"
 FILE_CONTEXTS="$WORK/system_ext_file_contexts"
-SERVICE_CONTEXTS="$WORK/system_ext_service_contexts"
 POLICY="$WORK/system_ext_sepolicy.cil"
 
 log() { printf '[nfc-image] %s\n' "$*" >&2; }
@@ -112,21 +111,10 @@ if ! grep -Fq '/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa' "$FILE_CO
 fi
 replace_file "$FILE_CONTEXTS" /etc/selinux/system_ext_file_contexts 644 /etc/selinux/system_ext_file_contexts
 
-dump_file /etc/selinux/system_ext_service_contexts "$SERVICE_CONTEXTS"
-if ! grep -Fq 'android.hardware.nfc.INfc/default' "$SERVICE_CONTEXTS"; then
-    printf '%s\n' 'android.hardware.nfc.INfc/default    u:object_r:hal_nfc_service:s0' >> "$SERVICE_CONTEXTS"
-fi
-# Preserve the service_contexts_file label; file_contexts_file is not readable by servicemanager.
-replace_file "$SERVICE_CONTEXTS" /etc/selinux/system_ext_service_contexts 644 /etc/selinux/system_ext_service_contexts
-
 # Fail closed if either service-manager registration or executable domain transition
 # was not added to the runtime context databases.
 grep -Fq '/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0' "$FILE_CONTEXTS" || {
     echo "NFC HAL executable file-context mapping is missing." >&2
-    exit 1
-}
-grep -Fq 'android.hardware.nfc.INfc/default    u:object_r:hal_nfc_service:s0' "$SERVICE_CONTEXTS" || {
-    echo "NFC AIDL service-context mapping is missing." >&2
     exit 1
 }
 
