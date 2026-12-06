@@ -124,6 +124,10 @@ assert "mIsoDepPollMapped.load()" in commands
 assert "mTargetAnnounced.load()" in commands
 assert "mTypeAPollEnabled = typeAPollRequested" in commands
 assert "wasActivated = mActivated.exchange(false)" in commands
+assert "case kRfSetListenModeRouting" in commands
+assert "case kRfGetListenModeRouting" in commands
+assert "kNfceeDiscover" in hal_source
+assert "kAndroidGetCaps" in hal_source
 assert "CoreResetResponse(resetConfig ? 0x01 : 0x00)" in commands
 assert "mConfigParameters.find(id)" in commands
 assert "length != found->second.size()" in commands
