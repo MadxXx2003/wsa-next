@@ -116,6 +116,11 @@ assert "fromServiceSpecificError" in pre_discover
 assert "PollReaderState()" not in commands
 assert "mIsoDepPollMapped.load()" in commands
 assert "mTargetAnnounced.load()" in commands
+assert "mTypeAPollEnabled = typeAPollRequested" in commands
+assert "if (!mActivated.load())" in commands
+assert "CoreResetResponse(resetConfig ? 0x01 : 0x00)" in commands
+assert "StatusCountResponse(kCoreGroup, kCoreSetConfig, 0x02)" in commands
+assert "mConfigParameters.find(id)" in commands
 assert "HandleCommand(packet)" in nci_worker and "HandleData(packet)" in nci_worker
 assert "mNciQueue.emplace_back(data)" in write_body
 assert "HandleCommand(packet)" not in write_body and "HandleData(packet)" not in write_body
