@@ -75,7 +75,7 @@ for permission in ("create", "bind", "listen", "accept", "read", "write"):
     assert permission in domain_policy
 assert "android.hardware.nfc.INfc/default" in service_contexts
 assert "u:object_r:hal_nfc_service:s0" in service_contexts
-assert r"android\\.hardware\\.nfc-service\\.wsa" in file_contexts
+assert r"android\.hardware\.nfc-service\.wsa" in file_contexts
 assert "u:object_r:hal_bluetooth_wsa_exec:s0" in file_contexts
 
 inject_script = device.parents[2] / "tools" / "inject-nfc-hal.sh"
