@@ -532,28 +532,35 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     return ndk::ScopedAStatus::ok();
 }
 
-ndk::ScopedAStatus WsaNfc::close(NfcCloseType /* type */) {
+ndk::ScopedAStatus WsaNfc::close(NfcCloseType type) {
     std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL close() BEGIN");
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "AIDL close() BEGIN type=%d", static_cast<int>(type));
     if (!StopSession(true)) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                             "AIDL close() rejected: HAL is not open");
         return ndk::ScopedAStatus::fromServiceSpecificError(
             static_cast<int>(NfcStatus::FAILED));
     }
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL close() returning success");
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "AIDL close() returning success type=%d", static_cast<int>(type));
     return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus WsaNfc::coreInitialized() {
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL coreInitialized() called");
+    // Serialize POST_INIT_CPLT against close(). Android calls coreInitialized()
+    // in both the one-shot firmware check and normal NFC startup. The framework
+    // closes the HAL after the firmware check; normal NFC startup keeps it open.
+    // Do not self-close here: that would also tear down a real NFC enable session.
+    std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL coreInitialized() BEGIN");
     if (!IsOpened()) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "coreInitialized() rejected: HAL is not open");
         return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
     }
     SendEvent(NfcEvent::POST_INIT_CPLT, NfcStatus::OK);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "coreInitialized(): POST_INIT_CPLT dispatch returned");
+                        "AIDL coreInitialized() completed; framework owns any subsequent close()");
     return ndk::ScopedAStatus::ok();
 }
 
