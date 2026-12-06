@@ -42,7 +42,7 @@ private:
     void AcceptLoop();
     void DropBridgeLocked();
     bool SendFrameLocked(WN::Nfc::Wire::Type type, std::span<const std::uint8_t> payload);
-    bool ReceiveFrameLocked(WN::Nfc::Wire::Frame& frame);
+    bool ReceiveFrameLocked(WN::Nfc::Wire::Frame& frame, int timeoutMs = 2000);
     bool PollReaderStateLocked(bool& ready);
     bool PollReaderState();
     bool ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response);
