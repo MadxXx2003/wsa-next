@@ -112,7 +112,7 @@ fi
 replace_file "$FILE_CONTEXTS" /etc/selinux/system_ext_file_contexts 644 /etc/selinux/system_ext_file_contexts
 
 # Fail closed if the executable's SELinux domain-transition mapping is missing.
-grep -Fq '/system_ext/bin/hw/android\\.hardware\\.nfc-service\\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0' "$FILE_CONTEXTS" || {
+grep -Fq '/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0' "$FILE_CONTEXTS" || {
     echo "NFC HAL executable file-context mapping is missing." >&2
     exit 1
 }
