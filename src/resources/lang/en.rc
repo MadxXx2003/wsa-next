@@ -152,6 +152,14 @@ BEGIN
     IDS_SYS_GOOGLE_TODO              "not registered from this PC"
     IDS_SYS_GOOGLE_DONE              "registered from this PC"
     IDS_SYS_GOOGLE_WAIT              "waiting for Android..."
+    IDS_SYS_VIRT_OFF                 "virtualization is off in the BIOS/UEFI"
+    IDS_SYS_VIRT_HINT                "turn on VT-x / AMD-V"
+    IDS_VIRT_OFF_TITLE               "Virtualization is off"
+    IDS_VIRT_OFF                     "Android runs in a virtual machine, and this PC's processor virtualization is switched off in the BIOS/UEFI. Restart the PC, open the BIOS/UEFI setup (usually F2, F10 or Del right after switching on), turn on Intel Virtualization Technology (VT-x) or AMD SVM Mode, save and restart. Until then Android cannot start."
+    IDS_LOG_LAUNCH_SILENT            "Android did not show the app within 20 seconds of Launch"
+    IDS_LAUNCH_SILENT_TITLE          "Android does not answer"
+    IDS_LAUNCH_SILENT                "WSA was running in the background, and Android has not shown the app for 20 seconds. After a long sleep it sometimes does not wake up. Restart Android now? It takes about half a minute; if your PC is just slow, wait a little longer instead."
+    IDS_LAUNCH_RESTART               "Restart Android"
     IDS_SYS_BT_AUTOSTART             "starts with Windows"
     IDS_SYS_BT_HINT                  "Bluetooth menu"
 
@@ -381,6 +389,8 @@ BEGIN
     IDS_LOG_KEYMAP_BAD               "{} is not a key map WSA-Next can use: {}"
     IDS_LOG_APPS_FOLDER_ON           "The Start menu entries of Android apps go to the folder {}."
     IDS_LOG_APPS_FOLDER_OFF          "The Start menu entries of Android apps are in the Start menu itself again."
+    IDS_LOG_MIC_BLOCKED              "Windows blocks the microphone for Android apps. Turn it on in Windows' privacy settings."
+    IDS_LOG_CAMERA_BLOCKED           "Windows blocks the camera for Android apps. Turn it on in Windows' privacy settings."
     // Errors
     IDS_HTTPS_ONLY                   "Only https:// addresses are supported (http:// only for localhost)."
     IDS_HTTP_STATUS                  "The server answered HTTP {}."
@@ -447,6 +457,10 @@ BEGIN
     IDS_TRAY_REGISTER                "Register with Google Play…"
     IDS_TRAY_APP_AVAILABLE           "WSA-Next {} is available"
     IDS_TRAY_RELEASE_AVAILABLE       "Android release {} is available"
+    IDS_TRAY_MIC_BLOCKED             "Microphone blocked for Android"
+    IDS_TRAY_MIC_BLOCKED_TEXT        "Windows does not let Android apps use the microphone. Click here to open the privacy settings."
+    IDS_TRAY_CAMERA_BLOCKED          "Camera blocked for Android"
+    IDS_TRAY_CAMERA_BLOCKED_TEXT     "Windows does not let Android apps use the camera. Click here to open the privacy settings."
 
     // Installing Android apps from Windows
     IDS_APK_TITLE                    "Install Android app"

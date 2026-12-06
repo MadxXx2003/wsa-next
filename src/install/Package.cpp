@@ -12,6 +12,7 @@
 #pragma comment(lib, "rstrtmgr.lib")
 #include <sddl.h>
 #include <shellapi.h>
+#include <intrin.h>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
@@ -552,6 +553,27 @@ bool SmartAppControlOn() {
            state == 1;
 }
 
+bool VirtualizationOffInFirmware() {
+#if defined(_M_X64)
+    // With Hyper-V running (Virtual Machine Platform on), Windows itself is Hyper-V's root
+    // partition and the processor feature reads false, so the root partition's own right to
+    // create partitions counts as virtualization on.
+    int r[4]{};
+    __cpuid(r, 1);
+    if (static_cast<unsigned>(r[2]) & 0x80000000u) {  // Windows runs on a hypervisor
+        __cpuid(r, 0x40000000);
+        const bool hyperV = r[1] == 0x7263694D && r[2] == 0x666F736F && r[3] == 0x76482074;  // "Microsoft Hv"
+        if (hyperV && static_cast<unsigned>(r[0]) >= 0x40000003u) {
+            __cpuid(r, 0x40000003);
+            if (r[1] & 1) return false;  // CreatePartitions: the root partition
+        }
+    }
+    return !IsProcessorFeaturePresent(PF_VIRT_FIRMWARE_ENABLED);
+#else
+    return false;
+#endif
+}
+
 namespace {
 
 // An Android app through WsaClient's execution alias ("/launch wsa://<package>"), started in the
@@ -559,6 +581,7 @@ namespace {
 // WsaClient.exe (Smart App Control: unsigned files without a reputation) is said as such: the
 // URI handler would only add "no application is associated" (1155) on top (#30).
 Result<> LaunchAndroidApp(const fs::path& folder, const std::wstring& package) {
+    if (VirtualizationOffInFirmware()) return Fail(Text::Get(IDS_VIRT_OFF));  // WsaClient would only spin
     const std::wstring uri = L"wsa://" + package;
     if (const fs::path client = WsaClientAlias(); !client.empty()) {
         std::wstring command = std::format(L"\"{}\" /launch {}", client.wstring(), uri);
@@ -602,6 +625,7 @@ Result<> LaunchApp(const std::wstring& package) {
 }
 
 Result<> StartAndroid() {
+    if (VirtualizationOffInFirmware()) return Fail(Text::Get(IDS_VIRT_OFF));
     const fs::path client = WsaClientAlias();
     if (client.empty()) return Fail(Text::Get(IDS_APK_NO_WSA));
     std::wstring command = std::format(L"\"{}\" /launch wsa://system", client.wstring());

@@ -121,6 +121,14 @@
 13029=non enregistré depuis ce PC
 13030=enregistré depuis ce PC
 13031=en attente d'Android...
+13032=la virtualisation est désactivée dans le BIOS/UEFI
+13033=activez VT-x / AMD-V
+13034=La virtualisation est désactivée
+13035=Android fonctionne dans une machine virtuelle, et la virtualisation du processeur de ce PC est désactivée dans le BIOS/UEFI. Redémarrez le PC, ouvrez la configuration du BIOS/UEFI (souvent F2, F10 ou Suppr juste après la mise sous tension), activez Intel Virtualization Technology (VT-x) ou AMD SVM Mode, enregistrez et redémarrez. D'ici là, Android ne peut pas démarrer.
+13036=Android n'a pas affiché l'application dans les 20 secondes suivant le lancement
+13037=Android ne répond pas
+13038=WSA tournait en arrière-plan, et Android n'affiche pas l'application depuis 20 secondes. Après une longue veille, il ne se réveille parfois pas. Redémarrer Android maintenant ? Cela prend environ une demi-minute ; si le PC est simplement lent, patientez encore un peu.
+13039=Redémarrer Android
 
 # Components
 13100=installé
@@ -373,6 +381,10 @@
 19019=Enregistrer auprès de Google Play…
 19020=WSA-Next {} est disponible
 19021=La version Android {} est disponible
+19022=Microphone bloqué pour Android
+19023=Windows n’autorise pas les applications Android à utiliser le microphone. Cliquez ici pour ouvrir les paramètres de confidentialité.
+19024=Caméra bloquée pour Android
+19025=Windows n’autorise pas les applications Android à utiliser la caméra. Cliquez ici pour ouvrir les paramètres de confidentialité.
 
 # Installing Android apps from Windows
 19100=Installer une application Android
@@ -536,3 +548,5 @@
 17081={} n’est pas un mappage des touches utilisable par WSA-Next : {}
 17082=Les entrées du menu Démarrer des applications Android vont dans le dossier {}.
 17083=Les entrées du menu Démarrer des applications Android sont de nouveau directement dans le menu Démarrer.
+17084=Windows bloque le microphone pour les applications Android. Activez-le dans les paramètres de confidentialité de Windows.
+17085=Windows bloque la caméra pour les applications Android. Activez-la dans les paramètres de confidentialité de Windows.

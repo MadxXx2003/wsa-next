@@ -152,7 +152,10 @@ Result<> ReplaceFile(const fs::path& source, const fs::path& target) {
 // administrators may change. Then the task pointing there and the host restarted from there -
 // for the current user only (`thisUser`); WSA registered for another user keeps that user's task.
 // When WSA-Next Setup is installed, its copy there serves the host: Windows Installer owns it.
-Result<> InstallHost(const fs::path& folder, InstalledState& state, bool thisUser) {
+// Start with Windows is turned on by a first installation only (#78): an update (`update`, a release
+// was installed in `folder`) keeps the logon task the user left, and a host that was not running
+// stays stopped.
+Result<> InstallHost(const fs::path& folder, InstalledState& state, bool thisUser, bool update) {
     const fs::path host = HostFolder();
     std::error_code ec;
     fs::create_directories(host, ec);
@@ -172,7 +175,11 @@ Result<> InstallHost(const fs::path& folder, InstalledState& state, bool thisUse
         if (auto w = WriteState(folder, state); !w) return w;
     }
     if (!thisUser) return {};
-    if (auto r = Host::SetAutostart(true); !r) return r;
+    if (!update || Host::AutostartEnabled()) {
+        if (auto r = Host::SetAutostart(true); !r) return r;  // the task runs this executable
+    } else if (!Host::Running()) {
+        return {};
+    }
     return Host::Restart();
 }
 
@@ -285,6 +292,7 @@ Result<Outcome> Run(const Manifest& manifest, const Options& options, const Call
     else log(Level::Warning, Text::Get(IDS_LOG_RELEASE_UNSIGNED));
 
     InstalledState state = ReadState(folder);
+    const bool update = !state.version.empty();
     const Plan plan = MakePlan(manifest, state, system, folder);
     if (plan.older && !options.allowOlder) return Fail(Text::Format(IDS_RELEASE_OLDER, manifest.version, state.version));
     if (plan.UpToDate()) log(Level::Info, Text::Format(IDS_LOG_UP_TO_DATE, manifest.version));
@@ -417,7 +425,7 @@ Result<Outcome> Run(const Manifest& manifest, const Options& options, const Call
     if (forOtherUser) {
         // Their registration and logon task stay as they are; the host's files in Program Files are
         // shared, so the new WSA-Next.exe goes there (their host takes it at their next sign-in).
-        if (auto r = InstallHost(folder, state, false); !r) log(Level::Warning, r.error());
+        if (auto r = InstallHost(folder, state, false, update); !r) log(Level::Warning, r.error());
         log(Level::Success, Text::Format(IDS_LOG_OTHER_USER_DONE, manifest.version, system.otherUser->user));
         meter.Phase(Text::Get(IDS_PHASE_DONE), 1000);
         return outcome;
@@ -431,6 +439,7 @@ Result<Outcome> Run(const Manifest& manifest, const Options& options, const Call
         Settings::WriteDword(Config::kEnabledDeveloperMode, 1);
         log(Level::Success, Text::Get(IDS_LOG_DEVMODE));
     }
+    if (system.virtualizationOff) log(Level::Warning, Text::Get(IDS_VIRT_OFF));  // installs anyway: it is the BIOS's turn
     if (system.virtualMachinePlatform == false) {
         if (!cb.confirm(Text::Get(IDS_ASK_VMP))) return Fail(Text::Get(IDS_CANCELED));
         auto r = EnableVirtualMachinePlatform([&](std::wstring t) { log(Level::Info, std::move(t)); });
@@ -479,8 +488,8 @@ Result<Outcome> Run(const Manifest& manifest, const Options& options, const Call
 
     // The background host (Bluetooth and Windows Hello for Android) starts at logon with the
     // highest privileges, so it must run from a folder only administrators can change.
-    if (auto r = InstallHost(folder, state, true); r) log(Level::Success, Text::Get(IDS_LOG_HOST_INSTALLED));
-    else log(Level::Warning, r.error());
+    if (auto r = InstallHost(folder, state, true, update); !r) log(Level::Warning, r.error());
+    else if (Host::AutostartEnabled()) log(Level::Success, Text::Get(IDS_LOG_HOST_INSTALLED));
     // Android's own Settings in the Start menu next to the Android apps (WsaClient leaves it out);
     // its icon is icon number 1 of the installed WSA-Next.exe.
     {

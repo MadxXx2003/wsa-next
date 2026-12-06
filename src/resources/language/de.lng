@@ -121,6 +121,14 @@
 13029=nicht von diesem PC registriert
 13030=von diesem PC registriert
 13031=warte auf Android...
+13032=Virtualisierung ist im BIOS/UEFI aus
+13033=VT-x / AMD-V einschalten
+13034=Virtualisierung ist aus
+13035=Android läuft in einer virtuellen Maschine, und die Prozessorvirtualisierung dieses PCs ist im BIOS/UEFI ausgeschaltet. Starten Sie den PC neu, öffnen Sie das BIOS/UEFI-Setup (meist F2, F10 oder Entf direkt nach dem Einschalten), schalten Sie Intel Virtualization Technology (VT-x) oder AMD SVM Mode ein, speichern Sie und starten Sie neu. Bis dahin kann Android nicht starten.
+13036=Android hat die App 20 Sekunden nach dem Start nicht angezeigt
+13037=Android antwortet nicht
+13038=WSA lief im Hintergrund, und Android zeigt die App seit 20 Sekunden nicht an. Nach langem Ruhezustand wacht es manchmal nicht auf. Android jetzt neu starten? Das dauert etwa eine halbe Minute; ist der PC nur langsam, warten Sie lieber noch etwas.
+13039=Android neu starten
 
 # Components
 13100=installiert
@@ -373,6 +381,10 @@
 19019=Bei Google Play registrieren…
 19020=WSA-Next {} ist verfügbar
 19021=Android-Release {} ist verfügbar
+19022=Mikrofon für Android gesperrt
+19023=Windows lässt Android-Apps das Mikrofon nicht verwenden. Hier klicken, um die Datenschutzeinstellungen zu öffnen.
+19024=Kamera für Android gesperrt
+19025=Windows lässt Android-Apps die Kamera nicht verwenden. Hier klicken, um die Datenschutzeinstellungen zu öffnen.
 
 # Installing Android apps from Windows
 19100=Android-App installieren
@@ -536,3 +548,5 @@
 17081={} ist keine Tastenbelegung, die WSA-Next verwenden kann: {}
 17082=Die Startmenü-Einträge der Android-Apps kommen in den Ordner {}.
 17083=Die Startmenü-Einträge der Android-Apps stehen wieder direkt im Startmenü.
+17084=Windows sperrt das Mikrofon für Android-Apps. In den Datenschutzeinstellungen von Windows einschalten.
+17085=Windows sperrt die Kamera für Android-Apps. In den Datenschutzeinstellungen von Windows einschalten.

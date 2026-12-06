@@ -18,6 +18,7 @@
 #include "core/Install.h"
 #include "core/Release.h"
 #include "install/Package.h"
+#include "install/Privacy.h"
 #include "install/Traces.h"
 #include "bluetooth/Bridge.h"
 #include "nfc/Bridge.h"
@@ -29,6 +30,7 @@
 #include "support/Signature.h"
 #include "support/Text.h"
 #include "telephony/ModemBridge.h"
+#include "wifi/WifiBridge.h"
 #include <objbase.h>
 #include <taskschd.h>
 #define SECURITY_WIN32
@@ -205,6 +207,11 @@ int RunBackground() {
     std::jthread nfc = StartBridge([](std::stop_token stop) { Nfc::RunBridge(stop); });
     // The PC's modem as Android's SIM, network and SMS (ends at once on a PC without one).
     std::jthread modem = StartBridge([](std::stop_token stop) { Tel::RunBridge(stop); });
+    // The PC's Wi-Fi connection for Android's WifiManager (wifi/WifiBridge.h); read only.
+    std::jthread wifi = StartBridge([](std::stop_token stop) { Wifi::RunBridge(stop); });
+    // Windows' consent for WSA's microphone and camera: each change is a change notice, on which
+    // the icon tells once that Windows blocks a device (install/Privacy.h).
+    std::jthread privacy = StartBridge([](std::stop_token stop) { Install::WatchDeviceAccess(stop); });
     // Android apps installed from Windows (a double click on an .apk): this host relays them.
     std::jthread apps = StartBridge([](std::stop_token stop) { Apk::RunRelay(stop); });
     // A newer WSA-Next or Android release: the icon's dot (host/Updates.h).

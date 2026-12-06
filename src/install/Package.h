@@ -81,6 +81,9 @@ Result<> OpenUri(const std::wstring& uri);  // also an Android app: "wsa://<pack
 // Smart App Control enforces (Windows starts only signed or well-known programs; WSA's own
 // binaries are unsigned files inside the package, #30).
 [[nodiscard]] bool SmartAppControlOn();
+// The processor's virtualization (Intel VT-x, AMD-V) is switched off in the BIOS/UEFI, so no
+// virtual machine, WSA's included, can start. Always false on Windows on ARM.
+[[nodiscard]] bool VirtualizationOffInFirmware();
 // An Android app by its package name (starts Android first when it is not running).
 Result<> LaunchApp(const std::wstring& package);
 // Starts Android without showing an app ("wsa://system"), for work that needs it running.

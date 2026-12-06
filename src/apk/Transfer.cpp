@@ -306,6 +306,8 @@ std::wstring PipeSecurity() {
 // without a host (an unsigned build runs none) - straight over vsock. A query does not wait for
 // another installation and never starts Android.
 Result<std::unique_ptr<Channel>> OpenChannel(bool query, const StageFn& progress, std::uint64_t total, std::stop_token stop) {
+    // No virtual machine can run at all: say why now instead of waiting out Android's start.
+    if (!query && Install::VirtualizationOffInFirmware()) return Fail(Text::Get(IDS_VIRT_OFF));
     const std::wstring name = PipeName(OwnSession());
     auto open = [&] {
         return CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);

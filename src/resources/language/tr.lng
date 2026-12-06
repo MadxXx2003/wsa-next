@@ -121,6 +121,14 @@
 13029=bu bilgisayardan kaydedilmedi
 13030=bu bilgisayardan kaydedildi
 13031=Android bekleniyor...
+13032=sanallaştırma BIOS/UEFI'de kapalı
+13033=VT-x / AMD-V'yi açın
+13034=Sanallaştırma kapalı
+13035=Android bir sanal makinede çalışır ve bu bilgisayarın işlemci sanallaştırması BIOS/UEFI'de kapalı. Bilgisayarı yeniden başlatın, BIOS/UEFI ayarlarını açın (genellikle açılışta hemen F2, F10 veya Del), Intel Virtualization Technology (VT-x) ya da AMD SVM Mode'u açın, kaydedip yeniden başlatın. O zamana kadar Android başlayamaz.
+13036=Android, başlattıktan sonraki 20 saniye içinde uygulamayı göstermedi
+13037=Android yanıt vermiyor
+13038=WSA arka planda çalışıyordu ve Android 20 saniyedir uygulamayı göstermiyor. Uzun bir uykudan sonra bazen uyanmıyor. Android şimdi yeniden başlatılsın mı? Yaklaşık yarım dakika sürer; bilgisayar yalnızca yavaşsa biraz daha bekleyin.
+13039=Android'i yeniden başlat
 
 # Components
 13100=yüklü
@@ -373,6 +381,10 @@
 19019=Google Play'e kaydet…
 19020=WSA-Next {} kullanılabilir
 19021=Android sürümü {} kullanılabilir
+19022=Android için mikrofon engellendi
+19023=Windows, Android uygulamalarının mikrofonu kullanmasına izin vermiyor. Gizlilik ayarlarını açmak için buraya tıklayın.
+19024=Android için kamera engellendi
+19025=Windows, Android uygulamalarının kamerayı kullanmasına izin vermiyor. Gizlilik ayarlarını açmak için buraya tıklayın.
 
 # Installing Android apps from Windows
 19100=Android uygulaması yükle
@@ -536,3 +548,5 @@
 17081={}, WSA-Next'in kullanabileceği bir tuş eşleme değil: {}
 17082=Android uygulamalarının Başlat menüsü girişleri {} klasörüne gider.
 17083=Android uygulamalarının Başlat menüsü girişleri yeniden doğrudan Başlat menüsünde.
+17084=Windows, Android uygulamaları için mikrofonu engelliyor. Windows gizlilik ayarlarından açın.
+17085=Windows, Android uygulamaları için kamerayı engelliyor. Windows gizlilik ayarlarından açın.

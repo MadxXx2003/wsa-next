@@ -121,6 +121,14 @@
 13029=no registrado desde este PC
 13030=registrado desde este PC
 13031=esperando a Android...
+13032=la virtualización está desactivada en la BIOS/UEFI
+13033=activa VT-x / AMD-V
+13034=La virtualización está desactivada
+13035=Android funciona en una máquina virtual y la virtualización del procesador de este PC está desactivada en la BIOS/UEFI. Reinicia el PC, abre la configuración de la BIOS/UEFI (normalmente F2, F10 o Supr justo al encender), activa Intel Virtualization Technology (VT-x) o AMD SVM Mode, guarda y reinicia. Hasta entonces Android no puede iniciarse.
+13036=Android no mostró la aplicación en los 20 segundos siguientes a Iniciar
+13037=Android no responde
+13038=WSA estaba en segundo plano y Android lleva 20 segundos sin mostrar la aplicación. Tras una suspensión larga a veces no se despierta. ¿Reiniciar Android ahora? Tarda alrededor de medio minuto; si el PC solo va lento, espera un poco más.
+13039=Reiniciar Android
 
 # Components
 13100=instalado
@@ -373,6 +381,10 @@
 19019=Registrar en Google Play…
 19020=WSA-Next {} está disponible
 19021=La versión de Android {} está disponible
+19022=Micrófono bloqueado para Android
+19023=Windows no permite que las aplicaciones de Android usen el micrófono. Haga clic aquí para abrir la configuración de privacidad.
+19024=Cámara bloqueada para Android
+19025=Windows no permite que las aplicaciones de Android usen la cámara. Haga clic aquí para abrir la configuración de privacidad.
 
 # Installing Android apps from Windows
 19100=Instalar aplicación de Android
@@ -536,3 +548,5 @@
 17081={} no es un mapeo de teclas que WSA-Next pueda usar: {}
 17082=Las entradas del menú Inicio de las aplicaciones de Android van a la carpeta {}.
 17083=Las entradas del menú Inicio de las aplicaciones de Android vuelven a estar directamente en el menú Inicio.
+17084=Windows bloquea el micrófono para las aplicaciones de Android. Actívelo en la configuración de privacidad de Windows.
+17085=Windows bloquea la cámara para las aplicaciones de Android. Actívela en la configuración de privacidad de Windows.

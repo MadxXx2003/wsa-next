@@ -27,6 +27,7 @@ private:
     void SetIcon(bool dot);
     void ShowBalloon(const std::wstring& title, const std::wstring& text);
     void Refresh();
+    void NoticeBlockedDevices();
     void ShowMenu();
     void Command(UINT id);
 
@@ -34,6 +35,7 @@ private:
     HWND m_hwnd = nullptr;
     UINT m_taskbarCreated = 0;
     bool m_registrationShown = false;  // the last notification offers Google Play registration
+    std::wstring m_clickPage;          // the last notification opens this page on a click (empty: none)
     bool m_dot = false;                // the icon shows that an update is available
     std::jthread m_thread;
 };

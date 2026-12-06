@@ -7,8 +7,11 @@
 #include "host/Host.h"
 #include "host/Registration.h"
 #include "install/Package.h"
+#include "install/Privacy.h"
 #include "resources/resource.h"
+#include "support/Browser.h"
 #include "support/HostEvents.h"
+#include "support/Settings.h"
 #include "support/Text.h"
 #include <shellapi.h>
 #include <commctrl.h>
@@ -179,6 +182,7 @@ LRESULT Tray::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         case WM_CONTEXTMENU: ShowMenu(); break;
         case NIN_BALLOONUSERCLICK:
             if (m_registrationShown) Command(CmdRegister);
+            else if (!m_clickPage.empty()) OpenInBrowser(m_clickPage.c_str());
             break;
         default: break;
         }
@@ -190,11 +194,13 @@ LRESULT Tray::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         const std::unique_ptr<Notice> notice(reinterpret_cast<Notice*>(lParam));
         ShowBalloon(notice->title, notice->text);
         m_registrationShown = false;
+        m_clickPage.clear();
         return 0;
     }
     case kRegistration:
         ShowBalloon(Text::Get(IDS_TRAY_REGISTER_TITLE), Text::Get(IDS_TRAY_REGISTER_TEXT));
         m_registrationShown = true;  // a click on it registers
+        m_clickPage.clear();
         return 0;
     case WM_COMMAND:
         Command(LOWORD(wParam));
@@ -282,6 +288,34 @@ void Tray::Refresh() {
     data.uFlags = NIF_TIP | NIF_SHOWTIP;
     Copy(data.szTip, tip);
     Shell_NotifyIconW(NIM_MODIFY, &data);
+    NoticeBlockedDevices();
+}
+
+// Windows' consent for WSA's microphone and camera (install/Privacy.h): Android shows its own
+// permission as allowed while Windows blocks the device, so the app only says it gets no sound or
+// picture. One notification when Windows blocks it, again only after it was allowed in between; a
+// click opens the Settings page. The host's change notice comes with every change of the consent.
+void Tray::NoticeBlockedDevices() {
+    static constexpr struct {
+        Install::Device device;
+        const wchar_t* setting;
+        UINT title, text;
+    } kDevices[] = {
+        {Install::Device::Microphone, L"MicrophoneBlockedNotice", IDS_TRAY_MIC_BLOCKED, IDS_TRAY_MIC_BLOCKED_TEXT},
+        {Install::Device::Camera, L"CameraBlockedNotice", IDS_TRAY_CAMERA_BLOCKED, IDS_TRAY_CAMERA_BLOCKED_TEXT},
+    };
+    for (const auto& device : kDevices) {
+        const Install::Access access = Install::DeviceAccess(device.device);
+        const bool noticed = Settings::ReadDword(device.setting, 0) != 0;
+        if (Install::Blocked(access) && !noticed) {
+            ShowBalloon(Text::Get(device.title), Text::Get(device.text));
+            m_registrationShown = false;
+            m_clickPage = Install::SettingsPage(device.device);
+            Settings::WriteDword(device.setting, 1);
+            return;  // one at a time: a notification replaces the one before
+        }
+        if (access == Install::Access::Allowed && noticed) Settings::WriteDword(device.setting, 0);
+    }
 }
 
 void Tray::ShowMenu() {

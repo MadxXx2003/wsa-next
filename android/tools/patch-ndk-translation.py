@@ -2,7 +2,7 @@
 # WSA-Next © 2026 Marek Wesołowski - wesmar
 # Patches Google's ARM64 translator (vendor/ndk_translation/system/lib64/libndk_translation.so,
 # berberis from the Android 16 emulator image x86_64-36_r07, see fetch_gms.sh step 4) in place.
-# Three patches, applied in this order:
+# Four patches, applied in this order:
 #
 # 1. Translated code that opens the host linker gets its own ARM64 linker (#67).
 #
@@ -55,6 +55,25 @@
 #    through AttachCurrentThread's epilogue (0x351963, in the padding after it), before the lock and
 #    before the host call. The three trampolines have the same frame.
 #
+# 4. ARM64 signal ucontext carries a full fpsimd_context record (#88).
+#
+#    berberis::ProcessGuestSignal (0x346550) allocates only 0x1e0 bytes on the stack for the guest's
+#    ucontext_t (leaving just 16 zero bytes at uc_mcontext.__reserved) and fills only regs[0..30],
+#    sp and pc. A real AArch64 ucontext_t is 0x11d0 bytes, with a 0x210-byte struct fpsimd_context
+#    (magic 0x46508001, size 0x210, fpsr, fpcr, vregs[0..31]) at __reserved[0] followed by a zero
+#    end record. Mono's GC thread-suspend signal handler asserts fpctx->head.magic == FPSIMD_MAGIC
+#    (mono-context.c:539) and aborts (Last War: Survival Game, com.fun.lastwar.gp).
+#
+#    The stack frame grows by 0x11e0 bytes (sub/add rsp 0x618 -> 0x17f8; CFA is rbp+16 in
+#    .eh_frame, so unwinding is unaffected), placing a full 0x11d0-byte ucontext_t at [rbp-0x1820]
+#    while every existing local keeps its original rbp offset. Before RunGuestCall a cave in the
+#    zero padding between .plt and patch 1 (0x45fe70..0x45ff00, already inside the executable LOAD
+#    segment) zeroes the 0x11d0-byte ucontext_t, copies x[0..30], sp and pc, writes the
+#    fpsimd_context header, fpsr/fpcr (CPUState +0x100/+0xfc) and v[0..31] (CPUState +0x110..+0x310)
+#    and leaves the zero end record after it. After RunGuestCall returns, regs[0..30], sp and pc
+#    are read back from [rbp-0x1820], and a second cave inside ProcessGuestSignal's replaced setup
+#    block (0x3465ef) also restores v[0..31] when the fpsimd_context header is intact.
+#
 # Usage: patch-ndk-translation.py <libndk_translation.so>
 #   a translator with some of the patches (the original, or one from an older build) gets the ones
 #   it is missing, a fully patched one is left as it is, anything else is an error
@@ -66,7 +85,8 @@ import sys
 ORIGINAL = "fbadc774c989534a"
 LINKER_ONLY = "72428dccf2d5be15"     # patch 1 (WSA-Next 0.2.4 / 15.0.20261205.3)
 LINKER_VA_LIST = "f9649e9d2aef4093"  # patches 1 and 2
-PATCHED = "40d2fd13d789405c"         # all three
+LINKER_VA_JVM = "40d2fd13d789405c"   # patches 1 to 3 (WSA-Next 0.2.5 - 0.2.7)
+PATCHED = "88c80ab1b4e1e74f"         # all four
 
 
 def rel32(at, target):
@@ -304,8 +324,103 @@ def patch_null_env(data):
         data[call:call + 5] = b"\xe8" + rel32(call, JVM_CHECK)
 
 
-STAGES = (ORIGINAL, LINKER_ONLY, LINKER_VA_LIST, PATCHED)
-PATCHES = (patch_linker, patch_va_list_and_gencode, patch_null_env)
+# --- 4. ARM64 signal ucontext fpsimd_context (#88) -----------------------------------------------
+MEMCPY_PLT, MEMSET_PLT = 0x45FE20, 0x45FE30
+SIG_SUB_RSP, SIG_ADD_RSP = 0x34655D, 0x3467B4   # sub/add $0x618, %rsp -> $0x17f8 (+0x11e0)
+SIG_FILL_START, SIG_FILL_END = 0x3465E8, 0x34662B  # old ucontext memset + regs/sp/pc setup
+SIG_ARG_UCTX = 0x346707                         # leaq -0x540(%rbp), %rsi -> -0x1820(%rbp)
+SIG_RESTORE_REGS = 0x346754                     # leaq -0x488(%rbp), %rsi -> -0x1768(%rbp)
+SIG_RESTORE_SP = 0x346760                       # movq -0x390(%rbp), %rax -> -0x1670(%rbp)
+SIG_RESTORE_PC, SIG_RESTORE_END = 0x34676E, 0x34677C  # old pc restore -> call restore cave
+FPSIMD_FILL_CAVE, FPSIMD_FILL_END = 0x45FE70, 0x45FF00  # zero padding between .plt and patch 1
+FPSIMD_RESTORE_CAVE = 0x3465EF                  # inside ProcessGuestSignal's replaced setup block
+
+
+def patch_signal_fpsimd(data):
+    expect(data, SIG_SUB_RSP, bytes.fromhex("4881ec18060000"), "ProcessGuestSignal sub rsp")
+    expect(data, SIG_ADD_RSP, bytes.fromhex("4881c418060000"), "ProcessGuestSignal add rsp")
+    expect(data, SIG_FILL_START, bytes.fromhex("488dbdc0faffffbae001000031f6e835981100"),
+           "ProcessGuestSignal ucontext setup")
+    expect(data, SIG_ARG_UCTX, bytes.fromhex("488db5c0faffff"), "ProcessGuestSignal ucontext arg")
+    expect(data, SIG_RESTORE_REGS, bytes.fromhex("488db578fbffff"), "ProcessGuestSignal restore regs")
+    expect(data, SIG_RESTORE_SP, bytes.fromhex("488b8570fcffff"), "ProcessGuestSignal restore sp")
+    expect(data, SIG_RESTORE_PC, bytes.fromhex("488b8578fcffff49898610030000"),
+           "ProcessGuestSignal restore pc")
+    expect(data, FPSIMD_FILL_CAVE, bytes(FPSIMD_FILL_END - FPSIMD_FILL_CAVE),
+           "padding after .plt for fpsimd_context")
+
+    # Cave 1 (0x45fe70): zero full 0x11d0-byte ucontext_t at [rbp-0x1820], copy x[0..30]/sp/pc,
+    # write fpsimd_context header + fpsr/fpcr + v[0..31] (tail-calls memcpy@plt).
+    fill = bytearray()
+
+    def emit(hex_str):
+        fill.extend(bytes.fromhex(hex_str))
+
+    emit("53")                              # pushq %rbx (16-byte aligns %rsp for PLT calls)
+    emit("488d9de0e7ffff")                  # leaq -0x1820(%rbp), %rbx (&ucontext)
+    emit("4889df")                          # movq %rbx, %rdi
+    emit("31f6")                            # xorl %esi, %esi
+    emit("bad0110000")                      # movl $0x11d0, %edx (sizeof(ucontext_t))
+    fill += b"\xe8" + rel32(FPSIMD_FILL_CAVE + len(fill), MEMSET_PLT)
+    emit("488dbbb8000000")                  # leaq 0xb8(%rbx), %rdi (uc_mcontext.regs)
+    emit("4c89f6")                          # movq %r14, %rsi (CPUState::x[0..30])
+    emit("baf8000000")                      # movl $0xf8, %edx
+    fill += b"\xe8" + rel32(FPSIMD_FILL_CAVE + len(fill), MEMCPY_PLT)
+    emit("498b8608010000")                  # movq 0x108(%r14), %rax (sp)
+    emit("488983b0010000")                  # movq %rax, 0x1b0(%rbx)
+    emit("498b8610030000")                  # movq 0x310(%r14), %rax (pc)
+    emit("488983b8010000")                  # movq %rax, 0x1b8(%rbx)
+    emit("48b80180504610020000")            # movabsq $0x0000021046508001, %rax (FPSIMD_MAGIC, 0x210)
+    emit("488983d0010000")                  # movq %rax, 0x1d0(%rbx) (fpsimd_context.head)
+    emit("498b86fc000000")                  # movq 0xfc(%r14), %rax (low=fpcr, high=fpsr)
+    emit("48c1c820")                        # rorq $32, %rax (low=fpsr, high=fpcr)
+    emit("488983d8010000")                  # movq %rax, 0x1d8(%rbx) (fpsimd_context.fpsr, fpcr)
+    emit("488dbbe0010000")                  # leaq 0x1e0(%rbx), %rdi (fpsimd_context.vregs)
+    emit("498db610010000")                  # leaq 0x110(%r14), %rsi (CPUState::v[0..31])
+    emit("ba00020000")                      # movl $0x200, %edx
+    emit("5b")                              # popq %rbx
+    fill += b"\xe9" + rel32(FPSIMD_FILL_CAVE + len(fill), MEMCPY_PLT)
+    if FPSIMD_FILL_CAVE + len(fill) > FPSIMD_FILL_END:
+        sys.exit("fpsimd_context fill cave does not fit")
+
+    # Cave 2 (0x3465ef): restore pc and, if the fpsimd_context header is intact, v[0..31].
+    restore = bytearray()
+    restore += bytes.fromhex("488b8598e9ffff")        # movq -0x1668(%rbp), %rax (pc)
+    restore += bytes.fromhex("49898610030000")        # movq %rax, 0x310(%r14)
+    restore += bytes.fromhex("48b80180504610020000")  # movabsq $0x0000021046508001, %rax
+    restore += bytes.fromhex("483985b0e9ffff")        # cmpq %rax, -0x1650(%rbp)
+    jne = len(restore)
+    restore += bytes.fromhex("7500")                  # jne .done
+    restore += bytes.fromhex("498dbe10010000")        # leaq 0x110(%r14), %rdi (CPUState::v[0..31])
+    restore += bytes.fromhex("488db5c0e9ffff")        # leaq -0x1640(%rbp), %rsi (fpsimd_context.vregs)
+    restore += bytes.fromhex("ba00020000")            # movl $0x200, %edx
+    restore += b"\xe9" + rel32(FPSIMD_RESTORE_CAVE + len(restore), MEMCPY_PLT)
+    done = len(restore)
+    restore += bytes.fromhex("c3")                    # .done: ret
+    restore[jne + 1:jne + 2] = rel8(FPSIMD_RESTORE_CAVE + jne + 2, FPSIMD_RESTORE_CAVE + done)
+    if FPSIMD_RESTORE_CAVE + len(restore) > SIG_FILL_END:
+        sys.exit("fpsimd_context restore cave does not fit")
+
+    data[FPSIMD_FILL_CAVE:FPSIMD_FILL_CAVE + len(fill)] = fill
+    data[SIG_SUB_RSP:SIG_SUB_RSP + 7] = bytes.fromhex("4881ecf8170000")
+    data[SIG_ADD_RSP:SIG_ADD_RSP + 7] = bytes.fromhex("4881c4f8170000")
+
+    head = b"\xe8" + rel32(SIG_FILL_START, FPSIMD_FILL_CAVE)
+    head += b"\xeb" + rel8(SIG_FILL_START + 7, SIG_FILL_END)
+    if SIG_FILL_START + len(head) != FPSIMD_RESTORE_CAVE:
+        sys.exit("fpsimd_context setup header has an unexpected size")
+    block = head + restore + b"\xcc" * (SIG_FILL_END - SIG_FILL_START - len(head) - len(restore))
+    data[SIG_FILL_START:SIG_FILL_END] = block
+
+    data[SIG_ARG_UCTX:SIG_ARG_UCTX + 7] = bytes.fromhex("488db5e0e7ffff")
+    data[SIG_RESTORE_REGS:SIG_RESTORE_REGS + 7] = bytes.fromhex("488db598e8ffff")
+    data[SIG_RESTORE_SP:SIG_RESTORE_SP + 7] = bytes.fromhex("488b8590e9ffff")
+    call_restore = b"\xe8" + rel32(SIG_RESTORE_PC, FPSIMD_RESTORE_CAVE)
+    data[SIG_RESTORE_PC:SIG_RESTORE_END] = call_restore + b"\x90" * (SIG_RESTORE_END - SIG_RESTORE_PC - len(call_restore))
+
+
+STAGES = (ORIGINAL, LINKER_ONLY, LINKER_VA_LIST, LINKER_VA_JVM, PATCHED)
+PATCHES = (patch_linker, patch_va_list_and_gencode, patch_null_env, patch_signal_fpsimd)
 
 
 def main(path):
@@ -325,7 +440,8 @@ def main(path):
         sys.exit(f"{path}: patched file has SHA-256 {digest[:16]}, expected {PATCHED}")
     open(path, "wb").write(data)
     print(f"{path}: ARM64 linker for translated code (#67), zero-argument JNI calls and "
-          "CheckMachineIR fallback (#29), JNI_ERR for a null JNIEnv**")
+          "CheckMachineIR fallback (#29), JNI_ERR for a null JNIEnv**, "
+          "fpsimd_context in ARM64 signal ucontext (#88)")
 
 
 if __name__ == "__main__":

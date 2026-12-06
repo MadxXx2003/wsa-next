@@ -36,6 +36,7 @@ struct Session {
     bool holding = false;  // the cursor is held for the look finger
     POINT hold{};
     bool ctrl = false, shift = false;
+    bool alt = false, altAlone = false, win = false;  // the editor leaves Windows its own keys
     bool pointerDown = false;     // the free cursor's finger is down: its release is ours, wherever it happens
     std::bitset<256> passedDown;  // keys and buttons whose press the game saw: their release is its too
     std::wstring front;           // the package in front, empty when none
@@ -146,6 +147,31 @@ void EditorDone(Session& s, std::optional<Profile> saved) {
     SetEvent(s.input.get());
 }
 
+// A key for the editor, which binds it to the chosen control, except Windows' own: the Windows key
+// and whatever is pressed with it (Win+D, Win+Tab), Alt+Tab, Alt+Esc and Alt+F4. Switching away
+// keeps the editor open for when the game comes back. Alt itself reaches Windows and binds on its
+// release, when no other key came while it was held. True when Windows must not see the key.
+bool EditorTakes(Session& s, unsigned key, bool down) {
+    if (key == VK_LMENU || key == VK_RMENU || key == VK_MENU) {
+        if (down) {
+            if (!s.alt) s.altAlone = true;
+            s.alt = true;
+        } else {
+            const bool bind = s.alt && s.altAlone;
+            s.alt = s.altAlone = false;
+            if (bind) s.overlay->EditorKey(key, true);
+        }
+        return false;
+    }
+    if (down) s.altAlone = false;
+    if (key == VK_LWIN || key == VK_RWIN) {
+        s.win = down;
+        return false;
+    }
+    if (s.win || (s.alt && (key == VK_TAB || key == VK_ESCAPE || key == VK_F4))) return false;
+    return s.overlay->EditorKey(key, down);
+}
+
 // A key or button through the editor or the mapper; true when the game must not see it.
 bool Through(Session& s, unsigned key, bool down) {
     if (key == VK_LCONTROL || key == VK_RCONTROL || key == VK_CONTROL) s.ctrl = down;
@@ -155,7 +181,7 @@ bool Through(Session& s, unsigned key, bool down) {
         ToggleEditor(s);
         taken = true;
     } else if (EditingFront(s)) {
-        taken = !MouseKey(key) && s.overlay->EditorKey(key, down);  // clicks go to the overlay itself
+        taken = !MouseKey(key) && EditorTakes(s, key, down);  // clicks go to the overlay itself
     } else {
         const std::lock_guard guard(s.lock);
         taken = s.mapper && s.mapper->Button(key, down);
@@ -273,7 +299,7 @@ void Hook(Session& s) {
         UnhookWindowsHookEx(s.keyboard);
         s.keyboard = nullptr;
         s.passedDown.reset();
-        s.ctrl = s.shift = false;
+        s.ctrl = s.shift = s.alt = s.altAlone = s.win = false;
     }
     if (mouse && !s.mouse) {
         s.mouse = SetWindowsHookExW(WH_MOUSE_LL, OnMouse, GetModuleHandleW(nullptr), 0);

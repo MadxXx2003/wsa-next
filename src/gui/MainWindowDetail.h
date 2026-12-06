@@ -16,6 +16,8 @@ namespace WN::Ui::MainWindowDetail {
 
 inline constexpr wchar_t kClassName[] = L"WSANext.MainWindow";
 inline constexpr UINT_PTR kAnimationTimer = 1;
+inline constexpr UINT_PTR kLaunchTimer = 2;  // one shot: Launch got no Android window (MainWindow::WatchLaunch)
+inline constexpr UINT kLaunchWaitMs = 20000;
 
 enum : UINT {
     WM_APP_LOG = WM_APP + 1,  // lParam: LogMessage*
@@ -25,6 +27,7 @@ enum : UINT {
     WM_APP_REFRESHED,         // lParam: RefreshMessage*
     WM_APP_HOST_CHANGED,      // the background host signaled a change (support/HostEvents.h)
     WM_APP_SCREENS_CHANGED,   // posted on a display change, once Windows has moved its windows
+    WM_APP_ANDROID_SHOWN,     // an Android app's window appeared while a Launch was watched
 };
 
 // Android > Memory for Android: the sizes offered, in GB, in the order of CmdMemory4 ... CmdMemory16.

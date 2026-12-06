@@ -121,6 +121,14 @@
 13029=niet vanaf deze pc geregistreerd
 13030=vanaf deze pc geregistreerd
 13031=wachten op Android...
+13032=virtualisatie staat uit in het BIOS/UEFI
+13033=zet VT-x / AMD-V aan
+13034=Virtualisatie staat uit
+13035=Android draait in een virtuele machine, en de processorvirtualisatie van deze pc staat uit in het BIOS/UEFI. Start de pc opnieuw, open de BIOS/UEFI-instellingen (meestal F2, F10 of Del direct na het aanzetten), zet Intel Virtualization Technology (VT-x) of AMD SVM Mode aan, sla op en start opnieuw. Tot die tijd kan Android niet starten.
+13036=Android heeft de app binnen 20 seconden na Starten niet getoond
+13037=Android reageert niet
+13038=WSA draaide op de achtergrond en Android toont de app al 20 seconden niet. Na een lange slaapstand wordt het soms niet wakker. Android nu opnieuw starten? Dat duurt ongeveer een halve minuut; is de pc gewoon traag, wacht dan nog even.
+13039=Android opnieuw starten
 
 # Components
 13100=geïnstalleerd
@@ -373,6 +381,10 @@
 19019=Registreren bij Google Play…
 19020=WSA-Next {} is beschikbaar
 19021=Android-release {} is beschikbaar
+19022=Microfoon geblokkeerd voor Android
+19023=Windows laat Android-apps de microfoon niet gebruiken. Klik hier om de privacyinstellingen te openen.
+19024=Camera geblokkeerd voor Android
+19025=Windows laat Android-apps de camera niet gebruiken. Klik hier om de privacyinstellingen te openen.
 
 # Installing Android apps from Windows
 19100=Android-app installeren
@@ -536,3 +548,5 @@
 17081={} is geen toetstoewijzing die WSA-Next kan gebruiken: {}
 17082=De startmenu-items van Android-apps gaan naar de map {}.
 17083=De startmenu-items van Android-apps staan weer direct in het startmenu.
+17084=Windows blokkeert de microfoon voor Android-apps. Zet hem aan in de privacyinstellingen van Windows.
+17085=Windows blokkeert de camera voor Android-apps. Zet hem aan in de privacyinstellingen van Windows.

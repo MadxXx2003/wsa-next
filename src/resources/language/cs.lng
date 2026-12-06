@@ -121,6 +121,14 @@
 13029=z tohoto počítače neregistrováno
 13030=zaregistrováno z tohoto počítače
 13031=čekání na Android...
+13032=virtualizace je vypnutá v BIOS/UEFI
+13033=zapněte VT-x / AMD-V
+13034=Virtualizace je vypnutá
+13035=Android běží ve virtuálním počítači a virtualizace procesoru tohoto počítače je vypnutá v BIOS/UEFI. Restartujte počítač, otevřete nastavení BIOS/UEFI (obvykle F2, F10 nebo Del hned po zapnutí), zapněte Intel Virtualization Technology (VT-x) nebo AMD SVM Mode, uložte a restartujte. Do té doby Android nespustí.
+13036=Android do 20 sekund od spuštění aplikaci nezobrazil
+13037=Android neodpovídá
+13038=WSA běžel na pozadí a Android už 20 sekund aplikaci nezobrazuje. Po dlouhém spánku se někdy neprobudí. Restartovat Android? Trvá to asi půl minuty; pokud je počítač jen pomalý, raději chvíli počkejte.
+13039=Restartovat Android
 
 # Components
 13100=nainstalováno
@@ -373,6 +381,10 @@
 19019=Zaregistrovat v Google Play…
 19020=Je k dispozici WSA-Next {}
 19021=Je k dispozici vydání Androidu {}
+19022=Mikrofon je pro Android zablokovaný
+19023=Windows nedovoluje aplikacím pro Android používat mikrofon. Klikněte sem a otevře se nastavení ochrany osobních údajů.
+19024=Kamera je pro Android zablokovaná
+19025=Windows nedovoluje aplikacím pro Android používat kameru. Klikněte sem a otevře se nastavení ochrany osobních údajů.
 
 # Installing Android apps from Windows
 19100=Instalace aplikace pro Android
@@ -536,3 +548,5 @@
 17081={} není mapování kláves, které WSA-Next může použít: {}
 17082=Položky nabídky Start aplikací pro Android jdou do složky {}.
 17083=Položky nabídky Start aplikací pro Android jsou opět přímo v nabídce Start.
+17084=Windows blokuje mikrofon pro aplikace pro Android. Zapněte ho v nastavení ochrany osobních údajů ve Windows.
+17085=Windows blokuje kameru pro aplikace pro Android. Zapněte ji v nastavení ochrany osobních údajů ve Windows.

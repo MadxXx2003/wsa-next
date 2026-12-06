@@ -412,9 +412,9 @@ void MainWindow::PaintSystemCard(Canvas& c) {
     // A row: status mark, label, value; the note (what the installation will change) sits right of the label.
     for (const SystemRow& row : SystemRows()) {
         const D2D1_COLOR_F color = row.mark == RowMark::Ok ? Color::Success : row.mark == RowMark::Todo ? Color::Caution
-                                   : row.mark == RowMark::Bad ? Color::Critical : Color::Text3;
+                                   : row.mark == RowMark::Bad || row.mark == RowMark::Alert ? Color::Critical : Color::Text3;
         const wchar_t glyph = row.mark == RowMark::Ok ? Icon::StatusOk : row.mark == RowMark::Bad ? Icon::StatusError
-                              : row.mark == RowMark::Todo ? Icon::Info : Icon::Refresh;
+                              : row.mark == RowMark::Alert ? Icon::StatusWarn : row.mark == RowMark::Todo ? Icon::Info : Icon::Refresh;
         const float icon = f.F(22);
         c.Text(std::wstring(1, glyph), {left, y + f.F(2), left + icon, y + f.F(20)}, Font::IconSmall, color, Align::Left);
         const std::wstring label = Text::Get(row.label);
@@ -425,7 +425,7 @@ void MainWindow::PaintSystemCard(Canvas& c) {
         }
         const float reserve = row.label == IDS_SYS_GOOGLE ? m_registerWidth + f.F(8) : 0;  // the Register button
         c.Text(row.value, {left + icon, y + f.F(18), right - reserve, y + f.F(kSystemRowH - 4)}, Font::Body,
-               row.mark == RowMark::Bad ? Color::Critical : Color::Text);
+               row.mark == RowMark::Bad || row.mark == RowMark::Alert ? Color::Critical : Color::Text);
         y += f.F(kSystemRowH);
     }
 }
@@ -445,7 +445,8 @@ std::vector<MainWindow::SystemRow> MainWindow::SystemRows() const {
     else if (s.NeedsPatch()) row(IDS_SYS_WINDOWS, s.Version(), RowMark::Todo, Text::Get(IDS_SYS_PATCH));
     else row(IDS_SYS_WINDOWS, s.Version(), RowMark::Ok);
 
-    if (!s.virtualMachinePlatform) row(IDS_SYS_VMP, Text::Get(IDS_UNKNOWN), RowMark::Wait);
+    if (s.virtualizationOff) row(IDS_SYS_VMP, Text::Get(IDS_SYS_VIRT_OFF), RowMark::Alert, Text::Get(IDS_SYS_VIRT_HINT));
+    else if (!s.virtualMachinePlatform) row(IDS_SYS_VMP, Text::Get(IDS_UNKNOWN), RowMark::Wait);
     else if (*s.virtualMachinePlatform) row(IDS_SYS_VMP, Text::Get(IDS_SYS_ENABLED), RowMark::Ok);
     else row(IDS_SYS_VMP, Text::Get(IDS_SYS_DISABLED), RowMark::Todo, Text::Get(IDS_SYS_VMP_OFF));
     if (s.developerMode) row(IDS_SYS_DEVMODE, Text::Get(IDS_SYS_DEVMODE_ON), RowMark::Ok);

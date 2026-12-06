@@ -94,6 +94,9 @@ PRODUCT_COPY_FILES += \
 # No mobile data in Android: the PC has its own network. Off by default; the RIL refuses data
 # calls for good if it is turned on (android/patches/device/google/cuttlefish/0002).
 PRODUCT_SYSTEM_PROPERTIES += ro.com.android.mobiledata=false
+# No tethering either: the VM has no Wi-Fi access point to share through, and Settings showed
+# "Wi-Fi hotspot: Error". Denied, the error is gone; the page itself stays in Settings.
+PRODUCT_SYSTEM_PROPERTIES += ro.tether.denied=true
 
 # adbd sends every new computer's key to the framework (AOSP sets this on user builds only).
 # The framework's confirmation component is Microsoft's AdbPromptRedirector, which allows every
@@ -126,6 +129,12 @@ PRODUCT_PACKAGES_DEBUG += \
 PRODUCT_PACKAGES += \
     wsa-touch \
     wsa-next-touch.idc
+
+# The Windows host's Wi-Fi: WSA's VM has no Wi-Fi adapter, so WifiManager reported Wi-Fi off. WSA-Next
+# on Windows sends the connection Windows reports over vsock; wsa-wifi publishes it and the Wi-Fi
+# service answers with it (device/wsa/wsa_x86_64/wifi, patches/packages/modules/Wifi). Read only.
+PRODUCT_PACKAGES += \
+    wsa-wifi
 
 # App data backup (WSA 2407 had none): the backup service only starts when the device
 # declares the feature.

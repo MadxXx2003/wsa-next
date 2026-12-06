@@ -46,6 +46,8 @@ public:
     [[nodiscard]] std::optional<std::uint64_t> UInt() const;
     [[nodiscard]] std::optional<double> Double() const;  // any number (the keymapper's positions)
     [[nodiscard]] std::optional<bool> Bool() const;
+    // A number's JSON text, as read or made (empty unless a number).
+    [[nodiscard]] std::wstring_view NumberText() const noexcept { return m_kind == Kind::Number ? std::wstring_view(m_text) : std::wstring_view(); }
     [[nodiscard]] const Array& Items() const;   // empty unless an array
     [[nodiscard]] const Object& Members() const;  // empty unless an object
     // Object member, or a null value.

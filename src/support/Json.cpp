@@ -2,6 +2,7 @@
 #include "support/Json.h"
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cwctype>
 #include <format>
 
@@ -198,7 +199,7 @@ void WriteValue(std::wstring& out, const Value& v, int indent) {
     case Value::Kind::Number:
     case Value::Kind::String: {
         if (v.kind() == Value::Kind::String) Escape(out, *v.String());
-        else out += v.UInt() ? std::to_wstring(*v.UInt()) : L"0";
+        else out += v.NumberText();  // as read or made: fractions too (key map positions), not only sizes
         break;
     }
     case Value::Kind::Array: {
@@ -261,7 +262,7 @@ std::optional<double> Value::Double() const {
     return v;
 }
 
-Value Value::Real(double v) { return Number(std::format(L"{}", v)); }
+Value Value::Real(double v) { return Number(std::isfinite(v) ? std::format(L"{}", v) : std::wstring(L"0")); }  // JSON has no inf or nan
 
 std::optional<bool> Value::Bool() const {
     if (m_kind != Kind::Bool) return std::nullopt;

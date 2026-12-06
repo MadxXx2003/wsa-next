@@ -102,6 +102,8 @@
     <ClCompile Include="src\telephony\Modem.cpp" />
     <ClCompile Include="src\telephony\MmsRelay.cpp" />
     <ClCompile Include="src\telephony\ModemBridge.cpp" />
+    <ClCompile Include="src\wifi\WifiBridge.cpp" />
+    <ClCompile Include="src\install\Privacy.cpp" />
     <ClCompile Include="src\telephony\SimCard.cpp" />
     <ClCompile Include="src\nfc\Pcsc.cpp" />
     <ClCompile Include="src\nfc\Bridge.cpp">
@@ -205,6 +207,9 @@
     <ClInclude Include="src\telephony\Modem.h" />
     <ClInclude Include="src\telephony\MmsRelay.h" />
     <ClInclude Include="src\telephony\ModemBridge.h" />
+    <ClInclude Include="src\wifi\Protocol.h" />
+    <ClInclude Include="src\wifi\WifiBridge.h" />
+    <ClInclude Include="src\install\Privacy.h" />
     <ClInclude Include="src\telephony\Protocol.h" />
     <ClInclude Include="src\telephony\SimCard.h" />
     <ClInclude Include="src\nfc\Pcsc.h" />

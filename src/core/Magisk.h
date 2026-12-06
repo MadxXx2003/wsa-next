@@ -26,7 +26,10 @@ struct Release {
     std::wstring sha256;   // lower-case hex, as GitHub lists it
 };
 
-// The newest release on GitHub (api.github.com/repos/topjohnwu/Magisk/releases/latest).
+// The newest release on GitHub (api.github.com/repos/topjohnwu/Magisk/releases/latest). When the
+// API refuses (it answers anonymous requests 60 times an hour per address, then HTTP 403; #80) or
+// cannot be reached: the APK already kept here, else the release this WSA-Next knows, with its
+// SHA-256 built in.
 Result<Release> Latest(std::stop_token stop);
 
 // Downloads and checks it, then keeps it as the APK Magisk mode uses.

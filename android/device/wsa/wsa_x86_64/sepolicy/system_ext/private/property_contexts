@@ -5,3 +5,6 @@ sys.wsa.fingerprint.hello                    u:object_r:wsa_fingerprint_prop:s0 
 persist.wsa.fingerprint.                     u:object_r:wsa_fingerprint_prop:s0 prefix string
 sys.wsa.opengles.version                     u:object_r:wsa_gles_prop:s0 exact int
 sys.wsa.touch.package                        u:object_r:wsa_touch_prop:s0 exact string
+sys.wsa.wifi.bridge                          u:object_r:wsa_wifi_prop:s0 exact bool
+sys.wsa.wifi.ssid                            u:object_r:wsa_wifi_prop:s0 exact string
+sys.wsa.wifi.info                            u:object_r:wsa_wifi_prop:s0 exact string

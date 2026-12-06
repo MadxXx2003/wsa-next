@@ -17,6 +17,12 @@ constexpr wchar_t kLatestRelease[] = L"https://api.github.com/repos/topjohnwu/Ma
 constexpr wchar_t kApkName[] = L"Magisk.apk";
 constexpr wchar_t kInfoName[] = L"Magisk.txt";  // "version sha256"
 
+// The release WSA-Next was tested with, as GitHub lists it: for when the API refuses (#80).
+constexpr wchar_t kKnownVersion[] = L"v31.1";
+constexpr wchar_t kKnownUrl[] = L"https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk";
+constexpr std::uint64_t kKnownSize = 10679283;
+constexpr wchar_t kKnownSha256[] = L"89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7";
+
 bool IsHex64(const std::wstring& s) {
     return s.size() == 64 && std::ranges::all_of(s, [](wchar_t c) { return std::iswxdigit(c) != 0; });
 }
@@ -32,7 +38,16 @@ fs::path Folder() { return HostFolder() / L"Magisk"; }
 
 Result<Release> Latest(std::stop_token stop) {
     auto body = Net::FetchText(kLatestRelease, 1u << 20, stop);
-    if (!body) return Fail(body.error());
+    if (!body) {
+        if (stop.stop_requested()) return Fail(body.error());
+        // Download keeps a stored APK with the same SHA-256 as it is.
+        if (const auto stored = Verified()) {
+            std::error_code ec;
+            const std::uint64_t size = fs::file_size(stored->apk, ec);
+            return Release{stored->version, kKnownUrl, ec ? 0 : size, stored->sha256};
+        }
+        return Release{kKnownVersion, kKnownUrl, kKnownSize, kKnownSha256};
+    }
     auto json = Json::Parse(*body);
     if (!json || !json->IsObject()) return Fail(Text::Format(IDS_MAGISK_NO_RELEASE, L"JSON"));
     Release release;

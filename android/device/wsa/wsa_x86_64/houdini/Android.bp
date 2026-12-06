@@ -29,6 +29,17 @@ sh_binary {
     filename: "houdini64",
 }
 
+// What 32-bit ARM apps read as /proc/cpuinfo: native bridge bind-mounts
+// /system/etc/cpuinfo.arm.txt over it (the older /system/lib/arm/cpuinfo otherwise), and Houdini's
+// own copy in /vendor/lib/arm/cpuinfo is at neither place. Without it a 32-bit Unity game saw the
+// x86 processor (no neon, no vfpv3) and said "Your hardware does not support this application"
+// (#87). The same text as Houdini's.
+prebuilt_etc {
+    name: "wsa_cpuinfo_arm",
+    src: "cpuinfo.arm.txt",
+    filename: "cpuinfo.arm.txt",
+}
+
 // Google Play variant: ro.dalvik.vm.native.bridge=libndk_translation.so selects Google's
 // ARM64 translator (vendor/ndk_translation, see tools/fetch_gms.sh) for 64-bit processes.
 // It has no 32-bit build, so the 32-bit zygote finds Houdini under the same name.

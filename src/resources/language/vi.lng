@@ -121,6 +121,14 @@
 13029=chưa đăng ký từ máy tính này
 13030=đã đăng ký từ máy tính này
 13031=đang chờ Android...
+13032=ảo hóa đang tắt trong BIOS/UEFI
+13033=bật VT-x / AMD-V
+13034=Ảo hóa đang tắt
+13035=Android chạy trong máy ảo, và ảo hóa bộ xử lý của máy tính này đang bị tắt trong BIOS/UEFI. Hãy khởi động lại máy, mở phần cài đặt BIOS/UEFI (thường là F2, F10 hoặc Del ngay khi bật máy), bật Intel Virtualization Technology (VT-x) hoặc AMD SVM Mode, lưu lại và khởi động lại. Cho đến lúc đó Android không thể khởi động.
+13036=Android không hiển thị ứng dụng trong 20 giây sau khi Khởi chạy
+13037=Android không phản hồi
+13038=WSA đang chạy nền, và Android đã 20 giây không hiển thị ứng dụng. Sau khi ngủ lâu, đôi khi nó không thức dậy. Khởi động lại Android ngay? Mất khoảng nửa phút; nếu máy chỉ chậm, hãy đợi thêm một chút.
+13039=Khởi động lại Android
 
 # Components
 13100=đã cài đặt
@@ -373,6 +381,10 @@
 19019=Đăng ký với Google Play…
 19020=Đã có WSA-Next {}
 19021=Đã có bản phát hành Android {}
+19022=Micrô bị chặn đối với Android
+19023=Windows không cho phép ứng dụng Android dùng micrô. Nhấp vào đây để mở cài đặt quyền riêng tư.
+19024=Camera bị chặn đối với Android
+19025=Windows không cho phép ứng dụng Android dùng camera. Nhấp vào đây để mở cài đặt quyền riêng tư.
 
 # Installing Android apps from Windows
 19100=Cài đặt ứng dụng Android
@@ -536,3 +548,5 @@
 17081={} không phải là ánh xạ phím mà WSA-Next dùng được: {}
 17082=Các mục menu Start của ứng dụng Android được đưa vào thư mục {}.
 17083=Các mục menu Start của ứng dụng Android lại nằm trực tiếp trong menu Start.
+17084=Windows đang chặn micrô đối với ứng dụng Android. Hãy bật trong cài đặt quyền riêng tư của Windows.
+17085=Windows đang chặn camera đối với ứng dụng Android. Hãy bật trong cài đặt quyền riêng tư của Windows.

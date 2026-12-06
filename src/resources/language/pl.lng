@@ -121,6 +121,14 @@
 13029=nie zarejestrowano z tego komputera
 13030=zarejestrowano z tego komputera
 13031=czekam na Androida...
+13032=wirtualizacja wyłączona w BIOS/UEFI
+13033=włącz VT-x / AMD-V
+13034=Wirtualizacja jest wyłączona
+13035=Android działa w maszynie wirtualnej, a wirtualizacja procesora tego komputera jest wyłączona w BIOS/UEFI. Uruchom komputer ponownie, wejdź do ustawień BIOS/UEFI (zwykle F2, F10 lub Del zaraz po włączeniu), włącz Intel Virtualization Technology (VT-x) albo AMD SVM Mode, zapisz i uruchom ponownie. Do tego czasu Android nie wystartuje.
+13036=Android nie pokazał aplikacji w ciągu 20 sekund od uruchomienia
+13037=Android nie odpowiada
+13038=WSA działał w tle, a Android od 20 sekund nie pokazuje aplikacji. Po długim uśpieniu czasem się nie budzi. Uruchomić Androida ponownie? Zajmie to około pół minuty; jeśli komputer jest po prostu wolny, poczekaj jeszcze chwilę.
+13039=Uruchom ponownie Androida
 
 # Components
 13100=zainstalowany
@@ -373,6 +381,10 @@
 19019=Zarejestruj w Google Play…
 19020=Dostępny jest WSA-Next {}
 19021=Dostępne jest wydanie Androida {}
+19022=Mikrofon zablokowany dla Androida
+19023=Windows nie pozwala aplikacjom Androida używać mikrofonu. Kliknij tutaj, aby otworzyć ustawienia prywatności.
+19024=Kamera zablokowana dla Androida
+19025=Windows nie pozwala aplikacjom Androida używać kamery. Kliknij tutaj, aby otworzyć ustawienia prywatności.
 
 # Installing Android apps from Windows
 19100=Instalacja aplikacji Androida
@@ -536,3 +548,5 @@
 17081={} to nie jest mapowanie klawiszy, którego WSA-Next może użyć: {}
 17082=Wpisy menu Start aplikacji Androida trafiają do folderu {}.
 17083=Wpisy menu Start aplikacji Androida są znowu bezpośrednio w menu Start.
+17084=Windows blokuje mikrofon dla aplikacji Androida. Włącz go w ustawieniach prywatności Windows.
+17085=Windows blokuje kamerę dla aplikacji Androida. Włącz ją w ustawieniach prywatności Windows.

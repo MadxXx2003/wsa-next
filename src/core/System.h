@@ -15,6 +15,7 @@ struct SystemInfo {
     std::wstring edition;                    // "Windows 11 Pro"
     std::wstring displayVersion;             // "24H2"
     std::optional<bool> virtualMachinePlatform;  // nullopt: could not be read
+    bool virtualizationOff = false;              // the processor's virtualization is off in the BIOS/UEFI
     bool developerMode = false;
     std::optional<Install::PackageInfo> package;
     // Without a package of its own: WSA registered for another Windows user (one user at a time).

@@ -121,6 +121,14 @@
 13029=이 PC에서 등록되지 않음
 13030=이 PC에서 등록됨
 13031=Android 대기 중...
+13032=BIOS/UEFI에서 가상화가 꺼져 있음
+13033=VT-x / AMD-V 켜기
+13034=가상화가 꺼져 있습니다
+13035=Android는 가상 머신에서 실행되는데, 이 PC의 프로세서 가상화가 BIOS/UEFI에서 꺼져 있습니다. PC를 다시 시작하고 BIOS/UEFI 설정에 들어가서(보통 전원을 켠 직후 F2, F10 또는 Del) Intel Virtualization Technology(VT-x) 또는 AMD SVM Mode를 켜고 저장한 뒤 다시 시작하세요. 그 전까지는 Android를 시작할 수 없습니다.
+13036=실행 후 20초 안에 Android가 앱을 표시하지 않았습니다
+13037=Android가 응답하지 않습니다
+13038=WSA가 백그라운드에서 실행 중이었는데 Android가 20초 동안 앱을 표시하지 않습니다. 오래 잠든 뒤에는 가끔 깨어나지 않습니다. 지금 Android를 다시 시작할까요? 30초 정도 걸립니다. PC가 단지 느린 것이라면 조금 더 기다려 주세요.
+13039=Android 다시 시작
 
 # Components
 13100=설치됨
@@ -373,6 +381,10 @@
 19019=Google Play에 등록…
 19020=WSA-Next {}을(를) 사용할 수 있습니다
 19021=Android 릴리스 {}을(를) 사용할 수 있습니다
+19022=Android 마이크 차단됨
+19023=Windows에서 Android 앱의 마이크 사용을 허용하지 않습니다. 여기를 클릭하면 개인 정보 설정이 열립니다.
+19024=Android 카메라 차단됨
+19025=Windows에서 Android 앱의 카메라 사용을 허용하지 않습니다. 여기를 클릭하면 개인 정보 설정이 열립니다.
 
 # Installing Android apps from Windows
 19100=Android 앱 설치
@@ -536,3 +548,5 @@
 17081={}은(는) WSA-Next가 사용할 수 있는 키 매핑이 아닙니다: {}
 17082=Android 앱의 시작 메뉴 항목이 {} 폴더로 들어갑니다.
 17083=Android 앱의 시작 메뉴 항목이 다시 시작 메뉴에 바로 표시됩니다.
+17084=Windows가 Android 앱의 마이크를 차단하고 있습니다. Windows 개인 정보 설정에서 켜세요.
+17085=Windows가 Android 앱의 카메라를 차단하고 있습니다. Windows 개인 정보 설정에서 켜세요.

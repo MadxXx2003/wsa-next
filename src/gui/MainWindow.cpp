@@ -285,7 +285,14 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
             m_focusBefore = focus;  // WM_SETFOCUS returns it there
         }
         return DefWindowProcW(m_hwnd, message, wParam, lParam);
+    case WM_APP_ANDROID_SHOWN:
+        EndLaunchWatch();  // Android answered the Launch
+        return 0;
     case WM_TIMER:
+        if (wParam == kLaunchTimer) {
+            OnLaunchSilent();
+            return 0;
+        }
         if (wParam == kAnimationTimer) {
             const float target = m_progress.permille >= 0 ? static_cast<float>(m_progress.permille) / 1000.0f : m_shown;
             m_shown += (target - m_shown) * 0.18f;
@@ -349,6 +356,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_DESTROY:
         KillTimer(m_hwnd, kAnimationTimer);
+        EndLaunchWatch();
         m_access.Detach();
         if (m_hostWait) {
             UnregisterWaitEx(m_hostWait, INVALID_HANDLE_VALUE);  // waits for a callback in flight

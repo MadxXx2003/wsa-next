@@ -50,6 +50,7 @@
     <ClCompile Include="src\gui\Theme.cpp"><Filter>GUI</Filter></ClCompile>
     <ClCompile Include="src\gui\Widgets.cpp"><Filter>GUI</Filter></ClCompile>
     <ClCompile Include="src\install\Package.cpp"><Filter>Install</Filter></ClCompile>
+    <ClCompile Include="src\install\Privacy.cpp"><Filter>Install</Filter></ClCompile>
     <ClCompile Include="src\install\Traces.cpp"><Filter>Install</Filter></ClCompile>
     <ClCompile Include="src\install\Unpack.cpp"><Filter>Install</Filter></ClCompile>
     <ClCompile Include="src\net\Downloader.cpp"><Filter>Network</Filter></ClCompile>
@@ -90,6 +91,7 @@
     <ClInclude Include="src\gui\Theme.h"><Filter>GUI</Filter></ClInclude>
     <ClInclude Include="src\gui\Widgets.h"><Filter>GUI</Filter></ClInclude>
     <ClInclude Include="src\install\Package.h"><Filter>Install</Filter></ClInclude>
+    <ClInclude Include="src\install\Privacy.h"><Filter>Install</Filter></ClInclude>
     <ClInclude Include="src\install\Traces.h"><Filter>Install</Filter></ClInclude>
     <ClInclude Include="src\install\Unpack.h"><Filter>Install</Filter></ClInclude>
     <ClInclude Include="src\net\Downloader.h"><Filter>Network</Filter></ClInclude>
@@ -122,6 +124,9 @@
     <ClCompile Include="src\host\AdbRelay.cpp"><Filter>Host</Filter></ClCompile>
     <ClInclude Include="src\host\AdbRelay.h"><Filter>Host</Filter></ClInclude>
     <ClCompile Include="src\host\Guest.cpp"><Filter>Host</Filter></ClCompile>
+    <ClCompile Include="src\wifi\WifiBridge.cpp"><Filter>Host</Filter></ClCompile>
+    <ClInclude Include="src\wifi\Protocol.h"><Filter>Host</Filter></ClInclude>
+    <ClInclude Include="src\wifi\WifiBridge.h"><Filter>Host</Filter></ClInclude>
     <ClCompile Include="src\keymap\GameWindow.cpp"><Filter>Keymapper</Filter></ClCompile>
     <ClCompile Include="src\keymap\Mapper.cpp"><Filter>Keymapper</Filter></ClCompile>
     <ClCompile Include="src\keymap\Overlay.cpp"><Filter>Keymapper</Filter></ClCompile>

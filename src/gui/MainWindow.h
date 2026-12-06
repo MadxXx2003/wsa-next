@@ -55,7 +55,7 @@ private:
     void PaintSystemCard(Canvas& c);
     void PaintComponentsCard(Canvas& c);
     // What the cards show, for painting and for screen readers.
-    enum class RowMark { Ok, Todo, Bad, Wait };
+    enum class RowMark { Ok, Todo, Bad, Alert, Wait };  // Alert: the user has to act outside Windows (red "!")
     struct SystemRow {
         UINT label;
         std::wstring value;
@@ -115,6 +115,7 @@ private:
     void SetHelloRemember(std::uint32_t minutes, UINT choice);
     void BluetoothLog();
     void UpdateBluetoothRunning();  // on the host's change notification (and on activation)
+    void LogBlockedDevices();       // Windows blocks WSA's microphone or camera: once in the log
     void RegisterWithGoogle();      // Google Play registration through the background host
     void UpdateApp();               // WSA-Next Setup of the newer version (core/Update.h)
     void ToggleMagisk();            // Magisk mode (core/Magisk.h)
@@ -138,6 +139,9 @@ private:
     void EditCustomSource();
     void ChangeFolder();
     void Launch();
+    void WatchLaunch();       // WSA ran without a window: wait for Android to show one
+    void EndLaunchWatch();
+    void OnLaunchSilent();    // no window came: offer to restart Android
     void ShowCommandLineHelp();
     void ShowAbout();
     void SetLanguage(UINT command);
@@ -194,6 +198,7 @@ private:
     Core::InstalledState m_state;
     Core::Plan m_plan;
     bool m_refreshing = false;
+    bool m_virtualizationTold = false;  // the BIOS/UEFI message was shown in this window
 
     // View state
     bool m_logVisible = false, m_closing = false;
@@ -212,9 +217,12 @@ private:
     Core::Release::State m_release = Core::Release::State::Unknown;  // the host's check of the installed release
     bool m_googleRegistered = false;  // Google Play: an ID was registered from this PC (host/Registration.cpp)
     bool m_googleWaiting = false;     // asked to register while Android had not handed over the ID yet
+    bool m_deviceBlocked[2]{};        // microphone, camera: said in the log as blocked by Windows
     std::wstring m_appUpdate;         // a newer WSA-Next the source offers, "" = none
     bool m_magiskRestart = false;     // Magisk mode changed: restart Android once Android confirms it
     bool m_relaunchAfterStop = false; // a setting Android reads at its start changed: open it again after the stop
+    bool m_launchAfterStop = false;   // Android did not answer a Launch: Launch again after the stop
+    HWINEVENTHOOK m_launchWatch = nullptr;  // EVENT_OBJECT_SHOW while a Launch is watched
     KernelHandle m_hostChanged;  // kHostChangedEvent
     HANDLE m_hostWait = nullptr;  // its thread-pool wait
 

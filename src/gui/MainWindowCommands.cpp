@@ -6,6 +6,7 @@
 #include "gui/Dialogs.h"
 #include "bluetooth/Log.h"
 #include "host/Host.h"
+#include "host/LastWindow.h"
 #include "core/Backup.h"
 #include "core/Magisk.h"
 #include "core/Uninstall.h"
@@ -361,6 +362,11 @@ void MainWindow::OnStopDone(Guest::VmStop result) {
     SetStatus(level, Text::Get(id));
     UpdateControls();
     // A settings change requested a restart. The guest may already have stopped on its own.
+    if (std::exchange(m_launchAfterStop, false) && result != Guest::VmStop::Failed) {
+        m_relaunchAfterStop = false;
+        Launch();
+        return;
+    }
     if (std::exchange(m_relaunchAfterStop, false) && result != Guest::VmStop::Failed) {
         if (auto r = Install::LaunchAndroidSettings(); !r) {
             Log(Level::Error, r.error());
@@ -821,12 +827,70 @@ void MainWindow::BluetoothLog() {
     ShellExecuteW(m_hwnd, L"open", log.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+namespace {
+
+HWND g_launchWatcher = nullptr;  // the window watching a Launch (EVENT_OBJECT_SHOW callbacks come on its thread)
+
+void CALLBACK OnWindowShown(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) {
+    if (object == OBJID_WINDOW && child == CHILDID_SELF && g_launchWatcher && Host::AndroidWindow(window))
+        PostMessageW(g_launchWatcher, WM_APP_ANDROID_SHOWN, 0, 0);
+}
+
+bool AnyAndroidWindow() {
+    bool found = false;
+    EnumWindows(
+        [](HWND window, LPARAM result) -> BOOL {
+            if (!Host::AndroidWindow(window)) return TRUE;
+            *reinterpret_cast<bool*>(result) = true;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&found));
+    return found;
+}
+
+}  // namespace
+
 void MainWindow::Launch() {
     Log(Level::Info, Text::Get(IDS_LOG_LAUNCH));
+    // WSA running with no Android window: Android sleeps, and Microsoft's side wakes it for the app.
+    const bool asleep = Guest::FindWsaVm().has_value() && !AnyAndroidWindow();
     if (auto r = Install::LaunchAndroid(); !r) {
         Log(Level::Error, r.error());
         SetStatus(Level::Error, r.error());
+        if (Install::VirtualizationOffInFirmware()) Inform(m_hwnd, Text::Get(IDS_VIRT_OFF_TITLE), r.error());
+        return;
     }
+    if (asleep) WatchLaunch();
+}
+
+// A woken Android shows the app within a second or two. Once (2026-12-06, an Android that had slept
+// for half an hour) it stayed asleep with the app started inside, and nothing showed until WSA was
+// restarted. Success is the window's own appearance (a WinEvent); only its absence needs the clock:
+// one timer, after which the user is asked, as a slow PC (Android's memory paged out after a long
+// idle) may only need more time.
+void MainWindow::WatchLaunch() {
+    EndLaunchWatch();
+    g_launchWatcher = m_hwnd;
+    m_launchWatch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, OnWindowShown, 0, 0,
+                                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    if (m_launchWatch) SetTimer(m_hwnd, kLaunchTimer, kLaunchWaitMs, nullptr);
+}
+
+void MainWindow::EndLaunchWatch() {
+    KillTimer(m_hwnd, kLaunchTimer);
+    if (m_launchWatch) UnhookWinEvent(m_launchWatch);
+    m_launchWatch = nullptr;
+    g_launchWatcher = nullptr;
+}
+
+void MainWindow::OnLaunchSilent() {
+    EndLaunchWatch();
+    if (AnyAndroidWindow() || m_busy || !Guest::FindWsaVm()) return;  // it came after all, or another job runs
+    Log(Level::Warning, Text::Get(IDS_LOG_LAUNCH_SILENT));
+    if (!Confirm(m_hwnd, Text::Get(IDS_LAUNCH_SILENT_TITLE), Text::Get(IDS_LAUNCH_SILENT), Text::Get(IDS_LAUNCH_RESTART))) return;
+    if (AnyAndroidWindow() || m_busy) return;  // it came while the question was open
+    m_launchAfterStop = true;
+    StopWsa();
 }
 
 // Google Play registration: the background host knows the device ID (Android hands it over at every
@@ -841,6 +905,10 @@ void MainWindow::RegisterWithGoogle() {
     if (Settings::ReadDword(kGooglePlayIdKnownSetting, 0) != 0) {
         Log(Level::Info, Text::Get(IDS_STATUS_REGISTER));
         SetStatus(Level::Info, Text::Get(IDS_STATUS_REGISTER));
+        return;
+    }
+    if (Install::VirtualizationOffInFirmware()) {  // Android cannot start to hand the ID over: Launch says why
+        Launch();
         return;
     }
     m_googleWaiting = true;

@@ -121,6 +121,14 @@
 13029=belum didaftarkan dari PC ini
 13030=sudah didaftarkan dari PC ini
 13031=menunggu Android...
+13032=virtualisasi mati di BIOS/UEFI
+13033=nyalakan VT-x / AMD-V
+13034=Virtualisasi mati
+13035=Android berjalan di mesin virtual, dan virtualisasi prosesor PC ini dimatikan di BIOS/UEFI. Mulai ulang PC, buka pengaturan BIOS/UEFI (biasanya F2, F10, atau Del tepat setelah dinyalakan), nyalakan Intel Virtualization Technology (VT-x) atau AMD SVM Mode, simpan, lalu mulai ulang. Sampai saat itu Android tidak dapat dimulai.
+13036=Android tidak menampilkan aplikasi dalam 20 detik setelah Luncurkan
+13037=Android tidak merespons
+13038=WSA berjalan di latar belakang, dan Android belum menampilkan aplikasi selama 20 detik. Setelah tidur lama, terkadang Android tidak bangun. Mulai ulang Android sekarang? Butuh sekitar setengah menit; jika PC hanya lambat, tunggu sebentar lagi.
+13039=Mulai ulang Android
 
 # Components
 13100=terinstal
@@ -373,6 +381,10 @@
 19019=Daftar ke Google Play…
 19020=WSA-Next {} tersedia
 19021=Rilis Android {} tersedia
+19022=Mikrofon diblokir untuk Android
+19023=Windows tidak mengizinkan aplikasi Android menggunakan mikrofon. Klik di sini untuk membuka pengaturan privasi.
+19024=Kamera diblokir untuk Android
+19025=Windows tidak mengizinkan aplikasi Android menggunakan kamera. Klik di sini untuk membuka pengaturan privasi.
 
 # Installing Android apps from Windows
 19100=Instal aplikasi Android
@@ -536,3 +548,5 @@
 17081={} bukan pemetaan tombol yang dapat digunakan WSA-Next: {}
 17082=Entri menu Start aplikasi Android masuk ke folder {}.
 17083=Entri menu Start aplikasi Android kembali langsung berada di menu Start.
+17084=Windows memblokir mikrofon untuk aplikasi Android. Aktifkan di pengaturan privasi Windows.
+17085=Windows memblokir kamera untuk aplikasi Android. Aktifkan di pengaturan privasi Windows.

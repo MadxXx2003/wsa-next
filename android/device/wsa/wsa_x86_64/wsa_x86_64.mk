@@ -10,10 +10,12 @@ PRODUCT_PACKAGES += \
     wsa_libhoudini_symlink \
     wsa_libhoudini64_symlink \
     wsa_houdini_mountpoint \
-    wsa_houdini64_mountpoint
+    wsa_houdini64_mountpoint \
+    wsa_cpuinfo_arm
 PRODUCT_ARTIFACT_PATH_REQUIREMENT_ALLOWED_LIST += \
     system/bin/houdini \
     system/bin/houdini64 \
+    system/etc/cpuinfo.arm.txt \
     system/lib/libhoudini.so \
     system/lib64/libhoudini.so
 

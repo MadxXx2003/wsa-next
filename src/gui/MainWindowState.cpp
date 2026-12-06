@@ -2,6 +2,8 @@
 // Main window: what is known about Windows and the release, what is possible right now,
 // status and log.
 #include "install/Package.h"
+#include "install/Privacy.h"
+#include "gui/Dialogs.h"
 #include "gui/MainWindow.h"
 #include "gui/MainWindowDetail.h"
 #include "app/Cli.h"
@@ -112,6 +114,11 @@ void MainWindow::OnRefreshed(Core::SystemInfo system, std::optional<Core::Manife
     Layout();  // the components card grows with the release
     UpdateControls();
     m_access.ChildrenChanged();
+    // Nothing starts without the processor's virtualization: said once, with how to turn it on.
+    if (m_system->virtualizationOff && !m_virtualizationTold) {
+        m_virtualizationTold = true;
+        Inform(m_hwnd, Text::Get(IDS_VIRT_OFF_TITLE), Text::Get(IDS_VIRT_OFF));
+    }
 }
 
 void MainWindow::UpdatePlan() {
@@ -256,7 +263,23 @@ void MainWindow::SetTaskbar(TBPFLAG state, int permille) {
 
 void MainWindow::StartAnimation() { SetTimer(m_hwnd, kAnimationTimer, 15, nullptr); }
 
+// Windows' consent for WSA's microphone and camera (install/Privacy.h): Android shows its own
+// permission as allowed while Windows blocks the device. Said once while blocked, again after it
+// was allowed in between; the host's change notice comes with every change of the consent.
+void MainWindow::LogBlockedDevices() {
+    static constexpr struct {
+        Install::Device device;
+        UINT text;
+    } kDevices[] = {{Install::Device::Microphone, IDS_LOG_MIC_BLOCKED}, {Install::Device::Camera, IDS_LOG_CAMERA_BLOCKED}};
+    for (std::size_t i = 0; i < std::size(kDevices); ++i) {
+        const bool blocked = Install::Blocked(Install::DeviceAccess(kDevices[i].device));
+        if (blocked && !m_deviceBlocked[i]) Log(Level::Warning, Text::Get(kDevices[i].text));
+        m_deviceBlocked[i] = blocked;
+    }
+}
+
 void MainWindow::UpdateBluetoothRunning() {
+    LogBlockedDevices();
     const bool running = Host::Running() && Host::BluetoothEnabled();
     const bool connected = running && Bt::AndroidConnected();
     const Core::Release::State release = Core::Release::HostVerdict();

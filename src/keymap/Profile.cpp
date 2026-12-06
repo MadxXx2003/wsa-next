@@ -154,8 +154,8 @@ Result<Profile> ParseProfile(std::string_view utf8) {
                     *targets[k] = *key;
                 }
             }
-            if (const auto r = item[L"radius"].Double()) {
-                if (*r <= 0 || *r > 0.5) return Fail(std::format(L"control {}: radius above 0, at most 0.5", i + 1));
+            if (const auto r = item[L"radius"].Double(); r && *r != 0) {  // 0: written before 0.2.8 (see LoadProfile)
+                if (*r < 0 || *r > 0.5) return Fail(std::format(L"control {}: radius above 0, at most 0.5", i + 1));
                 control.radius = *r;
             }
         } else if (type == L"look") {
@@ -166,8 +166,8 @@ Result<Profile> ParseProfile(std::string_view utf8) {
                 if (!key) return Fail(key.error());
                 control.key = *key;
             }
-            if (const auto s = item[L"sensitivity"].Double()) {
-                if (*s <= 0 || *s > 20) return Fail(std::format(L"control {}: sensitivity above 0, at most 20", i + 1));
+            if (const auto s = item[L"sensitivity"].Double(); s && *s != 0) {
+                if (*s < 0 || *s > 20) return Fail(std::format(L"control {}: sensitivity above 0, at most 20", i + 1));
                 control.sensitivity = *s;
             }
         } else {
@@ -213,6 +213,16 @@ Result<Profile> LoadProfile(std::wstring_view package) {
     auto profile = ParseProfile(text);
     if (!profile) return Fail(std::format(L"{}: {}", path.wstring(), profile.error()));
     profile->package = package;
+    // WSA-Next up to 0.2.7 wrote every fraction as 0 (#89): all its controls sit in the corner. Their
+    // keys stay; they are spread across the game, to be moved into place in the editor.
+    auto& controls = profile->controls;
+    if (!controls.empty() && std::ranges::all_of(controls, [](const Control& c) { return c.at.x == 0 && c.at.y == 0; })) {
+        const double count = static_cast<double>(std::ranges::count_if(controls, [](const Control& c) { return c.kind != ControlKind::Joystick; }));
+        double next = 1;
+        for (Control& c : controls) c.at = c.kind == ControlKind::Joystick ? Point{0.16, 0.7} : Point{next++ / (count + 1), 0.5};
+        Bt::Log("keymapper: {} has no positions (saved by WSA-Next 0.2.7 or older): its keys are spread across the game, Ctrl+Shift+K moves them",
+                path.filename().string());
+    }
     return profile;
 }
 
@@ -228,6 +238,11 @@ Result<> SaveProfile(const Profile& profile) {
         const std::string text = WriteProfile(profile);
         if (!out || !out.write(text.data(), static_cast<std::streamsize>(text.size()))) return Fail(ErrorText(temp.wstring(), GetLastError()));
     }
+    // The key map before this save stays as <package>.json.bak (one step back, for a slip in the editor).
+    auto backup = path;
+    backup += L".bak";
+    if (ReplaceFileW(path.c_str(), temp.c_str(), backup.c_str(), REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr)) return {};
+    // The first save (nothing to replace yet), or a replace that failed part way: the plain move.
     if (!MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return Fail(ErrorText(path.wstring(), GetLastError()));
     return {};
 }

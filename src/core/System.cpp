@@ -101,6 +101,7 @@ SystemInfo Inspect() {
     info.edition = RegString(kCurrentVersion, L"ProductName");
     info.displayVersion = RegString(kCurrentVersion, L"DisplayVersion");
     info.virtualMachinePlatform = FeatureEnabled(L"VirtualMachinePlatform");
+    info.virtualizationOff = Install::VirtualizationOffInFirmware();
     info.developerMode = RegDword(kAppModelUnlock, L"AllowDevelopmentWithoutDevLicense", 0) != 0;
     info.package = Install::FindWsa();
     if (!info.package) info.otherUser = Install::FindWsaOfOtherUser();

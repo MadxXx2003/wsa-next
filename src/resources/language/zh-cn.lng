@@ -121,6 +121,14 @@
 13029=尚未从此电脑注册
 13030=已从此电脑注册
 13031=正在等待 Android...
+13032=BIOS/UEFI 中的虚拟化已关闭
+13033=开启 VT-x / AMD-V
+13034=虚拟化已关闭
+13035=Android 运行在虚拟机中，而这台电脑的处理器虚拟化在 BIOS/UEFI 中被关闭了。请重启电脑，进入 BIOS/UEFI 设置（通常在开机后立即按 F2、F10 或 Del），开启 Intel Virtualization Technology (VT-x) 或 AMD SVM Mode，保存并重启。在此之前 Android 无法启动。
+13036=启动后 20 秒内 Android 没有显示应用
+13037=Android 没有响应
+13038=WSA 在后台运行，而 Android 已有 20 秒没有显示应用。长时间休眠后它有时不会唤醒。现在重新启动 Android 吗？大约需要半分钟；如果只是电脑较慢，请再等一会儿。
+13039=重新启动 Android
 
 # Components
 13100=已安装
@@ -373,6 +381,10 @@
 19019=在 Google Play 中注册…
 19020=WSA-Next {} 可用
 19021=Android 版本 {} 可用
+19022=已为 Android 阻止麦克风
+19023=Windows 不允许 Android 应用使用麦克风。点击此处打开隐私设置。
+19024=已为 Android 阻止摄像头
+19025=Windows 不允许 Android 应用使用摄像头。点击此处打开隐私设置。
 
 # Installing Android apps from Windows
 19100=安装 Android 应用
@@ -536,3 +548,5 @@
 17081={} 不是 WSA-Next 可用的按键映射：{}
 17082=Android 应用的“开始”菜单项将放入文件夹 {}。
 17083=Android 应用的“开始”菜单项已重新直接显示在“开始”菜单中。
+17084=Windows 阻止了 Android 应用使用麦克风。请在 Windows 隐私设置中打开。
+17085=Windows 阻止了 Android 应用使用摄像头。请在 Windows 隐私设置中打开。
