@@ -103,6 +103,9 @@ nci_worker = function_body(
     "bool WsaNfc::StopSession(")
 data_handler = function_body(
     "void WsaNfc::HandleData(",
+    "void WsaNfc::ApduLoop()")
+apdu_worker = function_body(
+    "void WsaNfc::ApduLoop()",
     "ndk::ScopedAStatus WsaNfc::write(")
 write_start = hal_source.index("ndk::ScopedAStatus WsaNfc::write(")
 write_end = hal_source.index("\n}  // namespace", write_start)
@@ -135,7 +138,10 @@ assert "HandleCommand(packet)" not in write_body and "HandleData(packet)" not in
 assert "mNciQueueCondition.notify_one()" in write_body
 assert "mStopNci = true" in stop_session
 assert data_handler.index("kCoreConnCredits") < data_handler.index("ReassemblyResult::Incomplete) return")
-assert data_handler.index("kCoreConnCredits") < data_handler.index("ExchangeApdu(apdu, response)")
+assert "ExchangeApdu(apdu, response)" not in data_handler
+assert "mApduQueue.emplace_back(std::move(apdu))" in data_handler
+assert "ExchangeApdu(apdu, response)" in apdu_worker
+assert "mStopApdu = true" in stop_session
 print("[nfc-artifact-test] PASS: AIDL lifecycle, idempotent open, config sentinels and asynchronous NCI worker")
 
 # Validate the SELinux source policy and the runtime injection path together.
