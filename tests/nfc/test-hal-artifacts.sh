@@ -78,7 +78,7 @@ service_entries = [line for line in service_contexts.splitlines()
                    if line.strip() and not line.lstrip().startswith("#")]
 assert not any(line.split()[0] == "android.hardware.nfc.INfc/default"
                for line in service_entries)
-assert r"android\\.hardware\\.nfc-service\\.wsa" in file_contexts
+assert r"android\.hardware\.nfc-service\.wsa" in file_contexts
 assert "u:object_r:hal_bluetooth_wsa_exec:s0" in file_contexts
 
 inject_script = device.parents[2] / "tools" / "inject-nfc-hal.sh"
