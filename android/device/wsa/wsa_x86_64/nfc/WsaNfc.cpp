@@ -37,17 +37,6 @@ constexpr std::uint8_t kCoreSetConfig = 0x02;
 constexpr std::uint8_t kCoreGetConfig = 0x03;
 constexpr std::uint8_t kCoreConnCredits = 0x06;
 
-std::vector<std::uint8_t> DefaultNciConfigValue(std::uint8_t id) {
-    switch (id) {
-    case 0x00: return {0xE8, 0x03}; // TOTAL_DURATION
-    case 0x02: return {0x01};       // CON_DISCOVERY_PARAM
-    case 0x03: return {0x02};       // POWER_STATE
-    case 0x08: return {0x00};       // PA_BAIL_OUT
-    case 0x09: return {0xFF};       // PA_DEVICES_LIMIT
-    default: return {};
-    }
-}
-
 bool SendAll(int fd, std::span<const std::uint8_t> bytes) {
     std::size_t sent = 0;
     while (sent < bytes.size()) {
@@ -798,11 +787,8 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 }
 
                 const auto found = mConfigParameters.find(id);
-                if (found == mConfigParameters.end() ||
-                    (length != 0 && length != found->second.size())) {
+                if (found == mConfigParameters.end() || length != found->second.size()) {
                     invalidParameters.push_back(id);
-                } else if (length == 0) {
-                    found->second = DefaultNciConfigValue(id);
                 } else {
                     found->second.assign(packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
                                          packet.payload.begin() + static_cast<std::ptrdiff_t>(offset + length));
@@ -914,8 +900,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             bool typeAPollRequested = false;
             for (std::size_t i = 0, offset = 1; i < count; ++i, offset += 2) {
                 if (packet.payload[offset] == kRfTechModePollA &&
-                    packet.payload[offset + 1] >= 0x01 &&
-                    packet.payload[offset + 1] <= 0x0A) {
+                    packet.payload[offset + 1] != 0x00) {
                     typeAPollRequested = true;
                 }
             }
@@ -935,8 +920,12 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kRfDiscoverSelect:
-            if (!mDiscoveryActive.load() || !mTargetAnnounced.load()) {
+            if (!mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
+                return;
+            }
+            if (!mTargetAnnounced.load() || !mCardReady.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1)); // activation failed
                 return;
             }
             if (packet.payload.size() != 3) {
