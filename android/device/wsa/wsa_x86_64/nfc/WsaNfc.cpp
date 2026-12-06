@@ -468,6 +468,12 @@ bool WsaNfc::StopSession(bool notifyClient) {
         mNciQueue.clear();
     }
     mNciQueueCondition.notify_all();
+    mStopApdu = true;
+    {
+        std::lock_guard<std::mutex> lock(mApduQueueMutex);
+        mApduQueue.clear();
+    }
+    mApduQueueCondition.notify_all();
     mDiscoveryActive = false;
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
@@ -487,8 +493,9 @@ bool WsaNfc::StopSession(bool notifyClient) {
                         "session cleanup: waiting for poll thread");
     if (mPollThread.joinable()) mPollThread.join();
     if (mNciThread.joinable()) mNciThread.join();
+    if (mApduThread.joinable()) mApduThread.join();
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "session cleanup: poll and NCI workers stopped");
+                        "session cleanup: poll, NCI and APDU workers stopped");
 
     if (notifyClient) {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
@@ -550,6 +557,10 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
             std::lock_guard<std::mutex> lock(mNciQueueMutex);
             mNciQueue.clear();
         }
+        {
+            std::lock_guard<std::mutex> lock(mApduQueueMutex);
+            mApduQueue.clear();
+        }
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                             "open() retry on active virtual NFCC; preserving PC/SC bridge and rebinding callback");
         if (!SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
@@ -563,6 +574,7 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
 
     mStopPoll = false;
     mStopNci = false;
+    mStopApdu = false;
     if (!StartBridge()) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() failed: StartBridge() failed");
         std::lock_guard<std::mutex> lock(mStateMutex);
@@ -583,6 +595,7 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     mActivated = false;
     mPollThread = std::thread(&WsaNfc::PollLoop, this);
     mNciThread = std::thread(&WsaNfc::NciLoop, this);
+    mApduThread = std::thread(&WsaNfc::ApduLoop, this);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "open() initialized; queueing asynchronous OPEN_CPLT");
     if (!SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
@@ -591,9 +604,12 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
         mStopPoll = true;
         mStopNci = true;
         mNciQueueCondition.notify_all();
+        mStopApdu = true;
+        mApduQueueCondition.notify_all();
         StopBridge();
         if (mPollThread.joinable()) mPollThread.join();
         if (mNciThread.joinable()) mNciThread.join();
+        if (mApduThread.joinable()) mApduThread.join();
         {
             std::lock_guard<std::mutex> lock(mStateMutex);
             mOpened = false;
@@ -682,6 +698,10 @@ ndk::ScopedAStatus WsaNfc::powerCycle() {
     {
         std::lock_guard<std::mutex> lock(mNciQueueMutex);
         mNciQueue.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(mApduQueueMutex);
+        mApduQueue.clear();
     }
 
     // A virtual power cycle resets NFCC protocol state, not the Windows PC/SC
@@ -1013,11 +1033,45 @@ void WsaNfc::HandleData(const PacketView& packet) {
 
     if (result == WN::Nfc::Nci::ReassemblyResult::Incomplete) return;
 
-    std::vector<std::uint8_t> response;
-    if (!ExchangeApdu(apdu, response)) response = {0x6F, 0x00};
+    bool queued = false;
+    {
+        std::lock_guard<std::mutex> lock(mApduQueueMutex);
+        constexpr std::size_t kMaxQueuedApdus = 32;
+        if (!mStopApdu.load() && mApduQueue.size() < kMaxQueuedApdus) {
+            mApduQueue.emplace_back(std::move(apdu));
+            queued = true;
+        }
+    }
+    if (queued) {
+        mApduQueueCondition.notify_one();
+    } else {
+        const std::vector<std::uint8_t> failure{0x6F, 0x00};
+        for (auto& fragment : WN::Nfc::Nci::FragmentData(failure, packet.groupOrConnection)) {
+            SendNci(std::move(fragment));
+        }
+    }
+}
 
-    for (auto& fragment : WN::Nfc::Nci::FragmentData(response, packet.groupOrConnection)) {
-        SendNci(std::move(fragment));
+void WsaNfc::ApduLoop() {
+    while (true) {
+        std::vector<std::uint8_t> apdu;
+        {
+            std::unique_lock<std::mutex> lock(mApduQueueMutex);
+            mApduQueueCondition.wait(lock, [this] {
+                return mStopApdu.load() || !mApduQueue.empty();
+            });
+            if (mStopApdu.load()) return;
+            apdu = std::move(mApduQueue.front());
+            mApduQueue.pop_front();
+        }
+
+        std::vector<std::uint8_t> response;
+        if (!ExchangeApdu(apdu, response)) response = {0x6F, 0x00};
+        if (mStopApdu.load() || !mActivated.load()) continue;
+
+        for (auto& fragment : WN::Nfc::Nci::FragmentData(response, 0)) {
+            SendNci(std::move(fragment));
+        }
     }
 }
 
