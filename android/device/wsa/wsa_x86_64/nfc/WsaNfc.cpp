@@ -993,15 +993,25 @@ void WsaNfc::HandleData(const PacketView& packet) {
     if (!mActivated.load() || packet.groupOrConnection != 0) return;
 
     std::vector<std::uint8_t> apdu;
+    WN::Nfc::Nci::ReassemblyResult result;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
-        const auto result = mPendingData.Append(packet, apdu);
-        if (result == WN::Nfc::Nci::ReassemblyResult::Incomplete) return;
-        if (result != WN::Nfc::Nci::ReassemblyResult::Complete) {
-            __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "Discarded invalid or oversized NCI data chain");
-            return;
-        }
+        result = mPendingData.Append(packet, apdu);
     }
+    if (result != WN::Nfc::Nci::ReassemblyResult::Incomplete &&
+        result != WN::Nfc::Nci::ReassemblyResult::Complete) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "Discarded invalid or oversized NCI data chain");
+        return;
+    }
+
+    // A credit is consumed for every NCI data packet, not for every complete
+    // APDU. Return it immediately so a multi-packet APDU can continue past the
+    // initial credit advertised in RF_INTF_ACTIVATED_NTF.
+    const std::array<std::uint8_t, 3> credit{0x01, 0x00, 0x01};
+    SendNci(Control(kMessageNotification, kCoreGroup, kCoreConnCredits, credit));
+
+    if (result == WN::Nfc::Nci::ReassemblyResult::Incomplete) return;
 
     std::vector<std::uint8_t> response;
     if (!ExchangeApdu(apdu, response)) response = {0x6F, 0x00};
@@ -1009,9 +1019,6 @@ void WsaNfc::HandleData(const PacketView& packet) {
     for (auto& fragment : WN::Nfc::Nci::FragmentData(response, packet.groupOrConnection)) {
         SendNci(std::move(fragment));
     }
-
-    const std::array<std::uint8_t, 3> credit{0x01, 0x00, 0x01};
-    SendNci(Control(kMessageNotification, kCoreGroup, kCoreConnCredits, credit));
 }
 
 ndk::ScopedAStatus WsaNfc::write(const std::vector<std::uint8_t>& data, std::int32_t* written) {
