@@ -689,6 +689,7 @@ ndk::ScopedAStatus WsaNfc::getConfig(NfcConfig* config) {
     config->nfaProprietaryCfg.discoveryPollBPrime = kUnsupported;
     config->nfaProprietaryCfg.discoveryListenBPrime = kUnsupported;
 
+    config->nfaPollBailOutMode = true;  // PA_BAIL_OUT defaults to enabled (NCI 1.0).
     config->maxIsoDepTransceiveLength = 65535;
     config->presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
     return ndk::ScopedAStatus::ok();
