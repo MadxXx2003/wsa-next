@@ -176,21 +176,13 @@ void LogNciPacket(const char* direction, std::span<const std::uint8_t> packet) {
                             static_cast<unsigned>(packet[1]),
                             static_cast<unsigned>(packet[2]));
     } else {
-        char bytes[3 * 32 + 1]{};
-        const std::size_t count = std::min(packet.size(), std::size_t{32});
-        std::size_t used = 0;
-        for (std::size_t i = 0; i < count && used + 4 < sizeof(bytes); ++i) {
-            const int n = std::snprintf(bytes + used, sizeof(bytes) - used,
-                                        "%s%02X", i == 0 ? "" : " ", packet[i]);
-            if (n <= 0) break;
-            used += static_cast<std::size_t>(n);
-        }
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "%s NCI CTRL mt=0x%02X gid=%u oid=0x%02X payload=%u bytes=[%s]%s",
+                            "%s NCI CTRL mt=0x%02X gid=%u oid=0x%02X payload=%u bytes=[%s]",
                             direction, static_cast<unsigned>(messageType),
                             static_cast<unsigned>(groupOrConnection),
-                            static_cast<unsigned>(opcode), static_cast<unsigned>(packet[2]),
-                            bytes, packet.size() > count ? " ..." : "");
+                            static_cast<unsigned>(opcode),
+                            static_cast<unsigned>(packet[2]),
+                            FormatBytes(packet).c_str());
 
         if (messageType == WN::Nfc::Nci::kMessageNotification &&
             groupOrConnection == WN::Nfc::Nci::kRfGroup &&
