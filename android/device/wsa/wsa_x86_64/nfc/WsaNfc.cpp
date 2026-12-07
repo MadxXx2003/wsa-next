@@ -446,7 +446,7 @@ void WsaNfc::PollLoop() {
                     // entry and selects the real ISO-DEP target.
                     SendNci(WN::Nfc::Nci::TypeADiscoveryNotification(
                         WN::Nfc::Nci::kDiscoverNtfMore));
-                    SendNci(WN::Nfc::Nci::TypeANfcDepDiscoveryNotification(
+                    SendNci(WN::Nfc::Nci::TypeANfcDepSentinelNotification(
                         WN::Nfc::Nci::kDiscoverNtfLast));
                 }
             } else if (!ready) {
