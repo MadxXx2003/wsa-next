@@ -135,6 +135,10 @@ void NciCommandParsing() {
     CHECK(packet.groupOrConnection == 0);
     CHECK(packet.payload.size() == 2);
 
+    // Octet 1 in a DATA packet is RFU and must be zero.
+    const std::vector<std::uint8_t> nonzeroDataRfu{0x00, 0x01, 0x01, 0xAA};
+    CHECK(!Parse(nonzeroDataRfu, packet));
+
     const std::vector<std::uint8_t> truncated{0x21, 0x03, 0x02, 0x00};
     CHECK(!Parse(truncated, packet));
     const std::vector<std::uint8_t> response{0x41, 0x03, 0x01, 0x00};
@@ -163,6 +167,10 @@ void NciInitializationPackets() {
         0x00, 0x00, 0x00, 0x00        // fixed manufacturer-specific information
     };
     CHECK(CoreInitResponse() == init);
+
+    const std::vector<std::uint8_t> oneCredit{0x60, 0x06, 0x03, 0x01, 0x00, 0x01};
+    CHECK(ConnectionCreditsNotification(0, 1) == oneCredit);
+    CHECK(ConnectionCreditsNotification(0x10, 1).empty());
 }
 
 void NciIsoDepHostSelection() {
