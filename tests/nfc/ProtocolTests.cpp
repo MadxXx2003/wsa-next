@@ -209,11 +209,11 @@ void NciDiscoveryPackets() {
     // discovery data is stored at mNumDiscNtf before the callback adjusts it;
     // NFC-DEP is excluded from the selectable-protocol count; LAST decrements once.
     const auto isoDepMore = TypeADiscoveryNotification(kDiscoverNtfMore);
-    const auto p2pLast = TypeANfcDepSentinelNotification(kDiscoverNtfLast);
+    const auto sentinelLast = TypeANfcDepSentinelNotification(kDiscoverNtfLast);
     int numDiscNtf = 0;
     std::array<std::uint8_t, 2> discoveredProtocols{};
     std::size_t discoveredCount = 0;
-    for (const auto* ntf : {&isoDepMore, &p2pLast}) {
+    for (const auto* ntf : {&isoDepMore, &sentinelLast}) {
         CHECK(ntf->size() == 17);
         if (ntf->size() != 17) continue;
         CHECK(numDiscNtf >= 0 &&
@@ -230,6 +230,14 @@ void NciDiscoveryPackets() {
     CHECK(discoveredProtocols[0] == kProtocolIsoDep);
     CHECK(discoveredProtocols[1] == kProtocolNfcDep);
     CHECK(numDiscNtf == 0);
+
+    const auto selected = std::find_if(
+        discoveredProtocols.begin(), discoveredProtocols.begin() + discoveredCount,
+        [](std::uint8_t protocol) { return protocol != kProtocolNfcDep; });
+    CHECK(selected != discoveredProtocols.begin() + discoveredCount);
+    if (selected != discoveredProtocols.begin() + discoveredCount) {
+        CHECK(*selected == kProtocolIsoDep);
+    }
 
     const std::vector<std::uint8_t> activated{
         0x61, 0x05, 0x19,
