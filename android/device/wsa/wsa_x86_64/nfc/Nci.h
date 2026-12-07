@@ -174,7 +174,7 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
         0x04,                         // NFCID1 length
         0x04, 0x11, 0x22, 0x33,       // synthetic NFCID1
         0x01,                         // SEL_RES length
-        0x20,                         // SEL_RES: ISO-DEP-capable NFC-A target
+        0x20,                         // SEL_RES for the synthetic ISO-DEP target
         notificationType              // NCI_DISCOVER_NTF_MORE / LAST
     };
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
@@ -185,7 +185,10 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotification(
     return TypeADiscoveryNotificationForProtocol(kProtocolIsoDep, notificationType);
 }
 
-inline std::vector<std::uint8_t> TypeANfcDepDiscoveryNotification(
+// Android's NFA state machine needs a terminal notification after MORE, but
+// NativeNfcManager excludes NFC-DEP from mNumDiscNtf. This bookkeeping sentinel
+// is skipped by NfcTag::selectFirstTag() and is never selected or activated.
+inline std::vector<std::uint8_t> TypeANfcDepSentinelNotification(
     std::uint8_t notificationType = kDiscoverNtfLast) {
     return TypeADiscoveryNotificationForProtocol(kProtocolNfcDep, notificationType);
 }
