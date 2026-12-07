@@ -27,6 +27,7 @@ inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
 inline constexpr std::uint8_t kRfIntfActivated = 0x05;
 inline constexpr std::uint8_t kRfDeactivate = 0x06;
 inline constexpr std::uint8_t kProtocolIsoDep = 0x04;
+inline constexpr std::uint8_t kProtocolNfcDep = 0x05;
 inline constexpr std::uint8_t kRfInterfaceIsoDep = 0x02;
 inline constexpr std::uint8_t kRfTechModePollA = 0x00;
 inline constexpr std::uint8_t kDiscoverNtfLast = 0x00;
@@ -160,23 +161,33 @@ inline std::vector<std::uint8_t> StatusResponse(std::uint8_t group, std::uint8_t
     return Control(kMessageResponse, group, opcode, payload);
 }
 
-inline std::vector<std::uint8_t> TypeADiscoveryNotification(
-    std::uint8_t notificationType = kDiscoverNtfLast) {
-    // Synthetic NFC-A / ISO-DEP target. UID and ATS are deliberately stable placeholders:
-    // the contact-card ATR does not reveal the card's contactless UID or ATS.
+inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
+    std::uint8_t protocol, std::uint8_t notificationType) {
+    // Synthetic NFC-A discovery entry. UID and SEL_RES are stable placeholders;
+    // the contact-card ATR does not reveal the card's contactless UID.
     const std::array<std::uint8_t, 14> payload{
         0x01,                         // discovery ID
-        kProtocolIsoDep,              // RF protocol
+        protocol,                     // RF protocol
         kRfTechModePollA,             // NFC-A passive poll technology/mode (not an RF interface)
         0x09,                         // RF technology specific parameter length
         0x04, 0x00,                   // SENS_RES
         0x04,                         // NFCID1 length
         0x04, 0x11, 0x22, 0x33,       // synthetic NFCID1
         0x01,                         // SEL_RES length
-        0x20,                         // SEL_RES: ISO-DEP capable
-        notificationType              // MORE for the first result, LAST for the final result
+        0x20,                         // SEL_RES: ISO-DEP-capable NFC-A target
+        notificationType              // NCI_DISCOVER_NTF_MORE / LAST
     };
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+}
+
+inline std::vector<std::uint8_t> TypeADiscoveryNotification(
+    std::uint8_t notificationType = kDiscoverNtfLast) {
+    return TypeADiscoveryNotificationForProtocol(kProtocolIsoDep, notificationType);
+}
+
+inline std::vector<std::uint8_t> TypeANfcDepDiscoveryNotification(
+    std::uint8_t notificationType = kDiscoverNtfLast) {
+    return TypeADiscoveryNotificationForProtocol(kProtocolNfcDep, notificationType);
 }
 
 inline std::vector<std::uint8_t> TypeAActivatedNotification() {
