@@ -4,6 +4,7 @@
 #include "nfc/Nci.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <iostream>
 #include <span>
@@ -215,7 +216,12 @@ void NciDiscoveryPackets() {
     for (const auto* ntf : {&isoDepMore, &p2pLast}) {
         CHECK(ntf->size() == 17);
         if (ntf->size() != 17) continue;
-        discoveredProtocols[static_cast<std::size_t>(numDiscNtf)] = (*ntf)[4];
+        CHECK(numDiscNtf >= 0 &&
+              static_cast<std::size_t>(numDiscNtf) < discoveredProtocols.size());
+        if (numDiscNtf >= 0 &&
+            static_cast<std::size_t>(numDiscNtf) < discoveredProtocols.size()) {
+            discoveredProtocols[static_cast<std::size_t>(numDiscNtf)] = (*ntf)[4];
+        }
         ++discoveredCount;
         if ((*ntf)[4] != kProtocolNfcDep) ++numDiscNtf;
         if (ntf->back() != kDiscoverNtfMore) --numDiscNtf;
