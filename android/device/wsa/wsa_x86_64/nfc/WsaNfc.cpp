@@ -1220,8 +1220,7 @@ void WsaNfc::HandleData(const PacketView& packet) {
 
     if (result == WN::Nfc::Nci::ReassemblyResult::Incomplete) {
         __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
-                            "NCI DATA chain incomplete; buffered=%zu",
-                            mPendingData.buffered());
+                            "NCI DATA chain incomplete; awaiting next fragment");
         return;
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
