@@ -192,6 +192,10 @@ void NciDiscoveryPackets() {
     };
     CHECK(TypeADiscoveryNotification() == discover);
 
+    auto more = discover;
+    more.back() = kDiscoverNtfMore;
+    CHECK(TypeADiscoveryNotification(kDiscoverNtfMore) == more);
+
     const std::vector<std::uint8_t> activated{
         0x61, 0x05, 0x19,
         0x01, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
