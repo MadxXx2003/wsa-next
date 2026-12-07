@@ -72,8 +72,10 @@ replace_file() {
     # Write from inside the target directory. This avoids debugfs 1.44.1
     # storing an absolute slash-containing destination as a literal name
     # in the root directory.
-    debugfs -w -R "cd $image_parent" "$RAW" >/dev/null 2>&1
-    debugfs -w -R "write $source $image_name" "$RAW" >/dev/null
+    debugfs -w -f - "$RAW" >/dev/null <<EOF
+cd $image_parent
+write $source $image_name
+EOF
 
     debugfs -w -f - "$RAW" >/dev/null 2>&1 <<EOF
 sif $image_path mode 0100$mode
