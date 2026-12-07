@@ -9,6 +9,11 @@ set -euo pipefail
 INPUT=${1:?system_ext.vhdx input is required}
 BINARY=${2:?built NFC HAL binary is required}
 OUTPUT=${3:?output VHDX is required}
+REINJECT_MODE=${4:---no-reinject}
+case "$REINJECT_MODE" in
+    --reinject|--no-reinject) ;;
+    *) echo "Fourth argument must be --reinject or --no-reinject." >&2; exit 2 ;;
+esac
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 NFC_DIR="$ROOT/android/device/wsa/wsa_x86_64/nfc"
 
@@ -70,6 +75,65 @@ read -r ORIGINAL_BLOCKS BLOCK_SIZE < <(
     exit 1
 }
 FEATURES=$(dumpe2fs -h "$RAW" 2>/dev/null | sed -n 's/^Filesystem features:[[:space:]]*//p')
+
+# Detect an earlier NFC injection before touching any files. A stock Android NFC
+# permission XML is not considered an injection marker; the service, init/VINTF
+# declarations, executable file-context rule, and SELinux domain memberships are.
+PRE_CONTEXTS="$WORK/pre_system_ext_file_contexts"
+PRE_POLICY="$WORK/pre_system_ext_sepolicy.cil"
+dump_file /etc/selinux/system_ext_file_contexts "$PRE_CONTEXTS"
+dump_file /etc/selinux/system_ext_sepolicy.cil "$PRE_POLICY"
+
+INJECTION_MARKERS=0
+for image_path in \
+    /bin/hw/android.hardware.nfc-service.wsa \
+    /etc/init/android.hardware.nfc-service.wsa.rc \
+    /etc/vintf/manifest/android.hardware.nfc-service.wsa.xml; do
+    if debugfs -R "stat $image_path" "$RAW" 2>/dev/null | grep -q '^Inode:'; then
+        ((INJECTION_MARKERS += 1))
+    fi
+done
+
+if grep -Fq '/system_ext/bin/hw/android\\.hardware\\.nfc-service\\.wsa' "$PRE_CONTEXTS"; then
+    ((INJECTION_MARKERS += 1))
+fi
+
+if python3 - "$PRE_POLICY" <<'PY'
+import pathlib
+import re
+import sys
+
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+domain = "hal_bluetooth_wsa"
+for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
+    pattern = re.compile(r"\\(typeattributeset\\s+" + attribute + r"\\s+\\(([^()]*)\\)\\)")
+    match = pattern.search(text)
+    if not match or domain not in match.group(1).split():
+        raise SystemExit(1)
+PY
+then
+    ((INJECTION_MARKERS += 1))
+fi
+
+if (( INJECTION_MARKERS > 0 )); then
+    if [[ "$REINJECT_MODE" != "--reinject" ]]; then
+        echo "An existing or partial NFC injection was detected ($INJECTION_MARKERS/5 markers)." >&2
+        echo "Refusing an accidental second pass. Re-run the PowerShell wrapper with -Reinject to refresh it." >&2
+        exit 3
+    fi
+    if (( INJECTION_MARKERS == 5 )); then
+        log "Detected a complete prior NFC injection; -Reinject confirmed, refreshing files without duplicating policy/context entries"
+    else
+        log "Detected a partial prior NFC injection ($INJECTION_MARKERS/5 markers); -Reinject confirmed, attempting to complete/refresh it"
+    fi
+else
+    if [[ "$REINJECT_MODE" == "--reinject" ]]; then
+        log "-Reinject was specified, but no prior NFC injection markers were found; proceeding with a first injection"
+    else
+        log "No prior NFC injection detected; proceeding with first injection"
+    fi
+fi
+
 UNSHARED=0
 if grep -qw shared_blocks <<< "$FEATURES"; then
     log "Detected ext4 shared_blocks; expanding and unsharing before any file replacement"
