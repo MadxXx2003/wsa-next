@@ -217,7 +217,15 @@ void AtrHistoricalBytes() {
         0x0D, 0x75, 0x77, 0x81, 0x02,
         0x43, 0x59, 0x53, 0x48, 0x49, 0x45, 0x4C, 0x44
     };
-    CHECK(TypeAActivatedNotification(historical) == activated);
+    const auto actual = TypeAActivatedNotification(historical);
+    if (actual != activated) {
+        std::cerr << "Expected activation packet (" << activated.size() << " bytes):";
+        for (const auto byte : activated) std::cerr << ' ' << static_cast<unsigned>(byte);
+        std::cerr << "\\nActual activation packet (" << actual.size() << " bytes):";
+        for (const auto byte : actual) std::cerr << ' ' << static_cast<unsigned>(byte);
+        std::cerr << '\\n';
+    }
+    CHECK(actual == activated);
 }
 
 void NciDiscoveryPackets() {
