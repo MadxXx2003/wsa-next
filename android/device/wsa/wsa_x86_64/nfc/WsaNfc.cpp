@@ -438,6 +438,10 @@ void WsaNfc::PollLoop() {
             const bool announced = mTargetAnnounced.load();
             if (ready && mDiscoveryActive.load() && !announced && !mTargetSleeping.load()) {
                 if (!mTargetAnnounced.exchange(true)) {
+                    // NFA's first DISCOVER_NTF only enters W4_ALL_DISCOVERIES.
+                    // A second notification is required there to enter W4_HOST_SELECT.
+                    SendNci(WN::Nfc::Nci::TypeADiscoveryNotification(
+                        WN::Nfc::Nci::kDiscoverNtfMore));
                     SendNci(WN::Nfc::Nci::TypeADiscoveryNotification());
                 }
             } else if (!ready) {
