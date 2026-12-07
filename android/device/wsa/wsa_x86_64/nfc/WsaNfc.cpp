@@ -580,7 +580,7 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
         mTypeAPollEnabled = false;
         mTargetAnnounced = false;
         mTargetSleeping = false;
-            mActivated = false;
+        mActivated = false;
         {
             std::lock_guard<std::mutex> lock(mNciQueueMutex);
             mNciQueue.clear();
