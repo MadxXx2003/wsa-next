@@ -108,6 +108,18 @@ std::uint32_t ReadU32(std::span<const std::uint8_t> bytes) {
            static_cast<std::uint32_t>(bytes[3]);
 }
 
+std::string FormatBytes(std::span<const std::uint8_t> bytes) {
+    constexpr char kHex[] = "0123456789ABCDEF";
+    std::string result;
+    result.reserve(bytes.size() * 3);
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        if (i != 0) result.push_back(' ');
+        result.push_back(kHex[bytes[i] >> 4]);
+        result.push_back(kHex[bytes[i] & 0x0F]);
+    }
+    return result;
+}
+
 bool SendEventAsync(const std::shared_ptr<INfcClientCallback>& callback,
                     NfcEvent event, NfcStatus status) {
     try {
@@ -407,8 +419,17 @@ bool WsaNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::u
         DropBridgeLocked();
         return false;
     }
-    if (ReadU32(frame.payload) != 0) return false;
+    const std::uint32_t pcscStatus = ReadU32(frame.payload);
+    if (pcscStatus != 0) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "PC/SC APDU exchange failed: status=0x%08X response=%zu bytes",
+                            pcscStatus, frame.payload.size() - 4);
+        return false;
+    }
     response.assign(frame.payload.begin() + 4, frame.payload.end());
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "PC/SC APDU exchange completed: command=%zu bytes response=%zu bytes",
+                        apdu.size(), response.size());
     return !response.empty();
 }
 
@@ -1126,15 +1147,15 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 atr = mCardAtr;
             }
             std::vector<std::uint8_t> historicalBytes;
-            if (!ExtractAtrHistoricalBytes(atr, historicalBytes)) {
-                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                    "PC/SC ATR unavailable or invalid (%zu bytes); using ATS without historical bytes",
-                                    atr.size());
+            const bool atrParsed = ExtractAtrHistoricalBytes(atr, historicalBytes);
+            __android_log_print(atrParsed ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, LOG_TAG,
+                                "PC/SC ATR at RF selection: parsed=%u ATR=%zu bytes [%s] historical=%zu bytes [%s]",
+                                atrParsed ? 1u : 0u, atr.size(), FormatBytes(atr).c_str(),
+                                historicalBytes.size(), FormatBytes(historicalBytes).c_str());
+            if (!atrParsed) {
+                // Keep activation possible for diagnostics, but make loss of ATR
+                // metadata explicit instead of silently hiding a bad/missing ATR.
                 historicalBytes.clear();
-            } else {
-                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                    "PC/SC ATR parsed: ATR=%zu bytes historical=%zu bytes",
-                                    atr.size(), historicalBytes.size());
             }
             mActivated = true;
             SendNci(TypeAActivatedNotification(historicalBytes));
@@ -1310,7 +1331,12 @@ void WsaNfc::ApduLoop() {
         }
 
         std::vector<std::uint8_t> response;
-        if (!ExchangeApdu(apdu, response)) response = {0x6F, 0x00};
+        if (!ExchangeApdu(apdu, response)) {
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                "APDU worker returning 6F00: command=%zu bytes",
+                                apdu.size());
+            response = {0x6F, 0x00};
+        }
         if (mStopApdu.load() || !mActivated.load()) continue;
 
         for (auto& fragment : WN::Nfc::Nci::FragmentData(response, 0)) {
