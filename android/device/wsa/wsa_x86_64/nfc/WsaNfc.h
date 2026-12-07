@@ -69,6 +69,7 @@ private:
     std::condition_variable mApduQueueCondition;
     std::deque<std::vector<std::uint8_t>> mApduQueue;
     std::shared_ptr<INfcClientCallback> mCallback;
+    std::vector<std::uint8_t> mCardAtr;  // Protected by mStateMutex; supplied by PC/SC ReaderState.
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
     int mListenerFd = -1;
