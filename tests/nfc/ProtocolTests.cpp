@@ -202,10 +202,31 @@ void AtrHistoricalBytes() {
     CHECK(ExtractAtrHistoricalBytes(atr, historical));
     CHECK(historical == expected);
 
+    // A valid ATR with no historical bytes must clear previous output.
+    const std::vector<std::uint8_t> noHistorical{0x3B, 0x00};
+    CHECK(ExtractAtrHistoricalBytes(noHistorical, historical));
+    CHECK(historical.empty());
+    CHECK(ExtractAtrHistoricalBytes(atr, historical));
+    CHECK(historical == expected);
+
+    // Direct convention uses the same T0/TA/TB/TC layout.
+    const std::vector<std::uint8_t> directConvention{
+        0x3F, 0x78, 0x96, 0x00, 0x00,
+        0x43, 0x59, 0x53, 0x48, 0x49, 0x45, 0x4C, 0x44
+    };
+    CHECK(ExtractAtrHistoricalBytes(directConvention, historical));
+    CHECK(historical == expected);
+    CHECK(ExtractAtrHistoricalBytes(atr, historical));
+
     auto truncated = atr;
     truncated.pop_back();
     CHECK(!ExtractAtrHistoricalBytes(truncated, historical));
     CHECK(historical.empty());
+
+    // Negative parsing tests intentionally clear the output. Restore the
+    // valid ATR before using its historical bytes in the activation test.
+    CHECK(ExtractAtrHistoricalBytes(atr, historical));
+    CHECK(historical == expected);
 
     // The ATS TL includes TL itself, T0, TA, TB, TC and the eight ATR
     // historical bytes. The NCI activation-parameter length matches it.
