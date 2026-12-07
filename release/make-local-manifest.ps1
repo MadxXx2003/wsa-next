@@ -50,7 +50,7 @@ foreach ($item in $base.components) {
     } elseif (-not $item.optional -or ($item.id -eq 'wsapatch' -and [Environment]::OSVersion.Version.Build -ge 28000)) {
         throw "Required component '$($item.id)' has no installed hash; refusing a manifest that could trigger downloads."
     }
-    if ($item.packedSha256 -and $item.packedSha256.Length -ne 64)
+    if ($item.packedSha256 -and $item.packedSha256.Length -ne 64) {
         throw "Component '$($item.id)' has an invalid installed packedSha256."
     }
 
