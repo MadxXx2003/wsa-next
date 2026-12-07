@@ -410,12 +410,24 @@ bool WsaNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::u
     if (apdu.size() < 4 || apdu.size() > WN::Nfc::Nci::kMaxReassembledApdu) return false;
     std::lock_guard<std::mutex> lock(mBridgeMutex);
     if (!SendFrameLocked(Type::ApduRequest, apdu)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "PC/SC APDU request could not be sent: command=%zu bytes",
+                            apdu.size());
         DropBridgeLocked();
         return false;
     }
 
     Frame frame;
-    if (!ReceiveFrameLocked(frame, 2000) || frame.type != Type::ApduResponse || frame.payload.size() < 4) {
+    if (!ReceiveFrameLocked(frame, 2000)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "PC/SC APDU response timed out or bridge disconnected");
+        DropBridgeLocked();
+        return false;
+    }
+    if (frame.type != Type::ApduResponse || frame.payload.size() < 4) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "Invalid PC/SC APDU response: frame_type=%u payload=%zu bytes",
+                            static_cast<unsigned>(frame.type), frame.payload.size());
         DropBridgeLocked();
         return false;
     }
@@ -427,9 +439,17 @@ bool WsaNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::u
         return false;
     }
     response.assign(frame.payload.begin() + 4, frame.payload.end());
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "PC/SC APDU exchange completed: command=%zu bytes response=%zu bytes",
-                        apdu.size(), response.size());
+    if (response.size() >= 2) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "PC/SC APDU exchange completed: command=%zu bytes response=%zu bytes SW=%02X%02X",
+                            apdu.size(), response.size(),
+                            static_cast<unsigned>(response[response.size() - 2]),
+                            static_cast<unsigned>(response.back()));
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "PC/SC APDU exchange returned a short response: command=%zu bytes response=%zu bytes",
+                            apdu.size(), response.size());
+    }
     return !response.empty();
 }
 
