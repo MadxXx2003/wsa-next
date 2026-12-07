@@ -144,6 +144,8 @@ void NciInitializationPackets() {
     using namespace WN::Nfc::Nci;
     const std::vector<std::uint8_t> reset{0x40, 0x00, 0x03, 0x00, 0x10, 0x00};
     CHECK(CoreResetResponse() == reset);
+    const std::vector<std::uint8_t> resetConfig{0x40, 0x00, 0x03, 0x00, 0x10, 0x01};
+    CHECK(CoreResetResponse(0x01) == resetConfig);
 
     // CORE_INIT_RSP has an 18-byte payload with one RF interface. NCI 1.0
     // uses a fixed four-byte manufacturer-specific information field.
@@ -230,6 +232,18 @@ void NciApduReassembly() {
     const std::vector<std::uint8_t> expected{0x00, 0xA4, 0x04, 0x00, 0x05, 0xD2, 0x76, 0x00};
     CHECK(complete == expected);
     CHECK(reassembler.buffered() == 0);
+
+    // A chained APDU cannot change NCI connection IDs mid-stream.
+    packet.payload = first;
+    packet.moreFragments = true;
+    packet.groupOrConnection = 0;
+    CHECK(reassembler.Append(packet, complete) == ReassemblyResult::Incomplete);
+    packet.payload = second;
+    packet.moreFragments = false;
+    packet.groupOrConnection = 1;
+    CHECK(reassembler.Append(packet, complete) == ReassemblyResult::InvalidPacket);
+    CHECK(reassembler.buffered() == 0);
+    packet.groupOrConnection = 0;
 
     // A complete APDU must not leak into the next transaction.
     packet.payload = first;

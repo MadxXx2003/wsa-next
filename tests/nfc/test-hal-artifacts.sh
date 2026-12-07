@@ -64,6 +64,9 @@ assert "service nfc-wsa /system_ext/bin/hw/android.hardware.nfc-service.wsa" in 
 
 # Validate the AIDL open -> coreInitialized -> close contract in the emulated HAL.
 hal_source = (root / "WsaNfc.cpp").read_text()
+hal_header = (root / "WsaNfc.h").read_text()
+nfc_config = (root / "libnfc-nci.conf").read_text()
+product_config = (root.parent / "wsa_x86_64.mk").read_text()
 
 def function_body(signature, next_signature):
     start = hal_source.index(signature)
@@ -86,9 +89,79 @@ assert "StopSession(" not in core_init
 assert "StopSession(true)" in close
 assert "CLOSE_CPLT" in stop_session
 assert stop_session.index("SendEvent(NfcEvent::CLOSE_CPLT") < stop_session.index("mCallback.reset()")
-assert "duplicateAttempt < 3" in hal_source
-assert "duplicate attempt %u/3" in hal_source
-print("[nfc-artifact-test] PASS: AIDL init/close ordering, callback release and duplicate-open fallback")
+open_body = function_body(
+    "ndk::ScopedAStatus WsaNfc::open(",
+    "ndk::ScopedAStatus WsaNfc::close(")
+config = function_body(
+    "ndk::ScopedAStatus WsaNfc::getConfig(",
+    "ndk::ScopedAStatus WsaNfc::powerCycle(")
+pre_discover = function_body(
+    "ndk::ScopedAStatus WsaNfc::preDiscover(",
+    "ndk::ScopedAStatus WsaNfc::setEnableVerboseLogging(")
+commands = function_body(
+    "void WsaNfc::HandleCommand(",
+    "void WsaNfc::HandleData(")
+nci_worker = function_body(
+    "void WsaNfc::NciLoop()",
+    "bool WsaNfc::StopSession(")
+data_handler = function_body(
+    "void WsaNfc::HandleData(",
+    "void WsaNfc::ApduLoop()")
+apdu_worker = function_body(
+    "void WsaNfc::ApduLoop()",
+    "ndk::ScopedAStatus WsaNfc::write(")
+write_start = hal_source.index("ndk::ScopedAStatus WsaNfc::write(")
+write_end = hal_source.index("\n}  // namespace", write_start)
+write_body = hal_source[write_start:write_end]
+
+assert "alreadyOpened = mOpened" in open_body
+assert "mCallback = clientCallback" in open_body
+assert "SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT" in open_body
+assert "duplicateAttempt" not in open_body
+assert "protocol18092Active = kUnsupported" in config
+assert "discoveryListenBPrime = kUnsupported" in config
+assert "nfaPollBailOutMode = true" in config
+assert "NFA_MAX_EE_SUPPORTED=0x00" in nfc_config
+assert "POLLING_TECH_MASK=0x01" in nfc_config
+assert "P2P_LISTEN_TECH_MASK=0x00" in nfc_config
+assert "HOST_LISTEN_TECH_MASK=0x00" in nfc_config
+assert "UICC_LISTEN_TECH_MASK=0x00" in nfc_config
+assert "NFA_MAX_EE_SUPPORTED=0x00" in nfc_config
+assert "nfc/libnfc-nci.conf:$(TARGET_COPY_OUT_PRODUCT)/etc/libnfc-nci.conf" in product_config
+assert "persist.nfc_cfg.config_file_name=libnfc-nci.conf" in product_config
+assert "SendEvent(NfcEvent::PRE_DISCOVER_CPLT" not in pre_discover
+assert "fromServiceSpecificError" in pre_discover
+assert "PollReaderState()" not in commands
+assert "mIsoDepPollMapped.load()" in commands
+assert "mTargetAnnounced.load()" in commands
+assert "mTypeAPollEnabled = typeAPollRequested" in commands
+assert "wasActivated = mActivated.exchange(false)" in commands
+assert "case kRfSetListenModeRouting" in commands
+assert "case kRfGetListenModeRouting" in commands
+assert "case kRfT3tPolling" in commands
+assert "kNfceeDiscover" in hal_source
+assert "kAndroidGetCaps" in hal_source
+assert "CoreResetResponse(resetConfig ? 0x01 : 0x00)" in commands
+assert "mConfigParameters.find(id)" in commands
+assert "length != found->second.size()" in commands
+assert "{0x01, {0x01}}" in hal_header
+assert "{0x08, {0x00}}" in hal_header
+assert "id == 0x01" in commands
+assert "packet.payload.size() != 4" in commands
+assert "type > 0x03" in commands
+assert "StatusResponse(kRfGroup, packet.opcode, 0xA0)" in commands
+assert "type == 0x03" in commands
+assert "HandleCommand(packet)" in nci_worker and "HandleData(packet)" in nci_worker
+assert "mNciQueue.emplace_back(data)" in write_body
+assert "HandleCommand(packet)" not in write_body and "HandleData(packet)" not in write_body
+assert "mNciQueueCondition.notify_one()" in write_body
+assert "mStopNci = true" in stop_session
+assert data_handler.index("kCoreConnCredits") < data_handler.index("ReassemblyResult::Incomplete) return")
+assert "ExchangeApdu(apdu, response)" not in data_handler
+assert "mApduQueue.emplace_back(std::move(apdu))" in data_handler
+assert "ExchangeApdu(apdu, response)" in apdu_worker
+assert "mStopApdu = true" in stop_session
+print("[nfc-artifact-test] PASS: AIDL lifecycle, idempotent open, config sentinels and asynchronous NCI worker")
 
 # Validate the SELinux source policy and the runtime injection path together.
 device = root.parent

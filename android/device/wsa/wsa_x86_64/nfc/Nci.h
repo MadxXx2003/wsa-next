@@ -70,21 +70,39 @@ public:
             Reset();
             return ReassemblyResult::InvalidPacket;
         }
+
+        if (m_inProgress && packet.groupOrConnection != m_connectionId) {
+            Reset();
+            return ReassemblyResult::InvalidPacket;
+        }
         if (packet.payload.size() > kMaxReassembledApdu - m_pending.size()) {
             Reset();
             return ReassemblyResult::TooLarge;
         }
+
+        if (!m_inProgress && packet.moreFragments) {
+            m_connectionId = packet.groupOrConnection;
+            m_inProgress = true;
+        }
         m_pending.insert(m_pending.end(), packet.payload.begin(), packet.payload.end());
         if (packet.moreFragments) return ReassemblyResult::Incomplete;
+
         complete.swap(m_pending);
+        m_inProgress = false;
         return ReassemblyResult::Complete;
     }
 
-    void Reset() noexcept { m_pending.clear(); }
+    void Reset() noexcept {
+        m_pending.clear();
+        m_inProgress = false;
+        m_connectionId = 0;
+    }
     [[nodiscard]] std::size_t buffered() const noexcept { return m_pending.size(); }
 
 private:
     std::vector<std::uint8_t> m_pending;
+    std::uint8_t m_connectionId = 0;
+    bool m_inProgress = false;
 };
 
 inline std::vector<std::uint8_t> Control(std::uint8_t messageType, std::uint8_t group,
@@ -101,9 +119,9 @@ inline std::vector<std::uint8_t> Control(std::uint8_t messageType, std::uint8_t 
     return packet;
 }
 
-inline std::vector<std::uint8_t> CoreResetResponse() {
+inline std::vector<std::uint8_t> CoreResetResponse(std::uint8_t configStatus = 0x00) {
     // NCI 1.0: status, NCI version, configuration status.
-    constexpr std::array<std::uint8_t, 3> payload{0x00, 0x10, 0x00};
+    const std::array<std::uint8_t, 3> payload{0x00, 0x10, configStatus};
     return Control(kMessageResponse, kCoreGroup, kCoreReset, payload);
 }
 
