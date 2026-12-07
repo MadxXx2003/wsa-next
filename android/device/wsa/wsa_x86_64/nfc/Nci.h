@@ -218,7 +218,8 @@ inline bool ExtractAtrHistoricalBytes(std::span<const std::uint8_t> atr,
     bool tckRequired = false;
     for (std::size_t group = 0; y != 0; ++group) {
         if (group >= 16) return false;
-        for (const std::uint8_t mask : {0x01, 0x02, 0x04}) {
+        constexpr std::array<std::uint8_t, 3> kInterfaceByteMasks{0x01, 0x02, 0x04};
+        for (const std::uint8_t mask : kInterfaceByteMasks) {
             if ((y & mask) != 0) {
                 if (offset >= atr.size()) return false;
                 ++offset;
