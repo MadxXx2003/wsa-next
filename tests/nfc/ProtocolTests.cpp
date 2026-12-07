@@ -202,14 +202,14 @@ void NciDiscoveryPackets() {
         0x01, 0x05, 0x00, 0x09, 0x04, 0x00, 0x04,
         0x04, 0x11, 0x22, 0x33, 0x01, 0x20, 0x00
     };
-    CHECK(TypeANfcDepDiscoveryNotification() == nfcDepLast);
+    CHECK(TypeANfcDepSentinelNotification() == nfcDepLast);
 
     // Mirror AOSP NativeNfcManager::handleRfDiscoveryEvent and
     // NfcTag::discoverTechnologies ordering:
     // discovery data is stored at mNumDiscNtf before the callback adjusts it;
     // NFC-DEP is excluded from the selectable-protocol count; LAST decrements once.
     const auto isoDepMore = TypeADiscoveryNotification(kDiscoverNtfMore);
-    const auto p2pLast = TypeANfcDepDiscoveryNotification(kDiscoverNtfLast);
+    const auto p2pLast = TypeANfcDepSentinelNotification(kDiscoverNtfLast);
     int numDiscNtf = 0;
     std::array<std::uint8_t, 2> discoveredProtocols{};
     std::size_t discoveredCount = 0;
