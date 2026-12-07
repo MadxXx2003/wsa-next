@@ -36,7 +36,6 @@ using WN::Nfc::Wire::Type;
 constexpr std::uint32_t kBridgePort = 0x57534E46;  // "WSNF"
 constexpr std::uint8_t kCoreSetConfig = 0x02;
 constexpr std::uint8_t kCoreGetConfig = 0x03;
-constexpr std::uint8_t kCoreConnCredits = 0x06;
 constexpr std::uint8_t kCoreConnCreate = 0x04;
 constexpr std::uint8_t kCoreConnClose = 0x05;
 constexpr std::uint8_t kRfSetListenModeRouting = 0x01;
