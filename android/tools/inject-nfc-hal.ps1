@@ -97,7 +97,7 @@ exec bash "$1" "$2" "$3" "$4" "$5"
 '@
 
 # bash -c assigns the first argument after the command string to $0;
-# the four paths therefore arrive as $1..$4, preserving spaces safely.
+# the script path, three file paths, and reinjection mode arrive as $1..$5.
 & wsl.exe --distribution $WslDistro --exec /bin/bash -lc $wslCommand _ $injectorWsl $inputWsl $halWsl $outputWsl $reinjectMode
 $exitCode = $LASTEXITCODE
 if ($exitCode -ne 0) {
