@@ -15,3 +15,4 @@
 /dev/socket/wsa_wifi    u:object_r:wsa_wifi_socket:s0
 /dev/socket/wsa_smbd    u:object_r:wsa_smbd_socket:s0
 /system_ext/bin/wsa-folders    u:object_r:wsa_folders_exec:s0
+/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa    u:object_r:hal_bluetooth_wsa_exec:s0

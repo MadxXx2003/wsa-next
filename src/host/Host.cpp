@@ -24,6 +24,7 @@
 #include "install/Privacy.h"
 #include "install/Traces.h"
 #include "bluetooth/Bridge.h"
+#include "nfc/Bridge.h"
 #include "bluetooth/Log.h"
 #include "support/Config.h"
 #include "support/Handle.h"
@@ -220,6 +221,8 @@ int RunBackground() {
     std::jthread registration = StartBridge([](std::stop_token stop) { RunRegistration(stop); });
     // This installation's own serial number for Android (host/Identity.h): DPAPI keeps its seed.
     std::jthread identity = StartBridge([](std::stop_token stop) { RunIdentity(stop); });
+    // Contact smart cards exposed to Android as a virtual NFC controller over vsock.
+    std::jthread nfc = StartBridge([](std::stop_token stop) { Nfc::RunBridge(stop); });
     // The PC's modem as Android's SIM, network and SMS (ends at once on a PC without one).
     std::jthread modem = StartBridge([](std::stop_token stop) { Tel::RunBridge(stop); });
     // The PC's Wi-Fi connection for Android's WifiManager (wifi/WifiBridge.h); read only.
@@ -324,6 +327,7 @@ int RunBackground() {
     elevation = {};  // stops and joins the bridges
     bluetooth = {};
     modem = {};
+    nfc = {};
     apps = {};
     registration = {};
     hello = {};

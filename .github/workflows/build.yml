@@ -1,0 +1,291 @@
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish and overwrite the GitHub release assets after signing succeeds'
+        required: false
+        type: boolean
+        default: false
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "**"
+  push:
+    branches: [ main, nfc-zip-import ]
+    paths:
+      - "**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: NFC protocol tests
+    runs-on: windows-2025
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Test NFC wire protocol
+        shell: pwsh
+        run: ./tests/nfc/run-tests.ps1
+
+  android-nfc-hal:
+    name: Android NFC HAL (standalone NDK)
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Install image inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-utils e2fsprogs zstd jq
+      - name: Set up Java for Android SDK tools
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+      - name: Cache Android SDK and binder libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/ndk/27.3.13750724
+            /usr/local/lib/android/sdk/build-tools/35.0.0
+            /usr/local/lib/android/sdk/platforms/android-35
+            out/nfc-hal/x64/libbinder_ndk.so
+          key: android-nfc-sdk-35-ndk27.3.13750724-binder-android15-r36-v1
+      - name: Install Android NDK and AIDL compiler
+        run: sdkmanager "build-tools;35.0.0" "platforms;android-35" "ndk;27.3.13750724"
+      - name: Build x64 NFC HAL without AOSP
+        run: bash android/tools/build-nfc-hal.sh out/nfc-hal
+      - name: Validate compiled Android NFC HAL artifacts
+        run: |
+          NDK_ROOT="$ANDROID_HOME/ndk/27.3.13750724"
+          bash tests/nfc/test-hal-artifacts.sh out/nfc-hal "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+      - name: Patch Android system_ext images without AOSP
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="15.0.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+          # GitHub's /releases/latest points to the Windows app release, not the
+          # Android component store. Select the newest stable release that actually
+          # carries a manifest for each architecture.
+          releases=$(curl --fail --location --retry 3 --silent --show-error \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/wesmar/wsa-next/releases?per_page=100")
+
+          for arch in x64; do
+            work="out/nfc-work/$arch"
+            output="out/nfc-components/$arch"
+            mkdir -p "$work" "$output"
+
+            base=
+            while IFS= read -r release; do
+              manifest_url=$(jq -r '.assets[] | select(.name == "manifest.json") | .browser_download_url' <<< "$release")
+              [[ -n $manifest_url && $manifest_url != null ]] || continue
+
+              # Download and inspect the manifest: absent "arch" means x64.
+              if ! curl --fail --location --retry 3 --silent --show-error \
+                  "$manifest_url" -o "$work/base-manifest.candidate.json"; then
+                echo "Could not download candidate manifest: $manifest_url" >&2
+                continue
+              fi
+              manifest_arch=$(jq -r '.arch // "x64"' "$work/base-manifest.candidate.json")
+              if [[ $manifest_arch == "$arch" ]]; then
+                base=${manifest_url%/manifest.json}
+                mv "$work/base-manifest.candidate.json" "$work/base-manifest.json"
+                tag=$(jq -r '.tag_name' <<< "$release")
+                echo "Selected latest stable upstream $arch component release: $tag"
+                break
+              fi
+            done < <(
+              jq -c '[.[] |
+                select(.draft == false and .prerelease == false) |
+                select(any(.assets[]; .name == "manifest.json"))] |
+                sort_by(.published_at) | reverse | .[]' <<< "$releases"
+            )
+
+            if [[ -z $base ]]; then
+              echo "ERROR: No stable upstream $arch component release with manifest.json exists." >&2
+              echo "Refusing to fall back to a prerelease." >&2
+              exit 1
+            fi
+
+            echo "Downloading upstream $arch system_ext image from $base"
+            curl --fail --location --retry 3 --silent --show-error \
+              "$base/system_ext.vhdx.zst" -o "$work/system_ext.vhdx.zst"
+            zstd -q -d --long=31 -f "$work/system_ext.vhdx.zst" -o "$work/system_ext.vhdx"
+            bash android/tools/inject-nfc-hal.sh \
+              "$work/system_ext.vhdx" \
+              "out/nfc-hal/$arch/android.hardware.nfc-service.wsa" \
+              "$work/system_ext.nfc.vhdx"
+            bash android/tools/package-nfc-manifest.sh \
+              "$work/base-manifest.json" "$work/system_ext.nfc.vhdx" \
+              "$output" "$version" "$arch" "$base"
+          done
+      - name: Upload patched Android component manifests
+        uses: actions/upload-artifact@v7
+        with:
+          name: WSA-NFC-Components
+          if-no-files-found: error
+          path: |
+            out/nfc-components/x64/manifest.json
+            out/nfc-components/x64/system_ext.vhdx.zst
+      - name: Upload Android NFC HAL binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: WSA-NFC-HAL
+          if-no-files-found: error
+          path: |
+            out/nfc-hal/x64/android.hardware.nfc-service.wsa
+
+  nfc-debug-host:
+    name: NFC development host (x64 Debug)
+    needs: test
+    runs-on: windows-2025
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Build Debug host
+        shell: pwsh
+        run: ./build.ps1 -Configuration Debug -Platform x64
+      - name: Validate Debug NFC executable
+        shell: pwsh
+        run: ./tests/nfc/test-windows-artifact.ps1 -Platform x64 -BinaryPath "bin/WSA-Next_debug.exe"
+      - name: Upload Debug host
+        uses: actions/upload-artifact@v7
+        with:
+          name: WSA-Next-NFC-Debug-Host
+          if-no-files-found: error
+          path: |
+            bin/WSA-Next_debug.exe
+            bin/WSA-Next_debug.pdb
+            bin/language/*.lng
+
+  build:
+    name: Release (${{ matrix.platform }})
+    needs: test
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x64
+            output_dir: bin
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Build WSA-Next
+        shell: pwsh
+        run: ./build.ps1 -Configuration Release -Platform ${{ matrix.platform }}
+      - name: Validate compiled Windows NFC bridge
+        shell: pwsh
+        run: ./tests/nfc/test-windows-artifact.ps1 -Platform ${{ matrix.platform }} -BinaryPath "${{ matrix.output_dir }}/WSA-Next.exe"
+      - name: Package MSI and portable ZIP (unsigned CI artifact)
+        shell: pwsh
+        run: ./build_msi.ps1 -AllowUnsigned -Platform ${{ matrix.platform }}
+      - name: Upload unsigned CI build
+        uses: actions/upload-artifact@v7
+        with:
+          name: WSA-Next-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            ${{ matrix.output_dir }}/WSA-Next.exe
+            ${{ matrix.output_dir }}/WSA-Next*.msi
+            ${{ matrix.output_dir }}/WSA-Next*.zip
+            ${{ matrix.output_dir }}/build-receipt.json
+            ${{ matrix.output_dir }}/language/*.lng
+
+  signed-release:
+    name: Sign and verify release artifacts
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs:
+      - build
+      - android-nfc-hal
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Download unsigned Android component artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: WSA-NFC-Components
+          # upload-artifact stores these files relative to their common
+          # directory (x64), so restore them to the path expected by signing.
+          path: out/nfc-components/x64
+      - name: Download already-built Windows x64 artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: WSA-Next-x64
+          path: out/unsigned/x64
+      - name: Sign, timestamp, and verify release files
+        shell: pwsh
+        env:
+          WSA_SIGNING_PFX_BASE64: ${{ secrets.WSA_SIGNING_PFX_BASE64 }}
+          WSA_SIGNING_PFX_PASSWORD: ${{ secrets.WSA_SIGNING_PFX_PASSWORD }}
+          WSA_ROOT_CA_CER_BASE64: ${{ secrets.WSA_ROOT_CA_CER_BASE64 }}
+        run: ./release/sign-release.ps1
+      - name: Upload verified signed release
+        uses: actions/upload-artifact@v7
+        with:
+          name: WSA-Next-Signed-Release
+          if-no-files-found: error
+          path: out/signed-release/**
+
+  release:
+    name: Publish WSA-Next 0.2.5
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release == true
+    needs:
+      - signed-release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out release notes
+        uses: actions/checkout@v7
+      - name: Download verified signed release files
+        uses: actions/download-artifact@v7
+        with:
+          name: WSA-Next-Signed-Release
+          path: dist
+      - name: Publish x64 Android component manifest and catalog
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: components
+          name: WSA-Next Android 15 components (x64)
+          body: Android 15 x64 component manifest. Only system_ext is fork-patched; unchanged components are downloaded from the upstream WSA-Next release.
+          files: |
+            dist/nfc-components/x64/manifest.json
+            dist/nfc-components/x64/manifest.cat
+            dist/nfc-components/x64/system_ext.vhdx.zst
+          make_latest: false
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish signed Windows installers
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.5
+          name: WSA-Next 0.2.5 — NFC bridge preview
+          body_path: .github/RELEASE_NOTES.md
+          files: |
+            dist/windows-x64/WSA-Next.exe
+            dist/windows-x64/WSA-Next.msi
+            dist/windows-x64/WSA-Next.zip
+          make_latest: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
