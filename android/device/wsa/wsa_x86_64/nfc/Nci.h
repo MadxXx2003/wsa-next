@@ -29,6 +29,9 @@ inline constexpr std::uint8_t kRfDeactivate = 0x06;
 inline constexpr std::uint8_t kProtocolIsoDep = 0x04;
 inline constexpr std::uint8_t kRfInterfaceIsoDep = 0x02;
 inline constexpr std::uint8_t kRfTechModePollA = 0x00;
+inline constexpr std::uint8_t kDiscoverNtfLast = 0x00;
+inline constexpr std::uint8_t kDiscoverNtfLastAbort = 0x01;
+inline constexpr std::uint8_t kDiscoverNtfMore = 0x02;
 inline constexpr std::uint8_t kMaxControlPayload = 0xFF;
 inline constexpr std::uint8_t kMaxDataPacketPayload = 0xF0;
 inline constexpr std::size_t kMaxReassembledApdu = 65535;
@@ -157,7 +160,8 @@ inline std::vector<std::uint8_t> StatusResponse(std::uint8_t group, std::uint8_t
     return Control(kMessageResponse, group, opcode, payload);
 }
 
-inline std::vector<std::uint8_t> TypeADiscoveryNotification() {
+inline std::vector<std::uint8_t> TypeADiscoveryNotification(
+    std::uint8_t notificationType = kDiscoverNtfLast) {
     // Synthetic NFC-A / ISO-DEP target. UID and ATS are deliberately stable placeholders:
     // the contact-card ATR does not reveal the card's contactless UID or ATS.
     constexpr std::array<std::uint8_t, 14> payload{
@@ -170,7 +174,7 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotification() {
         0x04, 0x11, 0x22, 0x33,       // synthetic NFCID1
         0x01,                         // SEL_RES length
         0x20,                         // SEL_RES: ISO-DEP capable
-        0x00                          // NCI_DISCOVER_NTF_LAST
+        notificationType              // MORE for the first result, LAST for the final result
     };
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
 }
