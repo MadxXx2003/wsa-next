@@ -1,0 +1,43 @@
+name: Local NFC development tools
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/tools/inject-nfc-hal.ps1"
+      - "release/make-local-manifest.ps1"
+      - "release/serve-local-manifest.py"
+      - ".github/workflows/local-nfc-tools.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    name: PowerShell and Python syntax
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell scripts
+        shell: pwsh
+        run: |
+          $files = @(
+            "android/tools/inject-nfc-hal.ps1",
+            "release/make-local-manifest.ps1"
+          )
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $file), [ref]$tokens, [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell syntax errors in $file"
+            }
+            Write-Host "PowerShell syntax OK: $file"
+          }
+      - name: Check Python server syntax
+        shell: pwsh
+        run: python -m py_compile release/serve-local-manifest.py
