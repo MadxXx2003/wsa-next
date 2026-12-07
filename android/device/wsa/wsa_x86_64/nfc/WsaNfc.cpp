@@ -508,7 +508,6 @@ bool WsaNfc::StopSession(bool notifyClient) {
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
     mTargetSleeping = false;
-    mIsoDepPollMapped = true;
     mActivated = false;
 
     // Close/shutdown the transport before joining workers. Bounded receives let
@@ -581,8 +580,7 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
         mTypeAPollEnabled = false;
         mTargetAnnounced = false;
         mTargetSleeping = false;
-        mIsoDepPollMapped = true;
-        mActivated = false;
+            mActivated = false;
         {
             std::lock_guard<std::mutex> lock(mNciQueueMutex);
             mNciQueue.clear();
@@ -621,7 +619,6 @@ ndk::ScopedAStatus WsaNfc::open(const std::shared_ptr<INfcClientCallback>& clien
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
     mTargetSleeping = false;
-    mIsoDepPollMapped = true;
     mActivated = false;
     mPollThread = std::thread(&WsaNfc::PollLoop, this);
     mNciThread = std::thread(&WsaNfc::NciLoop, this);
@@ -741,7 +738,6 @@ ndk::ScopedAStatus WsaNfc::powerCycle() {
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
     mTargetSleeping = false;
-    mIsoDepPollMapped = true;
     mActivated = false;
     if (!SendEventAsync(callback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
         return ndk::ScopedAStatus::fromServiceSpecificError(
@@ -795,7 +791,6 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             mTypeAPollEnabled = false;
             mTargetAnnounced = false;
             mTargetSleeping = false;
-            mIsoDepPollMapped = true;  // NCI default ISO-DEP to ISO-DEP mapping
             mActivated = false;
             if (resetConfig) {
                 mConfigParameters = {
@@ -922,8 +917,10 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
     if (packet.groupOrConnection == kRfGroup) {
         switch (packet.opcode) {
         case kRfDiscoverMap: {
-            // RF_DISCOVER_MAP_CMD: count followed by (protocol, mode, interface)
-            // triplets. Only ISO-DEP over the poll interface is implemented.
+            // RF_DISCOVER_MAP_CMD configures the default interface for a protocol/mode.
+            // The DH can explicitly override that mapping for an individual target with
+            // RF_DISCOVER_SELECT_CMD, which is how Android selects ISO-DEP here. Keep
+            // accepting a well-formed mapping table, but do not use it to hide this target.
             if (mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
                 return;
@@ -937,19 +934,6 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-
-            // NCI defines ISO-DEP -> ISO-DEP as the default poll mapping.
-            // Only an explicit ISO-DEP poll mapping overrides that default.
-            bool isoDepPollMapped = true;
-            for (std::size_t i = 0, offset = 1; i < count; ++i, offset += 3) {
-                const std::uint8_t protocol = packet.payload[offset];
-                const std::uint8_t mode = packet.payload[offset + 1];
-                const std::uint8_t rfInterface = packet.payload[offset + 2];
-                if (protocol == kProtocolIsoDep && (mode & 0x01) != 0) {
-                    isoDepPollMapped = rfInterface == kRfInterfaceIsoDep;
-                }
-            }
-            mIsoDepPollMapped = isoDepPollMapped;
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             return;
         }
@@ -1034,13 +1018,12 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
 
-            // The NFCC accepts the requested discovery configuration but only
-            // polls the synthetic Type-A target when Type-A passive poll and the
-            // ISO-DEP poll mapping are both enabled.
+            // Poll the synthetic target whenever Android requests NFC-A passive poll.
+            // RF_DISCOVER_SELECT_CMD will explicitly select the ISO-DEP RF interface.
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
             mTargetSleeping = false;
-            mTypeAPollEnabled = typeAPollRequested && mIsoDepPollMapped.load();
+            mTypeAPollEnabled = typeAPollRequested;
             mDiscoveryActive = true;
             return;
         }
@@ -1057,9 +1040,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-            if (packet.payload[0] != 0x01 || packet.payload[1] != kProtocolIsoDep ||
-                packet.payload[2] != kRfInterfaceIsoDep || !mIsoDepPollMapped.load() ||
-                !mTypeAPollEnabled.load()) {
+            if (!IsIsoDepPollSelection(packet.payload) || !mTypeAPollEnabled.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 return;
             }

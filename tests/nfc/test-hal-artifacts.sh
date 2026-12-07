@@ -132,7 +132,8 @@ assert "persist.nfc_cfg.config_file_name=libnfc-nci.conf" in product_config
 assert "SendEvent(NfcEvent::PRE_DISCOVER_CPLT" not in pre_discover
 assert "fromServiceSpecificError" in pre_discover
 assert "PollReaderState()" not in commands
-assert "mIsoDepPollMapped.load()" in commands
+assert "mIsoDepPollMapped" not in hal_source
+assert "IsIsoDepPollSelection(packet.payload)" in commands
 assert "mTargetAnnounced.load()" in commands
 assert "mTypeAPollEnabled = typeAPollRequested" in commands
 assert "wasActivated = mActivated.exchange(false)" in commands

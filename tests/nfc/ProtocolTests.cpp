@@ -164,6 +164,25 @@ void NciInitializationPackets() {
     CHECK(CoreInitResponse() == init);
 }
 
+void NciIsoDepHostSelection() {
+    using namespace WN::Nfc::Nci;
+    const std::vector<std::uint8_t> valid{0x01, kProtocolIsoDep, kRfInterfaceIsoDep};
+    CHECK(IsIsoDepPollSelection(valid));
+
+    // The host-selected interface is explicit and must remain valid regardless
+    // of which default RF interface was configured by RF_DISCOVER_MAP_CMD.
+    const std::vector<std::uint8_t> frameDefault{0x01, kProtocolIsoDep, 0x01};
+    CHECK(!IsIsoDepPollSelection(frameDefault));
+    const std::vector<std::uint8_t> wrongId{0x02, kProtocolIsoDep, kRfInterfaceIsoDep};
+    CHECK(!IsIsoDepPollSelection(wrongId));
+    const std::vector<std::uint8_t> wrongProtocol{0x01, 0x01, kRfInterfaceIsoDep};
+    CHECK(!IsIsoDepPollSelection(wrongProtocol));
+    const std::vector<std::uint8_t> shortPayload{0x01, kProtocolIsoDep};
+    CHECK(!IsIsoDepPollSelection(shortPayload));
+    const std::vector<std::uint8_t> longPayload{0x01, kProtocolIsoDep, kRfInterfaceIsoDep, 0x00};
+    CHECK(!IsIsoDepPollSelection(longPayload));
+}
+
 void NciDiscoveryPackets() {
     using namespace WN::Nfc::Nci;
     const std::vector<std::uint8_t> discover{
@@ -307,6 +326,7 @@ int main() {
     NciCommandParsing();
     NciInitializationPackets();
     NciDiscoveryPackets();
+    NciIsoDepHostSelection();
     NciDataPacketFragmentation();
     NciApduReassembly();
     NciApduResponseFragmentation();

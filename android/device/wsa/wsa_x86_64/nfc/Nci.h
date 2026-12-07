@@ -41,6 +41,13 @@ struct PacketView {
     std::span<const std::uint8_t> payload;
 };
 
+// RF_DISCOVER_SELECT_CMD explicitly chooses the interface for this activation.
+// The host's choice is not constrained by the default RF_DISCOVER_MAP table.
+inline bool IsIsoDepPollSelection(std::span<const std::uint8_t> payload) noexcept {
+    return payload.size() == 3 && payload[0] == 0x01 &&
+           payload[1] == kProtocolIsoDep && payload[2] == kRfInterfaceIsoDep;
+}
+
 inline bool Parse(std::span<const std::uint8_t> bytes, PacketView& packet) noexcept {
     if (bytes.size() < 3 || bytes.size() != 3u + bytes[2]) return false;
     const auto mt = static_cast<std::uint8_t>(bytes[0] & 0xE0);

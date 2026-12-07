@@ -72,67 +72,117 @@ jobs:
         run: |
           NDK_ROOT="$ANDROID_HOME/ndk/27.3.13750724"
           bash tests/nfc/test-hal-artifacts.sh out/nfc-hal "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+      - name: Resolve upstream x64 component release
+        id: upstream
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="out/nfc-work/x64"
+          mkdir -p "$work"
+          releases=$(curl --fail --location --retry 3 --silent --show-error \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/wesmar/wsa-next/releases?per_page=100")
+
+          selected=
+          while IFS= read -r release; do
+            manifest_url=$(jq -r '.assets[] | select(.name == "manifest.json") | .browser_download_url' <<< "$release")
+            asset_id=$(jq -r '.assets[] | select(.name == "system_ext.vhdx.zst") | .id' <<< "$release")
+            asset_digest=$(jq -r '.assets[] | select(.name == "system_ext.vhdx.zst") | .digest // empty' <<< "$release")
+            [[ -n $manifest_url && $manifest_url != null && -n $asset_id && $asset_id != null ]] || continue
+            [[ $asset_digest =~ ^sha256:[[:xdigit:]]{64}$ ]] || continue
+
+            if ! curl --fail --location --retry 3 --silent --show-error \
+                "$manifest_url" -o "$work/base-manifest.candidate.json"; then
+              echo "Could not download candidate manifest: $manifest_url" >&2
+              continue
+            fi
+            manifest_arch=$(jq -r '.arch // "x64"' "$work/base-manifest.candidate.json")
+            if [[ $manifest_arch == "x64" ]]; then
+              mv "$work/base-manifest.candidate.json" "$work/base-manifest.json"
+              base=${manifest_url%/manifest.json}
+              tag=$(jq -r '.tag_name' <<< "$release")
+              asset_sha256=${asset_digest#sha256:}
+              selected=1
+              echo "Selected upstream x64 component release: $tag"
+              echo "base=$base" >> "$GITHUB_OUTPUT"
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+              echo "asset_id=$asset_id" >> "$GITHUB_OUTPUT"
+              echo "asset_sha256=$asset_sha256" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done < <(
+            jq -c '[.[] |
+              select(.draft == false and .prerelease == false) |
+              select(any(.assets[]; .name == "manifest.json")) |
+              select(any(.assets[]; .name == "system_ext.vhdx.zst"))] |
+              sort_by(.published_at) | reverse | .[]' <<< "$releases"
+          )
+
+          if [[ -z $selected ]]; then
+            echo "ERROR: No stable upstream x64 component release with a manifest and system_ext asset exists." >&2
+            exit 1
+          fi
+      - name: Cache upstream system_ext download
+        id: upstream-image-cache
+        uses: actions/cache@v4
+        with:
+          path: out/nfc-work/x64/system_ext.vhdx.zst
+          key: wsa-nfc-system-ext-x64-${{ steps.upstream.outputs.tag }}-${{ steps.upstream.outputs.asset_sha256 }}
       - name: Patch Android system_ext images without AOSP
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_BASE: ${{ steps.upstream.outputs.base }}
+          UPSTREAM_ASSET_ID: ${{ steps.upstream.outputs.asset_id }}
+          UPSTREAM_ASSET_SHA256: ${{ steps.upstream.outputs.asset_sha256 }}
         run: |
           set -euo pipefail
           version="15.0.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
-          # GitHub's /releases/latest points to the Windows app release, not the
-          # Android component store. Select the newest stable release that actually
-          # carries a manifest for each architecture.
-          releases=$(curl --fail --location --retry 3 --silent --show-error \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/wesmar/wsa-next/releases?per_page=100")
+          work="out/nfc-work/x64"
+          output="out/nfc-components/x64"
+          mkdir -p "$work" "$output"
 
-          for arch in x64; do
-            work="out/nfc-work/$arch"
-            output="out/nfc-components/$arch"
-            mkdir -p "$work" "$output"
-
-            base=
-            while IFS= read -r release; do
-              manifest_url=$(jq -r '.assets[] | select(.name == "manifest.json") | .browser_download_url' <<< "$release")
-              [[ -n $manifest_url && $manifest_url != null ]] || continue
-
-              # Download and inspect the manifest: absent "arch" means x64.
-              if ! curl --fail --location --retry 3 --silent --show-error \
-                  "$manifest_url" -o "$work/base-manifest.candidate.json"; then
-                echo "Could not download candidate manifest: $manifest_url" >&2
-                continue
-              fi
-              manifest_arch=$(jq -r '.arch // "x64"' "$work/base-manifest.candidate.json")
-              if [[ $manifest_arch == "$arch" ]]; then
-                base=${manifest_url%/manifest.json}
-                mv "$work/base-manifest.candidate.json" "$work/base-manifest.json"
-                tag=$(jq -r '.tag_name' <<< "$release")
-                echo "Selected latest stable upstream $arch component release: $tag"
-                break
-              fi
-            done < <(
-              jq -c '[.[] |
-                select(.draft == false and .prerelease == false) |
-                select(any(.assets[]; .name == "manifest.json"))] |
-                sort_by(.published_at) | reverse | .[]' <<< "$releases"
-            )
-
-            if [[ -z $base ]]; then
-              echo "ERROR: No stable upstream $arch component release with manifest.json exists." >&2
-              echo "Refusing to fall back to a prerelease." >&2
-              exit 1
+          archive="$work/system_ext.vhdx.zst"
+          if [[ -s $archive ]]; then
+            cached_sha=$(sha256sum "$archive" | cut -d' ' -f1)
+            if [[ $cached_sha != "$UPSTREAM_ASSET_SHA256" ]]; then
+              echo "Cached system_ext digest mismatch; discarding cache entry." >&2
+              rm -f "$archive"
             fi
+          fi
 
-            echo "Downloading upstream $arch system_ext image from $base"
-            curl --fail --location --retry 3 --silent --show-error \
-              "$base/system_ext.vhdx.zst" -o "$work/system_ext.vhdx.zst"
-            zstd -q -d --long=31 -f "$work/system_ext.vhdx.zst" -o "$work/system_ext.vhdx"
-            bash android/tools/inject-nfc-hal.sh \
-              "$work/system_ext.vhdx" \
-              "out/nfc-hal/$arch/android.hardware.nfc-service.wsa" \
-              "$work/system_ext.nfc.vhdx"
-            bash android/tools/package-nfc-manifest.sh \
-              "$work/base-manifest.json" "$work/system_ext.nfc.vhdx" \
-              "$output" "$version" "$arch" "$base"
-          done
+          if [[ ! -s $archive ]]; then
+            echo "Downloading upstream x64 system_ext asset $UPSTREAM_ASSET_ID from GitHub's asset API"
+            curl --fail-with-body --location --retry 3 --retry-all-errors --retry-delay 2 \
+              --silent --show-error \
+              -H "Accept: application/octet-stream" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/wesmar/wsa-next/releases/assets/$UPSTREAM_ASSET_ID" \
+              -o "$archive"
+          else
+            echo "Reusing cached upstream system_ext archive."
+          fi
+
+          actual_sha=$(sha256sum "$archive" | cut -d' ' -f1)
+          if [[ $actual_sha != "$UPSTREAM_ASSET_SHA256" ]]; then
+            echo "Upstream system_ext SHA-256 mismatch: expected $UPSTREAM_ASSET_SHA256, got $actual_sha" >&2
+            exit 1
+          fi
+
+          echo "Decompressing upstream x64 system_ext image from $UPSTREAM_BASE"
+          zstd -q -d --long=31 -f "$archive" -o "$work/system_ext.vhdx"
+          bash android/tools/inject-nfc-hal.sh \
+            "$work/system_ext.vhdx" \
+            "out/nfc-hal/x64/android.hardware.nfc-service.wsa" \
+            "$work/system_ext.nfc.vhdx"
+          bash android/tools/package-nfc-manifest.sh \
+            "$work/base-manifest.json" "$work/system_ext.nfc.vhdx" \
+            "$output" "$version" "x64" "$UPSTREAM_BASE"
       - name: Upload patched Android component manifests
         uses: actions/upload-artifact@v7
         with:
