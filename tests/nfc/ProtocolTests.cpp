@@ -192,6 +192,34 @@ void NciIsoDepHostSelection() {
     CHECK(!IsIsoDepPollSelection(longPayload));
 }
 
+void AtrHistoricalBytes() {
+    using namespace WN::Nfc::Nci;
+    const std::vector<std::uint8_t> atr{
+        0x3B, 0x78, 0x96, 0x00, 0x00, 0x43, 0x59, 0x53, 0x48, 0x49, 0x45, 0x4C, 0x44
+    };
+    const std::vector<std::uint8_t> expected{0x43, 0x59, 0x53, 0x48, 0x49, 0x45, 0x4C, 0x44};
+    std::vector<std::uint8_t> historical;
+    CHECK(ExtractAtrHistoricalBytes(atr, historical));
+    CHECK(historical == expected);
+
+    auto truncated = atr;
+    truncated.pop_back();
+    CHECK(!ExtractAtrHistoricalBytes(truncated, historical));
+    CHECK(historical.empty());
+
+    // The ATS TL includes TL itself, T0, TA, TB, TC and the eight ATR
+    // historical bytes. The NCI activation-parameter length matches it.
+    const std::vector<std::uint8_t> activated{
+        0x61, 0x05, 0x21,
+        0x01, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
+        0x04, 0x00, 0x04, 0x04, 0x11, 0x22, 0x33, 0x01, 0x20,
+        0x00, 0x00, 0x00, 0x0D,
+        0x0D, 0x75, 0x77, 0x81, 0x02,
+        0x43, 0x59, 0x53, 0x48, 0x49, 0x45, 0x4C, 0x44
+    };
+    CHECK(TypeAActivatedNotification(historical) == activated);
+}
+
 void NciDiscoveryPackets() {
     using namespace WN::Nfc::Nci;
     const std::vector<std::uint8_t> discover{
@@ -380,6 +408,7 @@ int main() {
     RejectInvalidEncode();
     NciCommandParsing();
     NciInitializationPackets();
+    AtrHistoricalBytes();
     NciDiscoveryPackets();
     NciIsoDepHostSelection();
     NciDataPacketFragmentation();
