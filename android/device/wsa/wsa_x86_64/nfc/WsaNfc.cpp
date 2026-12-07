@@ -1212,6 +1212,14 @@ void WsaNfc::ApduLoop() {
 }
 
 ndk::ScopedAStatus WsaNfc::write(const std::vector<std::uint8_t>& data, std::int32_t* written) {
+    // Log at the Binder/AIDL entry point, before validation or any early return.
+    // This distinguishes a command not delivered to the HAL from one rejected here.
+    __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                        "WRITE-ENTRY size=%zu written=%p nci=%02X %02X %02X",
+                        data.size(), static_cast<void*>(written),
+                        data.size() > 0 ? data[0] : 0,
+                        data.size() > 1 ? data[1] : 0,
+                        data.size() > 2 ? data[2] : 0);
     if (!written) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     *written = 0;
     if (!IsOpened() || mStopNci.load()) {
