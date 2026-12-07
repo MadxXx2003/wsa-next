@@ -432,6 +432,7 @@
 17066=Copiado al portapapeles: {}
 19138=Aplicaciones de Android (.apk, .apks, .apkm, .xapk)
 19139=Esta aplicación no contiene código nativo para ARM64. Elige un paquete que incluya arm64-v8a.
+19140=Windows aún no conoce ninguna aplicación de Android. Inicia Android una vez y vuelve a intentarlo.
 19200=Aplicaciones de Android
 19201=Instaladas por ti
 19202=Incluidas con Android
@@ -532,6 +533,8 @@
 11072=Abrir la carpeta de mapeos de teclas
 11073=Aplicaciones de Android en el menú Inicio y en Configuración
 11074=Carpeta del menú Inicio para las aplicaciones de Android…
+11075=Almacenamiento de Android como unidad en Windows
+11076=Aplicación de Android
 15049=Teclado y ratón en juegos
 15050=Abra un juego y pulse Ctrl+Shift+K: el editor del mapeo de teclas se abre sobre él. Añada botones, un joystick y una cámara, arrástrelos sobre los controles del juego y pulse una tecla para cada uno. Enter guarda, Esc cancela.\n\nEn el juego:\nF12 activa y desactiva el mapeo de teclas.\nLa tecla de la cámara (en su esquina) activa y desactiva la cámara: entonces el ratón gira la vista.\nMantenga Alt para tener el cursor con la cámara activada.\nEl botón izquierdo del ratón toca donde apunta el cursor.\n\nCada juego tiene su propio mapeo de teclas en la carpeta de mapeos. Un mapeo de otra persona se añade desde este menú (Importar un mapeo de teclas).
 15051=Importar un mapeo de teclas
@@ -550,3 +553,15 @@
 17083=Las entradas del menú Inicio de las aplicaciones de Android vuelven a estar directamente en el menú Inicio.
 17084=Windows bloquea el micrófono para las aplicaciones de Android. Actívelo en la configuración de privacidad de Windows.
 17085=Windows bloquea la cámara para las aplicaciones de Android. Actívela en la configuración de privacidad de Windows.
+17086=Los archivos de Windows llegan a las aplicaciones de Android con Enviar a > {}
+
+# Windows drives and folders in Android
+11077=Unidades de Windows en Android
+11078=Carpetas de Windows en Android
+11079=Añadir una carpeta…
+15061=Elija una carpeta para Android (aparece en /sdcard/PC)
+15062=Windows no encuentra la carpeta {}.
+17087={} está en Android en {} mientras WSA se ejecuta.
+17088={} ya no está en Android.
+17089=Las unidades de este PC están en Android en /sdcard/PC mientras WSA se ejecuta.
+17090=Las unidades de este PC ya no están en Android.

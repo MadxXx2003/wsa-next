@@ -5,10 +5,13 @@
 #include <ShlObj.h>
 #include "host/Host.h"
 #include "host/AdbRelay.h"
+#include "host/Folders.h"
 #include "keymap/Session.h"
 #include "host/Guest.h"
+#include "host/Identity.h"
 #include "host/LastWindow.h"
 #include "host/Registration.h"
+#include "host/Share.h"
 #include "host/Tray.h"
 #include "host/Updates.h"
 #include "apk/AppsInWindows.h"
@@ -36,6 +39,7 @@
 #define SECURITY_WIN32
 #include <security.h>
 #include <wrl/client.h>
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -43,6 +47,7 @@
 #include <stop_token>
 #include <string>
 #include <thread>
+#include <vector>
 
 #pragma comment(lib, "secur32.lib")
 #pragma comment(lib, "taskschd.lib")
@@ -65,6 +70,9 @@ constexpr std::uint32_t kMagiskUnconfirmed = 2;                     // changed s
 constexpr wchar_t kTraySetting[] = L"Tray";
 constexpr wchar_t kStopWithLastWindowSetting[] = L"StopWithLastWindow";
 constexpr wchar_t kKeymapperSetting[] = L"Keymapper";
+constexpr wchar_t kAndroidDriveSetting[] = L"AndroidDrive";
+constexpr wchar_t kWindowsDrivesSetting[] = L"WindowsDrives";
+constexpr wchar_t kWindowsFoldersSetting[] = L"WindowsFolders";
 constexpr wchar_t kAppsInWindowsSetting[] = L"AppsInWindows";
 constexpr wchar_t kAppsHidden[] = L"|hidden";  // the host's place of hidden apps (never a path: '|')
 constexpr wchar_t kHelloRememberSetting[] = L"HelloRemember";
@@ -165,6 +173,14 @@ int RunBackground() {
         if (std::filesystem::equivalent(ModulePath(), folder / Config::kExeName, ec)) {
             Install::CancelPendingDeletions(folder);
             NotifyFileTypes(folder / Config::kExeName);
+            // "Send to > Android app" (#93) once for this user: WSA-Next Setup, which brings app
+            // updates, works in session 0 and cannot make it; one the user deleted stays deleted.
+            if (Settings::ReadDword(Config::kSendToSetting, 0) == 0) {
+                const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+                if (Install::CreateSendToShortcut(Text::Get(IDS_SENDTO_ANDROID_APP), folder / Config::kExeName))
+                    Settings::WriteDword(Config::kSendToSetting, 1);
+                if (SUCCEEDED(com)) CoUninitialize();
+            }
         }
     }
     if (!Signature::OfficialFeatures()) {
@@ -203,6 +219,8 @@ int RunBackground() {
     const KernelHandle registerEvent(CreateEventW(nullptr, FALSE, FALSE, kHostRegisterEvent));
     Settings::WriteDword(kGooglePlayIdKnownSetting, 0);  // until Android hands the ID to this host
     std::jthread registration = StartBridge([](std::stop_token stop) { RunRegistration(stop); });
+    // This installation's own serial number for Android (host/Identity.h): DPAPI keeps its seed.
+    std::jthread identity = StartBridge([](std::stop_token stop) { RunIdentity(stop); });
     // Contact smart cards exposed to Android as a virtual NFC controller over vsock.
     std::jthread nfc = StartBridge([](std::stop_token stop) { Nfc::RunBridge(stop); });
     // The PC's modem as Android's SIM, network and SMS (ends at once on a PC without one).
@@ -219,7 +237,7 @@ int RunBackground() {
     std::atomic<bool> adbEnded{false};
     bool appsShown = false;  // Android apps were put back in the Start menu since this host started
     std::wstring appsPlace;  // where appsPlacing keeps them: kAppsHidden, a Start menu folder, or empty
-    std::jthread bluetooth, elevation, adb, lastWindow, keymapper, appsPlacing;
+    std::jthread bluetooth, elevation, adb, lastWindow, keymapper, appsPlacing, androidDrive, windowsFolders;
     std::unique_ptr<Tray> tray;
     NotifyHostChanged();
     // A bridge that follows its setting: started when turned on, stopped (and joined) when off.
@@ -243,6 +261,9 @@ int RunBackground() {
         follow(bluetooth, BluetoothEnabled(), [](std::stop_token stop) { (void)Bt::RunBridge(stop); });
         follow(lastWindow, StopWithLastWindowEnabled(), [](std::stop_token stop) { RunLastWindowWatch(stop); });
         follow(keymapper, KeymapperEnabled(), [](std::stop_token stop) { Keymap::RunKeymapper(stop); });
+        follow(androidDrive, AndroidDriveEnabled() && AndroidDriveSupported(), [](std::stop_token stop) { RunAndroidDrive(stop); });
+        follow(windowsFolders, WindowsDrivesEnabled() || !WindowsFolders().empty(), [](std::stop_token stop) { RunWindowsFolders(stop); });
+        WindowsFoldersChanged();  // a running bridge sends Android a changed list
         // Android apps kept out of the Start menu and Settings while the setting is off, or kept in
         // their own Start menu folder (#53); back at once when neither is wanted any more (and at
         // the start, for what an earlier host left hidden).
@@ -300,6 +321,7 @@ int RunBackground() {
     Bt::Log("host: stopping");
     tray.reset();
     keymapper = {};
+    windowsFolders = {};
     lastWindow = {};
     updates = {};
     elevation = {};  // stops and joins the bridges
@@ -441,6 +463,66 @@ Result<> SetStopWithLastWindow(bool enabled) {
         return {};
     }
     return enabled ? Start() : Result<>{};
+}
+
+bool AndroidDriveEnabled() { return Settings::ReadDword(kAndroidDriveSetting, 0) != 0; }
+
+Result<> SetAndroidDrive(bool enabled) {
+    Settings::WriteDword(kAndroidDriveSetting, enabled ? 1 : 0);
+    if (Running()) {
+        Signal(kReloadEvent);
+        return {};
+    }
+    return enabled ? Start() : Result<>{};
+}
+
+bool WindowsDrivesEnabled() { return Settings::ReadDword(kWindowsDrivesSetting, 0) != 0; }
+
+namespace {
+
+// The host follows the shares: told when it runs, started when something is shared now.
+Result<> ApplyWindowsShares() {
+    if (Running()) {
+        Signal(kReloadEvent);
+        return {};
+    }
+    return WindowsDrivesEnabled() || !WindowsFolders().empty() ? Start() : Result<>{};
+}
+
+}  // namespace
+
+Result<> SetWindowsDrives(bool enabled) {
+    Settings::WriteDword(kWindowsDrivesSetting, enabled ? 1 : 0);
+    return ApplyWindowsShares();
+}
+
+std::vector<std::wstring> WindowsFolders() { return Settings::ReadList(kWindowsFoldersSetting); }
+
+Result<> AddWindowsFolder(const std::wstring& path) {
+    std::error_code ec;
+    std::filesystem::path folder = std::filesystem::absolute(path, ec).lexically_normal();
+    if (ec || !std::filesystem::is_directory(folder, ec)) return Fail(Text::Format(IDS_ERR_WINDOWS_FOLDER, path));
+    std::wstring text = folder.wstring();
+    if (text.size() > 3 && (text.back() == L'\\' || text.back() == L'/')) text.pop_back();  // "C:\Data\" -> "C:\Data"; "C:\" stays
+    std::vector<std::wstring> folders = WindowsFolders();
+    if (std::ranges::none_of(folders, [&](const std::wstring& f) { return _wcsicmp(f.c_str(), text.c_str()) == 0; })) {
+        folders.push_back(text);
+        Settings::WriteList(kWindowsFoldersSetting, folders);
+    }
+    return ApplyWindowsShares();
+}
+
+Result<> RemoveWindowsFolder(const std::wstring& path) {
+    std::error_code ec;
+    std::wstring normalized = std::filesystem::absolute(path, ec).lexically_normal().wstring();
+    if (ec) normalized = path;
+    while (normalized.size() > 3 && (normalized.back() == L'\\' || normalized.back() == L'/')) normalized.pop_back();
+    std::vector<std::wstring> folders = WindowsFolders();
+    std::erase_if(folders, [&](const std::wstring& f) {
+        return _wcsicmp(f.c_str(), path.c_str()) == 0 || _wcsicmp(f.c_str(), normalized.c_str()) == 0;
+    });
+    Settings::WriteList(kWindowsFoldersSetting, folders);
+    return ApplyWindowsShares();
 }
 
 bool KeymapperEnabled() { return Settings::ReadDword(kKeymapperSetting, 1) != 0; }

@@ -37,3 +37,15 @@ CONFIG_LOG_BUF_SHIFT=18
 # MediaProvider does not hold (ACK patches the check); leaving it on causes EPERM -> EFAULT
 # on every /sdcard/ write. Disabling it makes MediaProvider cleanly use standard FUSE.
 # CONFIG_FUSE_PASSTHROUGH is not set
+
+# SMB both ways (github.com/wesmar/wsa-next/discussions/90): the CIFS client mounts Windows
+# shares in Android, the in-kernel server (ksmbd) shares Android folders with Windows. ksmbd stays
+# idle until its user-space daemon (ksmbd.mountd) starts it. SMB1 stays off on both sides.
+CONFIG_CIFS=y
+# CONFIG_CIFS_ALLOW_INSECURE_LEGACY is not set
+CONFIG_SMB_SERVER=y
+# CONFIG_SMB_SERVER_KERBEROS5 is not set
+
+# Warnings stay warnings, as in the x64 stock config (Microsoft's ARM64 config turns them into
+# errors, and the WSL tree has an unused netvsc_wq in drivers/net/hyperv/netvsc.c).
+# CONFIG_WERROR is not set

@@ -23,6 +23,8 @@
 #include "support/Common.h"
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace WN::Host {
 
@@ -90,6 +92,21 @@ Result<> SetStopWithLastWindow(bool enabled);
 // the running host like Bluetooth. It does nothing for an app without a key map.
 [[nodiscard]] bool KeymapperEnabled();
 Result<> SetKeymapper(bool enabled);
+
+// Android's storage as a drive in Windows (setting "AndroidDrive", off by default; host/Share.h):
+// applied to the running host like Bluetooth. Needs Windows 11 24H2 (Host::AndroidDriveSupported).
+[[nodiscard]] bool AndroidDriveEnabled();
+Result<> SetAndroidDrive(bool enabled);
+
+// Windows drives and folders in Android, at /sdcard/PC (host/Folders.h): every local drive (setting
+// "WindowsDrives", off by default) and the folders added (setting "WindowsFolders", none by default),
+// applied to the running host like Bluetooth. A folder is added by its full path once; adding one
+// that does not exist is an error.
+[[nodiscard]] bool WindowsDrivesEnabled();
+Result<> SetWindowsDrives(bool enabled);
+[[nodiscard]] std::vector<std::wstring> WindowsFolders();
+Result<> AddWindowsFolder(const std::wstring& path);
+Result<> RemoveWindowsFolder(const std::wstring& path);
 
 // Android apps in the Start menu and in Settings > Apps (setting "AppsInWindows", on by default;
 // apk/AppsInWindows.h, #51). Off: the host keeps them out as WsaClient writes them (it is started

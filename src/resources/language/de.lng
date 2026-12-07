@@ -432,6 +432,7 @@
 17066=In die Zwischenablage kopiert: {}
 19138=Android-Apps (.apk, .apks, .apkm, .xapk)
 19139=Diese App enthält keinen nativen Code für ARM64. Wählen Sie ein Paket mit arm64-v8a.
+19140=Windows kennt noch keine Android-Apps. Starten Sie Android einmal und versuchen Sie es dann erneut.
 19200=Android-Apps
 19201=Von Ihnen installiert
 19202=Mit Android geliefert
@@ -532,6 +533,8 @@
 11072=Ordner der Tastenbelegungen öffnen
 11073=Android-Apps im Startmenü und in den Einstellungen
 11074=Startmenü-Ordner für Android-Apps…
+11075=Android-Speicher als Laufwerk in Windows
+11076=Android-App
 15049=Tastatur und Maus in Spielen
 15050=Öffnen Sie ein Spiel und drücken Sie Ctrl+Shift+K: Über dem Spiel öffnet sich der Editor der Tastenbelegung. Fügen Sie Schaltflächen, einen Joystick und eine Kamera hinzu, ziehen Sie sie auf die Bedienelemente des Spiels und drücken Sie für jedes eine Taste. Enter speichert, Esc bricht ab.\n\nIm Spiel:\nF12 schaltet die Tastenbelegung ein und aus.\nDie Taste der Kamera (an ihrer Ecke angezeigt) schaltet die Kamera ein und aus: Dann dreht die Maus die Ansicht.\nHalten Sie Alt gedrückt, um bei eingeschalteter Kamera den Mauszeiger zu bekommen.\nDie linke Maustaste tippt dort, wohin der Mauszeiger zeigt.\n\nJedes Spiel hat seine eigene Tastenbelegung im Ordner der Tastenbelegungen. Eine Tastenbelegung von jemand anderem kommt über dieses Menü dazu (Tastenbelegung importieren).
 15051=Tastenbelegung importieren
@@ -550,3 +553,15 @@
 17083=Die Startmenü-Einträge der Android-Apps stehen wieder direkt im Startmenü.
 17084=Windows sperrt das Mikrofon für Android-Apps. In den Datenschutzeinstellungen von Windows einschalten.
 17085=Windows sperrt die Kamera für Android-Apps. In den Datenschutzeinstellungen von Windows einschalten.
+17086=Windows-Dateien gehen über Senden an > {} an Android-Apps
+
+# Windows drives and folders in Android
+11077=Windows-Laufwerke in Android
+11078=Windows-Ordner in Android
+11079=Ordner hinzufügen…
+15061=Wählen Sie einen Ordner für Android (er erscheint in /sdcard/PC)
+15062=Windows findet den Ordner {} nicht.
+17087={} ist in Android unter {}, solange WSA läuft.
+17088={} ist nicht mehr in Android.
+17089=Die Laufwerke dieses PCs sind in Android unter /sdcard/PC, solange WSA läuft.
+17090=Die Laufwerke dieses PCs sind nicht mehr in Android.

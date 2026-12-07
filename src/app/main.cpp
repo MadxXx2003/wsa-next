@@ -3,8 +3,10 @@
 #include "app/Cli.h"
 #include "app/SetupActions.h"
 #include "biometrics/WindowsHello.h"
+#include "host/Folders.h"
 #include "host/Host.h"
 #include "gui/ApkDialog.h"
+#include "gui/ShareMenu.h"
 #include "gui/MainWindow.h"
 #include "support/Common.h"
 #include "support/Config.h"
@@ -73,6 +75,9 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR, _I
         WN::Text::UseSaved();  // its icon and the Windows Hello dialogs speak the user's language
         return WN::Host::RunBackground();
     }
+    // The Plan9 file server for Windows folders in Android, started by the host with the user's rights
+    // without an administrator's (host/Folders.h): no console, no window; its pipes are its input and output.
+    if (argv && argc == 2 && _wcsicmp(argv.get()[1], L"folders-server") == 0) return WN::Host::RunFolderServer();
     // WSA-Next Setup's custom actions (LocalSystem, session 0): no console either.
     if (argv && argc > 2 && _wcsicmp(argv.get()[1], L"msi") == 0) return WN::SetupActions::Run(argc, argv.get());
     // A double click on an .apk, .apks, .apkm or .xapk file (WSA-Next Setup's file types): a dialog in the
@@ -83,6 +88,13 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR, _I
         const INITCOMMONCONTROLSEX controls{sizeof controls, ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS};
         InitCommonControlsEx(&controls);
         return WN::Ui::InstallApkDialog(argv.get()[2]);
+    }
+    // "Send to > Android app" and WSA-Next.exe share [--package <package>] <file>... (#93): a menu of
+    // the Android apps in the user's language, not elevated; WsaClient hands the files over.
+    if (argv && argc > 2 && _wcsicmp(argv.get()[1], L"share") == 0) {
+        WN::Text::UseSaved();
+        const ComApartment com;
+        return WN::Ui::ShareWithAndroid(argc - 2, argv.get() + 2);
     }
     // The Windows Hello helper of an elevated WSA-Next (#27): started with the user's own token, no
     // console; the exit code is the result.

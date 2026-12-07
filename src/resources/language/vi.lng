@@ -432,6 +432,7 @@
 17066=Đã sao chép vào bảng tạm: {}
 19138=Ứng dụng Android (.apk, .apks, .apkm, .xapk)
 19139=Ứng dụng này không có mã gốc cho ARM64. Hãy chọn gói có arm64-v8a.
+19140=Windows chưa biết ứng dụng Android nào. Hãy khởi động Android một lần rồi thử lại.
 19200=Ứng dụng Android
 19201=Do bạn cài đặt
 19202=Có sẵn trong Android
@@ -532,6 +533,8 @@
 11072=Mở thư mục ánh xạ phím
 11073=Ứng dụng Android trong menu Start và Cài đặt
 11074=Thư mục menu Start cho ứng dụng Android…
+11075=Bộ nhớ Android làm ổ đĩa trong Windows
+11076=Ứng dụng Android
 15049=Bàn phím và chuột trong trò chơi
 15050=Mở một trò chơi và nhấn Ctrl+Shift+K: trình chỉnh sửa ánh xạ phím mở ra phía trên trò chơi. Thêm nút, cần điều khiển và camera, kéo chúng lên các nút điều khiển của trò chơi rồi nhấn một phím cho mỗi nút. Enter để lưu, Esc để hủy.\n\nTrong trò chơi:\nF12 bật và tắt ánh xạ phím.\nPhím của camera (hiện ở góc của nó) bật và tắt camera: khi đó chuột xoay góc nhìn.\nGiữ Alt để có con trỏ khi camera đang bật.\nNút chuột trái chạm vào nơi con trỏ chỉ tới.\n\nMỗi trò chơi có ánh xạ phím riêng trong thư mục ánh xạ phím. Ánh xạ của người khác được thêm qua menu này (Nhập ánh xạ phím).
 15051=Nhập ánh xạ phím
@@ -550,3 +553,15 @@
 17083=Các mục menu Start của ứng dụng Android lại nằm trực tiếp trong menu Start.
 17084=Windows đang chặn micrô đối với ứng dụng Android. Hãy bật trong cài đặt quyền riêng tư của Windows.
 17085=Windows đang chặn camera đối với ứng dụng Android. Hãy bật trong cài đặt quyền riêng tư của Windows.
+17086=Tệp Windows được gửi tới ứng dụng Android qua Gửi tới > {}
+
+# Windows drives and folders in Android
+11077=Ổ đĩa Windows trong Android
+11078=Thư mục Windows trong Android
+11079=Thêm thư mục…
+15061=Chọn một thư mục cho Android (thư mục sẽ xuất hiện trong /sdcard/PC)
+15062=Windows không tìm thấy thư mục {}.
+17087={} có trong Android tại {} khi WSA đang chạy.
+17088={} không còn trong Android.
+17089=Các ổ đĩa của PC này có trong Android tại /sdcard/PC khi WSA đang chạy.
+17090=Các ổ đĩa của PC này không còn trong Android.

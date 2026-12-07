@@ -25,7 +25,14 @@
 #include <thread>
 #include <vector>
 
+struct IWICImagingFactory;
+
 namespace WN::Ui {
+
+// An Android app's icon, `px` square, premultiplied BGRA: WSA's own (`png`, extracted from Android),
+// else icon `index` of `other` (its shortcut's icon file). Empty when neither loads.
+std::vector<std::uint8_t> AndroidAppIcon(IWICImagingFactory* wic, const std::filesystem::path& png, const std::filesystem::path& other,
+                                         int index, int px);
 
 enum class AppAction { Launch, Uninstall, ClearData, Store, Shortcut, CopyName, Refresh };
 

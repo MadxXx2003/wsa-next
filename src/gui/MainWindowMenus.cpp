@@ -3,6 +3,7 @@
 #include "gui/MainWindow.h"
 #include "gui/MainWindowDetail.h"
 #include "core/Update.h"
+#include "host/Folders.h"
 #include "host/Host.h"
 #include "install/Package.h"
 #include "support/Config.h"
@@ -59,6 +60,9 @@ void MainWindow::BuildMenus() {
     item(android, CmdRegister, IDS_TRAY_REGISTER);
     item(android, CmdShareFolders, IDS_MI_SHARE_FOLDERS);
     item(android, CmdOpenSharedFolder, IDS_MI_OPEN_SHARED);
+    item(android, CmdWindowsDrives, IDS_MI_WINDOWS_DRIVES);
+    m_foldersMenu = m.AddSubmenu(android, Text::Get(IDS_MI_WINDOWS_FOLDERS));
+    item(m_foldersMenu, CmdWindowsFolderAdd, IDS_MI_WINDOWS_FOLDER_ADD);  // the folders go above it as it opens
     m.AddSeparator(android);
     item(android, CmdDeveloperMode, IDS_MI_DEV_MODE);
     item(android, CmdCopyAdb, IDS_MI_COPY_ADB);
@@ -83,6 +87,7 @@ void MainWindow::BuildMenus() {
     item(android, CmdTray, IDS_MI_TRAY);
     item(android, CmdAppsInWindows, IDS_MI_APPS_IN_WINDOWS);
     item(android, CmdAppsFolder, IDS_MI_APPS_FOLDER);
+    item(android, CmdAndroidDrive, IDS_MI_ANDROID_DRIVE);
     m.AddSeparator(android);
     HMENU keymapper = m.AddSubmenu(android, Text::Get(IDS_MI_KEYMAPPER));
     item(keymapper, CmdKeymapper, IDS_MI_KEYMAPPER_ON);
@@ -163,6 +168,23 @@ void MainWindow::BuildAccelerators() {
     m_accel.reset(CreateAcceleratorTableW(keys, static_cast<int>(std::size(keys))));
 }
 
+// Android > Windows folders in Android: the folders added, each with the place it has in Android, then
+// "Add a folder". A click on a folder removes it.
+void MainWindow::FillWindowsFolders() {
+    m_menu.Clear(m_foldersMenu);
+    m_folderItems = Host::WindowsFolders();
+    if (m_folderItems.size() > CmdWindowsFolderLast - CmdWindowsFolderFirst + 1) m_folderItems.resize(CmdWindowsFolderLast - CmdWindowsFolderFirst + 1);
+    const std::vector<Host::WindowsShare> shares = Host::WindowsShares();
+    for (std::size_t i = 0; i < m_folderItems.size(); ++i) {
+        std::wstring where;
+        for (const Host::WindowsShare& share : shares)
+            if (_wcsicmp(share.path.c_str(), m_folderItems[i].c_str()) == 0) where = L"PC/" + share.name;
+        m_menu.AddItem(m_foldersMenu, static_cast<UINT>(CmdWindowsFolderFirst + i), m_folderItems[i], where);
+    }
+    if (!m_folderItems.empty()) m_menu.AddSeparator(m_foldersMenu);
+    m_menu.AddItem(m_foldersMenu, CmdWindowsFolderAdd, Text::Get(IDS_MI_WINDOWS_FOLDER_ADD));
+}
+
 // Enabled / checked state of every item of `menu`, from the same rules as the buttons.
 void MainWindow::ApplyMenuState(HMENU menu) const {
     const std::wstring source = SourceKey();
@@ -178,6 +200,8 @@ void MainWindow::ApplyMenuState(HMENU menu) const {
         bool checked = false;
         if (id == CmdLanguageAuto) {
             checked = automatic;
+        } else if (id >= CmdWindowsFolderFirst && id <= CmdWindowsFolderLast) {
+            checked = true;  // shared: a click removes it
         } else if (id >= CmdLanguageFirst && id <= CmdLanguageLast) {
             const std::size_t index = id - CmdLanguageFirst;
             checked = !automatic && index < m_languages.size() && m_languages[index].code == language;
@@ -210,6 +234,8 @@ void MainWindow::ApplyMenuState(HMENU menu) const {
             case CmdKeymapper: checked = Host::KeymapperEnabled(); break;
             case CmdAppsInWindows: checked = Host::AppsInWindowsEnabled(); break;
             case CmdAppsFolder: checked = !Host::AppsFolder().empty(); break;
+            case CmdAndroidDrive: checked = Host::AndroidDriveEnabled(); break;
+            case CmdWindowsDrives: checked = Host::WindowsDrivesEnabled(); break;
             case CmdHelloRememberOff: checked = remember == 0; break;
             case CmdHelloRemember5: checked = remember == 5; break;
             case CmdHelloRemember30: checked = remember == 30; break;

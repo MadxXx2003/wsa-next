@@ -179,6 +179,16 @@ void MenuBar::OnMenuSelect(WPARAM wParam, LPARAM lParam) {
     m_selectionIsSubmenu = HIWORD(wParam) != 0xFFFF && (HIWORD(wParam) & MF_POPUP);
 }
 
+void MenuBar::Clear(HMENU menu) {
+    for (int i = GetMenuItemCount(menu) - 1; i >= 0; --i) {
+        MENUITEMINFOW item{sizeof item};
+        item.fMask = MIIM_DATA;
+        const Data* data = GetMenuItemInfoW(menu, i, TRUE, &item) ? reinterpret_cast<const Data*>(item.dwItemData) : nullptr;
+        RemoveMenu(menu, i, MF_BYPOSITION);
+        std::erase_if(m_data, [data](const std::unique_ptr<Data>& d) { return d.get() == data; });
+    }
+}
+
 void MenuBar::AddSeparator(HMENU menu, bool blank, bool column) {
     auto data = std::make_unique<Data>(Data{{}, {}, true, false, false, blank});
     MENUITEMINFOW item{sizeof item};

@@ -83,8 +83,9 @@ std::vector<std::uint8_t> Pixels(IWICImagingFactory* wic, IWICBitmapSource* sour
     return pixels;
 }
 
-// WSA's icon of the app (a PNG it extracted from Android); else the icon of the app's shortcut.
-std::vector<std::uint8_t> AppIcon(IWICImagingFactory* wic, const fs::path& png, const fs::path& other, int index, int px) {
+}  // namespace
+
+std::vector<std::uint8_t> AndroidAppIcon(IWICImagingFactory* wic, const fs::path& png, const fs::path& other, int index, int px) {
     std::error_code ec;
     if (fs::is_regular_file(png, ec)) {
         ComPtr<IWICBitmapDecoder> decoder;
@@ -102,8 +103,6 @@ std::vector<std::uint8_t> AppIcon(IWICImagingFactory* wic, const fs::path& png, 
     DestroyIcon(icon);
     return pixels;
 }
-
-}  // namespace
 
 struct AppsPanel::Loaded {
     std::uint64_t generation = 0;
@@ -257,7 +256,7 @@ void AppsPanel::Load() {
                         other = l.icon;
                         index = l.iconIndex;
                     }
-                app.icon = AppIcon(wic.Get(), icons / (app.package + L".png"), other, index, px);
+                app.icon = AndroidAppIcon(wic.Get(), icons / (app.package + L".png"), other, index, px);
                 app.iconPx = app.icon.empty() ? 0 : px;
             }
         }

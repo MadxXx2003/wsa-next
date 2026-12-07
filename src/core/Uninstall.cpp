@@ -258,6 +258,8 @@ Result<RemovalOutcome> Uninstall(const fs::path& requested, Removal mode, const 
     // WSA-Next's own Start menu entry for Android's Settings goes in both kinds of removal: WsaClient
     // removes only the entries it made itself.
     Install::RemoveAndroidSettingsShortcut();
+    Install::RemoveSendToShortcut();
+    Settings::WriteDword(Config::kSendToSetting, 0);
     if (!everything) {
         phase(IDS_PHASE_DONE, 1000);
         return outcome;

@@ -432,6 +432,7 @@
 17066=Zkopírováno do schránky: {}
 19138=Aplikace pro Android (.apk, .apks, .apkm, .xapk)
 19139=Tato aplikace neobsahuje nativní kód pro ARM64. Vyberte balíček, který obsahuje arm64-v8a.
+19140=Windows zatím nezná žádné aplikace pro Android. Jednou spusťte Android a zkuste to znovu.
 19200=Aplikace pro Android
 19201=Nainstalované vámi
 19202=Součást Androidu
@@ -532,6 +533,8 @@
 11072=Otevřít složku s mapováním kláves
 11073=Aplikace pro Android v nabídce Start a v Nastavení
 11074=Složka v nabídce Start pro aplikace pro Android…
+11075=Úložiště Androidu jako disk ve Windows
+11076=Aplikace pro Android
 15049=Klávesnice a myš ve hrách
 15050=Otevřete hru a stiskněte Ctrl+Shift+K: nad hrou se otevře editor mapování kláves. Přidejte tlačítka, joystick a kameru, přetáhněte je na ovládací prvky hry a každému přiřaďte klávesu. Enter uloží, Esc zruší.\n\nVe hře:\nF12 zapíná a vypíná mapování kláves.\nKlávesa kamery (zobrazená v jejím rohu) zapíná a vypíná kameru: myš pak otáčí pohledem.\nPodržte Alt, když chcete kurzor při zapnuté kameře.\nLevé tlačítko myši klepne tam, kam ukazuje kurzor.\n\nKaždá hra má vlastní mapování kláves ve složce s mapováním. Mapování od někoho jiného přidáte v této nabídce (Importovat mapování kláves).
 15051=Importovat mapování kláves
@@ -550,3 +553,15 @@
 17083=Položky nabídky Start aplikací pro Android jsou opět přímo v nabídce Start.
 17084=Windows blokuje mikrofon pro aplikace pro Android. Zapněte ho v nastavení ochrany osobních údajů ve Windows.
 17085=Windows blokuje kameru pro aplikace pro Android. Zapněte ji v nastavení ochrany osobních údajů ve Windows.
+17086=Soubory z Windows pošlete do aplikací pro Android přes Odeslat > {}
+
+# Windows drives and folders in Android
+11077=Disky Windows v Androidu
+11078=Složky Windows v Androidu
+11079=Přidat složku…
+15061=Vyberte složku pro Android (objeví se v /sdcard/PC)
+15062=Windows nenašel složku {}.
+17087={} je v Androidu jako {}, dokud běží WSA.
+17088={} už v Androidu není.
+17089=Disky tohoto počítače jsou v Androidu v /sdcard/PC, dokud běží WSA.
+17090=Disky tohoto počítače už v Androidu nejsou.

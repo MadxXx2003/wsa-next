@@ -500,6 +500,14 @@ Result<Outcome> Run(const Manifest& manifest, const Options& options, const Call
             log(Level::Info, Text::Format(IDS_LOG_SETTINGS_SHORTCUT, name));
         else
             log(Level::Warning, r.error());
+        // "Send to > Android app": Windows files to an Android app (#93).
+        const std::wstring sendTo = Text::Get(IDS_SENDTO_ANDROID_APP);
+        if (auto r = Install::CreateSendToShortcut(sendTo, fs::exists(hostExe, ec) ? hostExe : fs::path(ModulePath())); r) {
+            Settings::WriteDword(Config::kSendToSetting, 1);
+            log(Level::Info, Text::Format(IDS_LOG_SENDTO_SHORTCUT, sendTo));
+        } else {
+            log(Level::Warning, r.error());
+        }
     }
     meter.Phase(Text::Get(IDS_PHASE_DONE), 1000);
     return outcome;

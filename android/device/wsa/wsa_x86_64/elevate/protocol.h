@@ -156,4 +156,16 @@ constexpr uint32_t kInstalledPackagesMagic = 0x50415357;  // 'W','S','A','P'
 // starting: WSA applies its setting itself when it has), kInstallFailed with the message.
 constexpr uint32_t kDeveloperMagic = 0x44415357;  // 'W','S','A','D'
 
+// The device's serial number (ro.serialno), its own for every installation: WSA-Next on Windows
+// keeps a random seed for the Windows user under DPAPI and derives the number from it
+// (src/host/Identity.h). At every start of WSA it connects to vsock port "WSID" and sends
+// kIdentityMagic, one length byte and the number: 6 to 20 of 0-9 and A-Z. The daemon takes it from
+// the Windows host only (peer CID 2), keeps it in persist.wsa.serialno, from which init sets
+// ro.serialno (init.wsa-next.rc), and answers kIdentityStored or kIdentityRefused. The host then
+// keeps the connection open until it or WSA ends: a closed one would be connected again.
+constexpr uint32_t kIdentityPort = 0x57534944;   // "WSID"
+constexpr uint32_t kIdentityMagic = 0x4F4E5253;  // 'S','R','N','O'
+constexpr uint8_t kIdentityStored = 'K';
+constexpr uint8_t kIdentityRefused = 'E';
+
 }  // namespace wsa::elevate

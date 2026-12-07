@@ -11,7 +11,7 @@ body:
 
         Only the app's name and what goes wrong are needed. Fill in the rest if you can and skip what you're not sure about.
 
-        A heads-up: some apps refuse to run in a virtual machine on purpose, like certain banking apps and games with anti-cheat. They close by design and there isn't much WSA-Next can do about it. Anything else, please report.
+        A heads-up: WSA-Next is built for everyday apps and tools, not as a gaming emulator. It does not pass Play Protect / Play Integrity and will not bypass anti-cheat or emulator detection. Read [what WSA-Next supports and does not support](https://github.com/wesmar/wsa-next/discussions/92) before reporting a game. Clean apps that crash or hit a real platform bug are always welcome.
 
   - type: input
     id: app

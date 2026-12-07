@@ -20,6 +20,7 @@
 // off on Windows) every request is refused. All waits are on file descriptors, without timeouts.
 #define LOG_TAG "wsa-elevated"
 
+#include <cutils/properties.h>
 #include <cutils/sockets.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -414,6 +415,70 @@ void ServeInstalls() {
   }
 }
 
+// The device's serial number from WSA-Next on Windows (vsock "WSID", protocol.h), kept in
+// persist.wsa.serialno; init sets ro.serialno from it (init.wsa-next.rc). ro.serialno takes one
+// value per start, so a number that replaces another (Android data copied to another PC or user)
+// shows from the next start on.
+constexpr char kSerialProperty[] = "persist.wsa.serialno";
+
+bool SerialNumber(const char* text, size_t length) {
+  return length >= 6 && length <= 20 &&
+         std::all_of(text, text + length, [](char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z'); });
+}
+
+void KeepIdentity(int fd) {
+  uint32_t magic = 0;
+  uint8_t length = 0;
+  char serial[21] = {};
+  uint8_t reply = kIdentityRefused;
+  if (RecvAll(fd, &magic, sizeof magic) && magic == kIdentityMagic && RecvAll(fd, &length, 1) && length <= 20 &&
+      RecvAll(fd, serial, length) && SerialNumber(serial, length)) {
+    char stored[PROPERTY_VALUE_MAX] = {};
+    property_get(kSerialProperty, stored, "");
+    if (strcmp(stored, serial) == 0) {
+      reply = kIdentityStored;
+    } else if (property_set(kSerialProperty, serial) == 0) {
+      reply = kIdentityStored;
+      ALOGI("Serial number from Windows stored%s", stored[0] ? " in place of another one (ro.serialno follows at the next start)" : "");
+    } else {
+      ALOGE("Cannot store the serial number in %s", kSerialProperty);
+    }
+  } else {
+    ALOGW("Serial number from Windows refused: malformed");
+  }
+  if (!SendAll(fd, &reply, 1)) return;
+  char rest;  // the host closes the connection when it or WSA ends
+  while (TEMP_FAILURE_RETRY(read(fd, &rest, 1)) > 0) {
+  }
+}
+
+void ServeIdentity() {
+  const int listener = socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  sockaddr_vm addr{};
+  addr.svm_family = AF_VSOCK;
+  addr.svm_cid = VMADDR_CID_ANY;
+  addr.svm_port = kIdentityPort;
+  if (listener < 0 || bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || listen(listener, 2) != 0) {
+    ALOGE("Cannot listen on identity vsock port 0x%08x: %s", kIdentityPort, strerror(errno));
+    return;
+  }
+  for (;;) {
+    sockaddr_vm peer{};
+    socklen_t size = sizeof peer;
+    const int fd = accept4(listener, reinterpret_cast<sockaddr*>(&peer), &size, SOCK_CLOEXEC);
+    if (fd < 0) continue;
+    if (peer.svm_cid != VMADDR_CID_HOST) {
+      ALOGW("Identity connection from CID %u refused", peer.svm_cid);
+      close(fd);
+      continue;
+    }
+    std::thread([fd] {
+      KeepIdentity(fd);
+      close(fd);
+    }).detach();
+  }
+}
+
 // The packages of an app uid ("com.termux"; several for a shared uid), from packages.list.
 std::string Packages(uid_t uid) {
   if (uid == 0) return "root";
@@ -688,6 +753,7 @@ int main() {
   Host().Start();
   RegistrationHost().Start();
   std::thread(ServeInstalls).detach();
+  std::thread(ServeIdentity).detach();
   ALOGI("ready");
   for (;;) {
     const int client = TEMP_FAILURE_RETRY(accept4(listener, nullptr, nullptr, SOCK_CLOEXEC));

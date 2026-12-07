@@ -546,6 +546,69 @@ void RemoveAndroidSettingsShortcut() {
     }
 }
 
+// --- "Send to > Android app" (#93) ----------------------------------------------------------------
+
+namespace {
+
+constexpr wchar_t kShareArguments[] = L"share";
+
+// This user's "Send to" shortcuts that run WSA-Next.exe share (whatever their name: it follows the
+// language WSA-Next ran in when it made them).
+std::vector<fs::path> SendToShortcuts() {
+    std::vector<fs::path> found;
+    const fs::path folder = KnownFolder(FOLDERID_SendTo);
+    std::error_code ec;
+    if (folder.empty() || !fs::is_directory(folder, ec)) return found;
+    for (fs::directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        if (_wcsicmp(it->path().extension().c_str(), L".lnk") != 0) continue;
+        ComPtr<IShellLinkW> link;
+        ComPtr<IPersistFile> file;
+        if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(link.GetAddressOf()))) ||
+            FAILED(link.As(&file)) || FAILED(file->Load(it->path().c_str(), STGM_READ)))
+            continue;
+        wchar_t target[MAX_PATH]{}, arguments[256]{};
+        if (SUCCEEDED(link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH)) &&
+            _wcsicmp(fs::path(target).filename().c_str(), Config::kExeName) == 0 &&
+            SUCCEEDED(link->GetArguments(arguments, static_cast<int>(std::size(arguments)))) && _wcsicmp(arguments, kShareArguments) == 0)
+            found.push_back(it->path());
+    }
+    return found;
+}
+
+}  // namespace
+
+Result<> CreateSendToShortcut(const std::wstring& name, const fs::path& exe) {
+    const fs::path sendTo = KnownFolder(FOLDERID_SendTo);
+    if (sendTo.empty() || name.empty()) return Fail(Text::Get(IDS_UNKNOWN_ERROR));
+    std::wstring fileName = name;  // a translation may hold a character file names cannot
+    for (wchar_t& c : fileName)
+        if (c < 32 || std::wstring_view(L"\\/:*?\"<>|").find(c) != std::wstring_view::npos) c = L' ';
+    for (const auto& old : SendToShortcuts()) {  // one entry, in the current language
+        std::error_code ec;
+        fs::remove(old, ec);
+    }
+    ComPtr<IShellLinkW> link;
+    HRESULT hr = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(link.GetAddressOf()));
+    if (SUCCEEDED(hr)) hr = link->SetPath(exe.c_str());
+    if (SUCCEEDED(hr)) hr = link->SetArguments(kShareArguments);  // Explorer adds the selected files
+    if (SUCCEEDED(hr)) hr = link->SetIconLocation(exe.c_str(), 1);  // the Android icon
+    if (SUCCEEDED(hr)) hr = link->SetDescription(name.c_str());
+    ComPtr<IPersistFile> file;
+    const fs::path lnk = sendTo / (fileName + L".lnk");
+    if (SUCCEEDED(hr)) hr = link.As(&file);
+    if (SUCCEEDED(hr)) hr = file->Save(lnk.c_str(), TRUE);
+    if (FAILED(hr)) return Fail(ErrorText(lnk.wstring(), static_cast<unsigned long>(hr)));
+    SHChangeNotify(SHCNE_CREATE, SHCNF_PATHW, lnk.c_str(), nullptr);
+    return {};
+}
+
+void RemoveSendToShortcut() {
+    for (const auto& lnk : SendToShortcuts()) {
+        std::error_code ec;
+        if (fs::remove(lnk, ec)) SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, lnk.c_str(), nullptr);
+    }
+}
+
 std::uint64_t FolderSize(const fs::path& folder) {
     std::uint64_t total = 0;
     std::error_code ec;

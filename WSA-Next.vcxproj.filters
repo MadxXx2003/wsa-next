@@ -30,6 +30,7 @@
     <ClCompile Include="src\core\Release.cpp"><Filter>Core</Filter></ClCompile>
     <ClCompile Include="src\gui\Dialogs.cpp"><Filter>GUI</Filter></ClCompile>
     <ClCompile Include="src\gui\ApkDialog.cpp"><Filter>GUI</Filter></ClCompile>
+    <ClCompile Include="src\gui\ShareMenu.cpp"><Filter>GUI</Filter></ClCompile>
     <ClCompile Include="src\gui\AppsPanel.cpp"><Filter>GUI</Filter></ClCompile>
     <ClCompile Include="src\gui\Accessibility.cpp"><Filter>GUI</Filter></ClCompile>
     <ClCompile Include="src\gui\Tooltip.cpp"><Filter>GUI</Filter></ClCompile>
@@ -75,6 +76,7 @@
     <ClInclude Include="src\core\Release.h"><Filter>Core</Filter></ClInclude>
     <ClInclude Include="src\gui\Dialogs.h"><Filter>GUI</Filter></ClInclude>
     <ClInclude Include="src\gui\ApkDialog.h"><Filter>GUI</Filter></ClInclude>
+    <ClInclude Include="src\gui\ShareMenu.h"><Filter>GUI</Filter></ClInclude>
     <ClInclude Include="src\gui\AppsPanel.h"><Filter>GUI</Filter></ClInclude>
     <ClInclude Include="src\gui\Accessibility.h"><Filter>GUI</Filter></ClInclude>
     <ClInclude Include="src\gui\Tooltip.h"><Filter>GUI</Filter></ClInclude>
@@ -152,6 +154,12 @@
     <ClCompile Include="src\host\Host.cpp"><Filter>Host</Filter></ClCompile>
     <ClInclude Include="src\host\Host.h"><Filter>Host</Filter></ClInclude>
     <ClCompile Include="src\host\Registration.cpp"><Filter>Host</Filter></ClCompile>
+    <ClCompile Include="src\host\Identity.cpp"><Filter>Host</Filter></ClCompile>
+    <ClInclude Include="src\host\Identity.h"><Filter>Host</Filter></ClInclude>
+    <ClCompile Include="src\host\Folders.cpp"><Filter>Host</Filter></ClCompile>
+    <ClInclude Include="src\host\Folders.h"><Filter>Host</Filter></ClInclude>
+    <ClCompile Include="src\host\Share.cpp"><Filter>Host</Filter></ClCompile>
+    <ClInclude Include="src\host\Share.h"><Filter>Host</Filter></ClInclude>
     <ClCompile Include="src\host\Tray.cpp"><Filter>Host</Filter></ClCompile>
     <ClInclude Include="src\host\Registration.h"><Filter>Host</Filter></ClInclude>
     <ClInclude Include="src\host\Tray.h"><Filter>Host</Filter></ClInclude>

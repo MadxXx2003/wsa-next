@@ -432,6 +432,7 @@
 17066=Copiato negli Appunti: {}
 19138=App Android (.apk, .apks, .apkm, .xapk)
 19139=Questa app non contiene codice nativo per ARM64. Scegli un pacchetto che includa arm64-v8a.
+19140=Windows non conosce ancora nessuna app Android. Avvia Android una volta, poi riprova.
 19200=App Android
 19201=Installate da te
 19202=Incluse in Android
@@ -532,6 +533,8 @@
 11072=Apri la cartella delle mappature dei tasti
 11073=App Android nel menu Start e in Impostazioni
 11074=Cartella del menu Start per le app Android…
+11075=Memoria di Android come unità in Windows
+11076=App Android
 15049=Tastiera e mouse nei giochi
 15050=Apri un gioco e premi Ctrl+Shift+K: sopra il gioco si apre l’editor della mappatura dei tasti. Aggiungi pulsanti, un joystick e una visuale, trascinali sui comandi del gioco e premi un tasto per ciascuno. Invio salva, Esc annulla.\n\nNel gioco:\nF12 attiva e disattiva la mappatura dei tasti.\nIl tasto della visuale (mostrato nel suo angolo) attiva e disattiva la visuale: allora il mouse ruota la vista.\nTieni premuto Alt per avere il cursore con la visuale attiva.\nIl tasto sinistro del mouse tocca dove punta il cursore.\n\nOgni gioco ha la propria mappatura dei tasti nella cartella delle mappature. Una mappatura di qualcun altro si aggiunge da questo menu (Importa una mappatura dei tasti).
 15051=Importa una mappatura dei tasti
@@ -550,3 +553,15 @@
 17083=Le voci del menu Start delle app Android sono di nuovo direttamente nel menu Start.
 17084=Windows blocca il microfono per le app Android. Attivalo nelle impostazioni di privacy di Windows.
 17085=Windows blocca la fotocamera per le app Android. Attivala nelle impostazioni di privacy di Windows.
+17086=I file di Windows arrivano alle app Android con Invia a > {}
+
+# Windows drives and folders in Android
+11077=Unità di Windows in Android
+11078=Cartelle di Windows in Android
+11079=Aggiungi una cartella…
+15061=Scegli una cartella per Android (compare in /sdcard/PC)
+15062=Windows non trova la cartella {}.
+17087={} è in Android in {} mentre WSA è in esecuzione.
+17088={} non è più in Android.
+17089=Le unità di questo PC sono in Android in /sdcard/PC mentre WSA è in esecuzione.
+17090=Le unità di questo PC non sono più in Android.

@@ -2,7 +2,7 @@
 # WSA-Next © 2026 Marek Wesołowski - wesmar
 # Patches Google's ARM64 translator (vendor/ndk_translation/system/lib64/libndk_translation.so,
 # berberis from the Android 16 emulator image x86_64-36_r07, see fetch_gms.sh step 4) in place.
-# Four patches, applied in this order:
+# Five patches, applied in this order:
 #
 # 1. Translated code that opens the host linker gets its own ARM64 linker (#67).
 #
@@ -74,6 +74,25 @@
 #    are read back from [rbp-0x1820], and a second cave inside ProcessGuestSignal's replaced setup
 #    block (0x3465ef) also restores v[0..31] when the fpsimd_context header is intact.
 #
+# 5. The guest's /proc/self/maps shows one linker, the ARM64 one, by the name it has on a phone (#94).
+#
+#    After patch 1 the guest has one linker in AT_BASE, dl_iterate_phdr and the file
+#    /system/bin/linker64, but its /proc/self/maps (emulated in OpenatForGuest, which already turns
+#    the x bits of guest and host code around) still lists the host's x86_64 linker as
+#    /apex/com.android.runtime/bin/linker64 and the ARM64 one as /system/bin/arm64/linker64. The
+#    MSA OAID SDK (libmsaoaidsec.so, in miHoYo's HoYoLAB CN) takes the linker's base from the /apex
+#    line, reads solist's offset from /system/bin/linker64 (the ARM64 file) and followed x86_64
+#    code as a pointer: SIGSEGV (#94). Without patch 1 the file matched the /apex line by chance,
+#    and ByteHook failed instead (#67).
+#
+#    The emulation adds every line with std::string::append (0x136760): a whole line at 0x443b17,
+#    the rest of a line after its address range at 0x4438a6. Both calls go to a cave right after
+#    patch 1's (0x45ff9b) that looks at how the text ends: the ARM64 linker's name becomes
+#    /apex/com.android.runtime/bin/linker64, the /apex name (now only the host linker's) becomes
+#    "[anon:host linker]", anything else is added as it was. The names are [length][text] records
+#    in the zero padding after the read-only segment (0x131720), which grows over them; the
+#    executable segment grows over the cave.
+#
 # Usage: patch-ndk-translation.py <libndk_translation.so>
 #   a translator with some of the patches (the original, or one from an older build) gets the ones
 #   it is missing, a fully patched one is left as it is, anything else is an error
@@ -86,7 +105,8 @@ ORIGINAL = "fbadc774c989534a"
 LINKER_ONLY = "72428dccf2d5be15"     # patch 1 (WSA-Next 0.2.4 / 15.0.20261205.3)
 LINKER_VA_LIST = "f9649e9d2aef4093"  # patches 1 and 2
 LINKER_VA_JVM = "40d2fd13d789405c"   # patches 1 to 3 (WSA-Next 0.2.5 - 0.2.7)
-PATCHED = "88c80ab1b4e1e74f"         # all four
+LINKER_VA_JVM_FPSIMD = "88c80ab1b4e1e74f"  # patches 1 to 4 (WSA-Next 0.2.8 - 0.2.9)
+PATCHED = "e242aabd1dcba947"         # all five
 
 
 def rel32(at, target):
@@ -130,6 +150,11 @@ def patch_linker(data):
         sys.exit("no free padding for the cave after the executable segment")
     data[CAVE:CAVE + len(CAVE_CODE)] = CAVE_CODE
     data[SITE:SITE + len(SITE_BYTES)] = b"\xe9" + rel32(SITE, CAVE) + b"\x90\x90"
+    resize_load(data, 5, SEGMENT_VADDR, SEGMENT_VADDR + SEGMENT_SIZE, CAVE + len(CAVE_CODE))
+
+
+def resize_load(data, flags, vaddr, old_end, new_end):
+    """Grows the LOAD segment with these flags at vaddr from old_end to new_end."""
     phoff = struct.unpack_from("<Q", data, 0x20)[0]
     phentsize, phnum = struct.unpack_from("<HH", data, 0x36)
     for i in range(phnum):
@@ -137,13 +162,12 @@ def patch_linker(data):
         p_type, p_flags = struct.unpack_from("<II", data, off)
         p_vaddr = struct.unpack_from("<Q", data, off + 0x10)[0]
         p_filesz, p_memsz = struct.unpack_from("<QQ", data, off + 0x20)
-        if p_type == 1 and p_flags == 5 and p_vaddr == SEGMENT_VADDR:
-            if p_filesz != SEGMENT_SIZE or p_memsz != SEGMENT_SIZE:
-                sys.exit("unexpected executable segment size")
-            size = CAVE + len(CAVE_CODE) - SEGMENT_VADDR
-            struct.pack_into("<QQ", data, off + 0x20, size, size)
+        if p_type == 1 and p_flags == flags and p_vaddr == vaddr:
+            if p_filesz != old_end - vaddr or p_memsz != old_end - vaddr:
+                sys.exit(f"unexpected size of the LOAD segment at 0x{vaddr:x}")
+            struct.pack_into("<QQ", data, off + 0x20, new_end - vaddr, new_end - vaddr)
             return
-    sys.exit("executable LOAD segment not found")
+    sys.exit(f"LOAD segment at 0x{vaddr:x} not found")
 
 
 # --- 2. Zero-argument JNI va_list, CheckMachineIR fallback (#29, zoutao212) ----------------------
@@ -419,8 +443,41 @@ def patch_signal_fpsimd(data):
     data[SIG_RESTORE_PC:SIG_RESTORE_END] = call_restore + b"\x90" * (SIG_RESTORE_END - SIG_RESTORE_PC - len(call_restore))
 
 
-STAGES = (ORIGINAL, LINKER_ONLY, LINKER_VA_LIST, LINKER_VA_JVM, PATCHED)
-PATCHES = (patch_linker, patch_va_list_and_gencode, patch_null_env, patch_signal_fpsimd)
+# --- 5. One linker in the guest's /proc/self/maps (#94) -------------------------------------------
+APPEND = 0x136760                               # std::string::append(const char*, size_t)
+MAPS_APPEND_CALLS = (0x443B17, 0x4438A6)        # a whole maps line; the rest after the range
+RO_VADDR, RO_END = 0x0, 0x131714                # the read-only LOAD segment
+RECORDS = 0x131720                              # in the zero padding before the executable one
+NAME_RECORDS = b"".join(bytes([len(name)]) + name for name in (
+    b"/system/bin/arm64/linker64", b"/apex/com.android.runtime/bin/linker64", b"[anon:host linker]"))
+MAPS_CAVE = CAVE + len(CAVE_CODE)               # 0x45ff9b, right after patch 1's cave
+# Linked at MAPS_CAVE with records = RECORDS. Source: WSA-Next-work\berberis-linker\maps-cave.S.
+MAPS_CAVE_CODE = bytes.fromhex(
+    "4c8d057e17cdff4989fa4989f3410fb6084839ca720f498d7801498d34134829cef3a6741a410fb6084d8d4408"
+    "014180381275d94c89d74c89dee98667cdff410fb6084829ca415257574c89d74c89dee87067cdff585e5f0fb6"
+    "1648ffc6e96267cdff")
+
+
+def patch_maps_linker(data):
+    for site in MAPS_APPEND_CALLS:
+        expect(data, site, b"\xe8" + rel32(site, APPEND), "maps emulation append")
+    expect(data, RO_END, bytes(RECORDS + len(NAME_RECORDS) - RO_END), "padding after the read-only segment")
+    if RECORDS + len(NAME_RECORDS) > SEGMENT_VADDR:
+        sys.exit("the name records do not fit before the executable segment")
+    expect(data, MAPS_CAVE, bytes(len(MAPS_CAVE_CODE)), "padding after patch 1's cave")
+    if MAPS_CAVE + len(MAPS_CAVE_CODE) > SEGMENT_LIMIT:
+        sys.exit("the maps cave does not fit before the next segment")
+    data[RECORDS:RECORDS + len(NAME_RECORDS)] = NAME_RECORDS
+    data[MAPS_CAVE:MAPS_CAVE + len(MAPS_CAVE_CODE)] = MAPS_CAVE_CODE
+    for site in MAPS_APPEND_CALLS:
+        data[site:site + 5] = b"\xe8" + rel32(site, MAPS_CAVE)
+    resize_load(data, 4, RO_VADDR, RO_END, RECORDS + len(NAME_RECORDS))
+    resize_load(data, 5, SEGMENT_VADDR, MAPS_CAVE, MAPS_CAVE + len(MAPS_CAVE_CODE))
+
+
+STAGES = (ORIGINAL, LINKER_ONLY, LINKER_VA_LIST, LINKER_VA_JVM, LINKER_VA_JVM_FPSIMD, PATCHED)
+PATCHES = (patch_linker, patch_va_list_and_gencode, patch_null_env, patch_signal_fpsimd,
+           patch_maps_linker)
 
 
 def main(path):
@@ -441,7 +498,7 @@ def main(path):
     open(path, "wb").write(data)
     print(f"{path}: ARM64 linker for translated code (#67), zero-argument JNI calls and "
           "CheckMachineIR fallback (#29), JNI_ERR for a null JNIEnv**, "
-          "fpsimd_context in ARM64 signal ucontext (#88)")
+          "fpsimd_context in ARM64 signal ucontext (#88), one linker in /proc/self/maps (#94)")
 
 
 if __name__ == "__main__":

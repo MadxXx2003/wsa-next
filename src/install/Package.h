@@ -77,6 +77,10 @@ Result<> LaunchAndroid();
 // labels "Windows Subsystem for Android Settings" and lists nowhere else; starts Android if needed.
 Result<> LaunchAndroidSettings();
 Result<> OpenUri(const std::wstring& uri);  // also an Android app: "wsa://<package>"
+// Hands Windows files to the Android app `package` as Android shares files (#93): WsaClient /share
+// sends it content:// URIs with read access in ACTION_SEND (or SEND_MULTIPLE); starts Android if
+// needed. WsaClient itself tells the user about files of a type the app does not take.
+Result<> ShareWithAndroidApp(const std::wstring& package, const std::vector<std::filesystem::path>& files);
 
 // Smart App Control enforces (Windows starts only signed or well-known programs; WSA's own
 // binaries are unsigned files inside the package, #30).

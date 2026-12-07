@@ -100,6 +100,11 @@
 #define IDS_MI_KEYMAP_FOLDER             11072
 #define IDS_MI_APPS_IN_WINDOWS           11073
 #define IDS_MI_APPS_FOLDER               11074
+#define IDS_MI_ANDROID_DRIVE             11075
+#define IDS_SENDTO_ANDROID_APP           11076
+#define IDS_MI_WINDOWS_DRIVES            11077
+#define IDS_MI_WINDOWS_FOLDERS           11078
+#define IDS_MI_WINDOWS_FOLDER_ADD        11079
 // Buttons and labels
 #define IDS_BTN_INSTALL                  12000
 #define IDS_BTN_UPDATE                   12001
@@ -274,6 +279,8 @@
 #define IDS_APPS_FOLDER_FIELD            15058
 #define IDS_APPS_FOLDER_NONE             15059
 #define IDS_APPS_FOLDER_BAD              15060
+#define IDS_WINDOWS_FOLDER_PICK          15061
+#define IDS_ERR_WINDOWS_FOLDER           15062
 // Installation (core)
 #define IDS_PHASE_CHECKING               16000
 #define IDS_PHASE_DOWNLOAD               16001
@@ -396,6 +403,11 @@
 #define IDS_LOG_APPS_FOLDER_OFF          17083
 #define IDS_LOG_MIC_BLOCKED              17084
 #define IDS_LOG_CAMERA_BLOCKED           17085
+#define IDS_LOG_SENDTO_SHORTCUT          17086
+#define IDS_LOG_WINDOWS_FOLDER_ADDED     17087
+#define IDS_LOG_WINDOWS_FOLDER_REMOVED   17088
+#define IDS_LOG_WINDOWS_DRIVES_ON        17089
+#define IDS_LOG_WINDOWS_DRIVES_OFF       17090
 // Errors (network, files, archives)
 #define IDS_HTTPS_ONLY                   18000
 #define IDS_HTTP_STATUS                  18001
@@ -507,6 +519,7 @@
 #define IDS_APK_UPDATED                  19137
 #define IDS_APK_FILTER                   19138
 #define IDS_APK_NO_ARM64                 19139
+#define IDS_SHARE_NO_APPS                19140
 
 // The apps panel (gui/AppsPanel)
 #define IDS_APPS_TITLE                   19200

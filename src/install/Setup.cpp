@@ -19,7 +19,7 @@ std::optional<std::wstring> SetupProduct() {
     return std::nullopt;
 }
 
-Result<> RemoveThroughSetup(const std::wstring& product, bool everything) {
+Result<> RemoveThroughSetup(const std::wstring& product, bool everything, bool wait) {
     wchar_t system[MAX_PATH]{};
     GetSystemDirectoryW(system, MAX_PATH);
     const std::wstring msiexec = std::format(L"{}\\msiexec.exe", system);
@@ -29,7 +29,14 @@ Result<> RemoveThroughSetup(const std::wstring& product, bool everything) {
     if (!CreateProcessW(msiexec.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, system, &si, &pi))
         return Fail(ErrorText(Text::Get(IDS_CTX_SETUP), GetLastError()));
     CloseHandle(pi.hThread);
+    DWORD code = 0;
+    if (wait) {
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        GetExitCodeProcess(pi.hProcess, &code);
+    }
     CloseHandle(pi.hProcess);
+    // ERROR_SUCCESS_REBOOT_REQUIRED: removed; Virtual Machine Platform ends with the next restart.
+    if (code != ERROR_SUCCESS && code != ERROR_SUCCESS_REBOOT_REQUIRED) return Fail(ErrorText(Text::Get(IDS_CTX_SETUP), code));
     return {};
 }
 

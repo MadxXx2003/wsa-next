@@ -39,6 +39,12 @@ std::filesystem::path PackageDataFolder();
 Result<> CreateAndroidSettingsShortcut(const std::wstring& name, const std::filesystem::path& iconFile, int iconIndex);
 void RemoveAndroidSettingsShortcut();
 
+// "Send to > <name>" for this user (#93): `exe` share, to which Explorer adds the selected files, all
+// of them in one process; WSA-Next then asks for the Android app (gui/ShareMenu.h). An earlier entry
+// (another language) is replaced. Removed by RemoveSendToShortcut, found by target and arguments.
+Result<> CreateSendToShortcut(const std::wstring& name, const std::filesystem::path& exe);
+void RemoveSendToShortcut();
+
 // The Android apps WsaClient keeps records of in Windows (an "Installed apps" entry, a link or file
 // association, an icon in WSA's package data): their package names, read without Android.
 std::vector<std::wstring> AndroidAppTraces();

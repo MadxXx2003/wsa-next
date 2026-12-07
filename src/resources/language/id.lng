@@ -432,6 +432,7 @@
 17066=Disalin ke papan klip: {}
 19138=Aplikasi Android (.apk, .apks, .apkm, .xapk)
 19139=Aplikasi ini tidak memiliki kode native untuk ARM64. Pilih paket yang menyertakan arm64-v8a.
+19140=Windows belum mengenal aplikasi Android apa pun. Jalankan Android sekali, lalu coba lagi.
 19200=Aplikasi Android
 19201=Dipasang oleh Anda
 19202=Bawaan Android
@@ -532,6 +533,8 @@
 11072=Buka folder pemetaan tombol
 11073=Aplikasi Android di menu Start dan Pengaturan
 11074=Folder menu Start untuk aplikasi Android…
+11075=Penyimpanan Android sebagai drive di Windows
+11076=Aplikasi Android
 15049=Keyboard dan mouse di game
 15050=Buka game dan tekan Ctrl+Shift+K: editor pemetaan tombol terbuka di atasnya. Tambahkan tombol, joystick, dan kamera, seret ke kontrol game, lalu tekan satu tombol keyboard untuk masing-masing. Enter menyimpan, Esc membatalkan.\n\nDi dalam game:\nF12 menyalakan dan mematikan pemetaan tombol.\nTombol kamera (terlihat di sudutnya) menyalakan dan mematikan kamera: lalu mouse memutar pandangan.\nTahan Alt untuk mendapatkan kursor saat kamera menyala.\nTombol kiri mouse menyentuh tempat yang ditunjuk kursor.\n\nSetiap game punya pemetaan tombolnya sendiri di folder pemetaan tombol. Pemetaan dari orang lain ditambahkan lewat menu ini (Impor pemetaan tombol).
 15051=Impor pemetaan tombol
@@ -550,3 +553,15 @@
 17083=Entri menu Start aplikasi Android kembali langsung berada di menu Start.
 17084=Windows memblokir mikrofon untuk aplikasi Android. Aktifkan di pengaturan privasi Windows.
 17085=Windows memblokir kamera untuk aplikasi Android. Aktifkan di pengaturan privasi Windows.
+17086=File Windows dikirim ke aplikasi Android lewat Kirim ke > {}
+
+# Windows drives and folders in Android
+11077=Drive Windows di Android
+11078=Folder Windows di Android
+11079=Tambahkan folder…
+15061=Pilih folder untuk Android (muncul di /sdcard/PC)
+15062=Windows tidak menemukan folder {}.
+17087={} ada di Android di {} selama WSA berjalan.
+17088={} tidak lagi ada di Android.
+17089=Drive PC ini ada di Android di /sdcard/PC selama WSA berjalan.
+17090=Drive PC ini tidak lagi ada di Android.

@@ -239,6 +239,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         m_menu.OnMenuSelect(wParam, lParam);
         return 0;
     case WM_INITMENUPOPUP:  // every popup (menu bar, source combo, context menus) is updated as it opens
+        if (reinterpret_cast<HMENU>(wParam) == m_foldersMenu) FillWindowsFolders();
         ApplyMenuState(reinterpret_cast<HMENU>(wParam));
         return 0;
     case WM_MEASUREITEM: {

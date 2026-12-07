@@ -432,6 +432,7 @@
 17066=Panoya kopyalandı: {}
 19138=Android uygulamaları (.apk, .apks, .apkm, .xapk)
 19139=Bu uygulamada ARM64 için yerel kod yok. arm64-v8a içeren bir paket seçin.
+19140=Windows henüz hiçbir Android uygulamasını tanımıyor. Android'i bir kez başlatın, sonra yeniden deneyin.
 19200=Android uygulamaları
 19201=Sizin yükledikleriniz
 19202=Android ile gelenler
@@ -532,6 +533,8 @@
 11072=Tuş eşlemeleri klasörünü aç
 11073=Başlat menüsünde ve Ayarlar'da Android uygulamaları
 11074=Android uygulamaları için Başlat menüsü klasörü…
+11075=Android depolama alanı Windows'ta sürücü olarak
+11076=Android uygulaması
 15049=Oyunlarda klavye ve fare
 15050=Bir oyun açın ve Ctrl+Shift+K tuşlarına basın: oyunun üzerinde tuş eşleme düzenleyicisi açılır. Düğmeler, bir joystick ve bir kamera ekleyin, bunları oyunun kontrollerinin üzerine sürükleyin ve her biri için bir tuşa basın. Enter kaydeder, Esc iptal eder.\n\nOyunda:\nF12 tuş eşlemeyi açar ve kapatır.\nKameranın tuşu (köşesinde gösterilir) kamerayı açar ve kapatır: o zaman fare görüşü döndürür.\nKamera açıkken imleç için Alt tuşunu basılı tutun.\nSol fare düğmesi imlecin gösterdiği yere dokunur.\n\nHer oyunun tuş eşlemeleri klasöründe kendi tuş eşlemesi vardır. Başkasından gelen bir eşleme bu menüden eklenir (Tuş eşleme içe aktar).
 15051=Tuş eşleme içe aktar
@@ -550,3 +553,15 @@
 17083=Android uygulamalarının Başlat menüsü girişleri yeniden doğrudan Başlat menüsünde.
 17084=Windows, Android uygulamaları için mikrofonu engelliyor. Windows gizlilik ayarlarından açın.
 17085=Windows, Android uygulamaları için kamerayı engelliyor. Windows gizlilik ayarlarından açın.
+17086=Windows dosyaları Gönder > {} ile Android uygulamalarına gider
+
+# Windows drives and folders in Android
+11077=Android'de Windows sürücüleri
+11078=Android'de Windows klasörleri
+11079=Klasör ekle…
+15061=Android için bir klasör seçin (/sdcard/PC içinde görünür)
+15062=Windows {} klasörünü bulamıyor.
+17087={}, WSA çalıştığı sürece Android'de {} konumunda.
+17088={} artık Android'de değil.
+17089=Bu bilgisayarın sürücüleri, WSA çalıştığı sürece Android'de /sdcard/PC içinde.
+17090=Bu bilgisayarın sürücüleri artık Android'de değil.

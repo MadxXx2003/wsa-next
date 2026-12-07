@@ -432,6 +432,7 @@
 17066=Gekopieerd naar het klembord: {}
 19138=Android-apps (.apk, .apks, .apkm, .xapk)
 19139=Deze app bevat geen native code voor ARM64. Kies een pakket met arm64-v8a.
+19140=Windows kent nog geen Android-apps. Start Android één keer en probeer het opnieuw.
 19200=Android-apps
 19201=Door jou geïnstalleerd
 19202=Meegeleverd met Android
@@ -532,6 +533,8 @@
 11072=Map met toetstoewijzingen openen
 11073=Android-apps in het startmenu en in Instellingen
 11074=Startmenumap voor Android-apps…
+11075=Android-opslag als station in Windows
+11076=Android-app
 15049=Toetsenbord en muis in games
 15050=Open een game en druk op Ctrl+Shift+K: de editor van de toetstoewijzing opent boven de game. Voeg knoppen, een joystick en een camera toe, sleep ze op de bediening van de game en druk voor elk een toets. Enter slaat op, Esc annuleert.\n\nIn de game:\nF12 zet de toetstoewijzing aan en uit.\nDe toets van de camera (in de hoek ervan) zet de camera aan en uit: dan draait de muis het beeld.\nHoud Alt ingedrukt voor de cursor terwijl de camera aan staat.\nDe linkermuisknop tikt waar de cursor wijst.\n\nElke game heeft een eigen toetstoewijzing in de map met toetstoewijzingen. Een toewijzing van iemand anders komt binnen via dit menu (Een toetstoewijzing importeren).
 15051=Een toetstoewijzing importeren
@@ -550,3 +553,15 @@
 17083=De startmenu-items van Android-apps staan weer direct in het startmenu.
 17084=Windows blokkeert de microfoon voor Android-apps. Zet hem aan in de privacyinstellingen van Windows.
 17085=Windows blokkeert de camera voor Android-apps. Zet hem aan in de privacyinstellingen van Windows.
+17086=Windows-bestanden gaan naar Android-apps via Kopiëren naar > {}
+
+# Windows drives and folders in Android
+11077=Windows-stations in Android
+11078=Windows-mappen in Android
+11079=Een map toevoegen…
+15061=Kies een map voor Android (die verschijnt in /sdcard/PC)
+15062=Windows kan de map {} niet vinden.
+17087={} staat in Android op {} zolang WSA draait.
+17088={} staat niet meer in Android.
+17089=De stations van deze pc staan in Android op /sdcard/PC zolang WSA draait.
+17090=De stations van deze pc staan niet meer in Android.

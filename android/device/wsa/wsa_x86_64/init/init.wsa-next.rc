@@ -7,3 +7,10 @@
 # parsed later, so this action runs second.
 on init && property:ro.debuggable=1
     stop console
+
+# The device's serial number, its own for every installation: WSA-Next on Windows derives it from
+# a random seed DPAPI keeps for the Windows user and hands it to wsa-elevated (elevate/protocol.h,
+# "WSID"), which keeps it in persist.wsa.serialno. ro.serialno takes it once per start: from the
+# stored value early in the start, or on the very first start as soon as the host hands it over.
+on property:persist.wsa.serialno=*
+    setprop ro.serialno ${persist.wsa.serialno}

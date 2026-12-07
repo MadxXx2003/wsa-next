@@ -18,6 +18,11 @@ init_daemon_domain(wsa_elevated)
 # The elevation bridge on Windows connects to the daemon (vsock port "WSEV").
 allow wsa_elevated self:vsock_socket { create bind listen accept read write getattr getopt setopt shutdown };
 
+# The device's serial number from the Windows host (vsock port "WSID"): kept in
+# persist.wsa.serialno, from which init sets ro.serialno (init.wsa-next.rc).
+system_internal_prop(wsa_identity_prop)
+set_prop(wsa_elevated, wsa_identity_prop)
+
 # Apps ask on the socket init creates; who they are comes from the kernel (SO_PEERCRED).
 allow wsa_elevated self:unix_stream_socket { accept listen read write getattr getopt shutdown };
 allow wsa_elevated packages_list_file:file r_file_perms;

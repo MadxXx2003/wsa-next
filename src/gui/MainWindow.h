@@ -127,6 +127,8 @@ private:
     void PickApk();                 // File > Install Android app
     void ImportKeymap();            // Android > Keys and mouse in games > Import a key map
     void EditAppsFolder();          // Android > Start menu folder for Android apps (#53)
+    void AddWindowsFolder();        // Android > Windows folders in Android > Add a folder
+    void FillWindowsFolders();      // that submenu, filled as it opens: one item per folder
     void OpenApk(const std::wstring& file);  // "WSA-Next.exe open-apk <file>" as a process of its own
     void DroppedFiles(HDROP drop);  // files dropped on the window
     void BackupData();              // File > Back up Android data
@@ -167,7 +169,8 @@ private:
     Fonts m_fonts;
     Tooltip m_tips{m_fonts};  // the whole text of what the cards show cut short
     MenuBar m_menu{m_fonts};
-    HMENU m_sourceMenu = nullptr, m_logMenu = nullptr, m_appMenu = nullptr;
+    HMENU m_sourceMenu = nullptr, m_logMenu = nullptr, m_appMenu = nullptr, m_foldersMenu = nullptr;
+    std::vector<std::wstring> m_folderItems;  // the folders of m_foldersMenu, by CmdWindowsFolderFirst + index
     std::vector<Text::Language> m_languages;
     AccelHandle m_accel;
     IconHandle m_icon, m_smallIcon;

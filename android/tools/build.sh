@@ -84,8 +84,10 @@ done
 
 # Google's ARM64 translator (vendor/ndk_translation, fetch_gms.sh step 4): translated code that
 # opens the host linker gets the ARM64 linker (#67); zero-argument JNI calls and CheckMachineIR
-# failures no longer abort (#29); JavaVM calls with a null JNIEnv** get JNI_ERR, as in ART. A
-# patched file is left as it is; a translator the patches were not made for stops the build.
+# failures no longer abort (#29); JavaVM calls with a null JNIEnv** get JNI_ERR, as in ART; ARM64
+# signal handlers get an fpsimd_context (#88); the guest's /proc/self/maps shows only the ARM64
+# linker (#94). A patched file is left as it is; a translator the patches were not made for stops
+# the build.
 NDK_TRANSLATION=$AOSP/vendor/ndk_translation/system/lib64/libndk_translation.so
 if [[ -f $NDK_TRANSLATION ]]; then
     ndk_patch=$(python3 "$REPO/tools/patch-ndk-translation.py" "$NDK_TRANSLATION")  # set -e stops here

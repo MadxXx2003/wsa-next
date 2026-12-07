@@ -93,6 +93,9 @@
     <ClCompile Include="src\app\SetupActions.cpp" />
     <ClCompile Include="src\install\Setup.cpp" />
     <ClCompile Include="src\host\Registration.cpp" />
+    <ClCompile Include="src\host\Identity.cpp" />
+    <ClCompile Include="src\host\Folders.cpp" />
+    <ClCompile Include="src\host\Share.cpp" />
     <ClCompile Include="src\host\Tray.cpp" />
     <ClCompile Include="src\host\LastWindow.cpp" />
     <ClCompile Include="src\biometrics\ElevationBridge.cpp" />
@@ -141,6 +144,7 @@
     <ClCompile Include="src\host\Updates.cpp" />
     <ClCompile Include="src\gui\Dialogs.cpp" />
     <ClCompile Include="src\gui\ApkDialog.cpp" />
+    <ClCompile Include="src\gui\ShareMenu.cpp" />
     <ClCompile Include="src\gui\AppsPanel.cpp" />
     <ClCompile Include="src\gui\Accessibility.cpp" />
     <ClCompile Include="src\gui\Tooltip.cpp" />
@@ -196,6 +200,9 @@
     <ClInclude Include="src\app\SetupActions.h" />
     <ClInclude Include="src\install\Setup.h" />
     <ClInclude Include="src\host\Registration.h" />
+    <ClInclude Include="src\host\Identity.h" />
+    <ClInclude Include="src\host\Folders.h" />
+    <ClInclude Include="src\host\Share.h" />
     <ClInclude Include="src\host\Tray.h" />
     <ClInclude Include="src\host\LastWindow.h" />
     <ClInclude Include="src\biometrics\ElevationBridge.h" />
@@ -248,6 +255,7 @@
     <ClInclude Include="src\host\Updates.h" />
     <ClInclude Include="src\gui\Dialogs.h" />
     <ClInclude Include="src\gui\ApkDialog.h" />
+    <ClInclude Include="src\gui\ShareMenu.h" />
     <ClInclude Include="src\gui\AppsPanel.h" />
     <ClInclude Include="src\gui\Accessibility.h" />
     <ClInclude Include="src\gui\Tooltip.h" />

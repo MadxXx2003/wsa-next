@@ -69,10 +69,15 @@ enum Command : UINT {
     CmdKeymapFolder,        // ... > Open the key maps folder
     CmdAppsInWindows,       // Android > Android apps in the Start menu and Settings (Host::SetAppsInWindows, #51)
     CmdAppsFolder,          // Android > Start menu folder for Android apps (Host::SetAppsFolder, #53)
+    CmdAndroidDrive,        // Android > Android's storage as a drive in Windows (Host::SetAndroidDrive, #90)
+    CmdWindowsDrives,       // Android > Windows drives in Android (Host::SetWindowsDrives, host/Folders.h)
+    CmdWindowsFolderAdd,    // Android > Windows folders in Android > Add a folder (Host::AddWindowsFolder)
     CmdLanguageAuto = 1100, CmdLanguageFirst,  // View > language: automatic, then one per available language
     CmdLanguageLast = 1199,
+    CmdWindowsFolderFirst = 1200,  // ... > Windows folders in Android: one per folder shared (a click removes it)
+    CmdWindowsFolderLast = 1263,
 };
-static_assert(CmdAppsFolder < CmdLanguageAuto);
+static_assert(CmdWindowsFolderAdd < CmdLanguageAuto);
 inline constexpr int kIdLog = 2001;
 inline constexpr int kIdApps = 2002;
 

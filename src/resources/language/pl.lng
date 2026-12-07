@@ -432,6 +432,7 @@
 17066=Skopiowano do schowka: {}
 19138=Aplikacje Androida (.apk, .apks, .apkm, .xapk)
 19139=Ta aplikacja nie zawiera kodu natywnego dla ARM64. Wybierz pakiet zawierający arm64-v8a.
+19140=Windows nie zna jeszcze żadnych aplikacji Androida. Uruchom raz Androida i spróbuj ponownie.
 19200=Aplikacje Androida
 19201=Zainstalowane przez Ciebie
 19202=Wbudowane w Androida
@@ -532,6 +533,8 @@
 11072=Otwórz folder mapowań klawiszy
 11073=Aplikacje Androida w menu Start i Ustawieniach
 11074=Folder w menu Start dla aplikacji Androida…
+11075=Pamięć Androida jako dysk w Windows
+11076=Aplikacja Androida
 15049=Klawiatura i mysz w grach
 15050=Otwórz grę i naciśnij Ctrl+Shift+K: nad grą otworzy się edytor mapowania klawiszy. Dodaj przyciski, joystick i kamerę, przeciągnij je na przyciski gry i każdemu przypisz klawisz. Enter zapisuje, Esc anuluje.\n\nW grze:\nF12 włącza i wyłącza mapowanie klawiszy.\nKlawisz kamery (widać go w jej rogu) włącza i wyłącza kamerę: wtedy mysz obraca widok.\nPrzytrzymaj Alt, żeby mieć kursor przy włączonej kamerze.\nLewy przycisk myszy dotyka tam, gdzie wskazuje kursor.\n\nKażda gra ma własne mapowanie klawiszy w folderze mapowań. Mapowanie od kogoś innego dodasz w tym menu (Importuj mapowanie klawiszy).
 15051=Importuj mapowanie klawiszy
@@ -550,3 +553,15 @@
 17083=Wpisy menu Start aplikacji Androida są znowu bezpośrednio w menu Start.
 17084=Windows blokuje mikrofon dla aplikacji Androida. Włącz go w ustawieniach prywatności Windows.
 17085=Windows blokuje kamerę dla aplikacji Androida. Włącz ją w ustawieniach prywatności Windows.
+17086=Pliki z Windows trafiają do aplikacji Androida przez Wyślij do > {}
+
+# Windows drives and folders in Android
+11077=Dyski Windows w Androidzie
+11078=Foldery Windows w Androidzie
+11079=Dodaj folder…
+15061=Wybierz folder dla Androida (pojawi się w /sdcard/PC)
+15062=Windows nie znajduje folderu {}.
+17087={} jest w Androidzie jako {}, gdy działa WSA.
+17088={} nie jest już w Androidzie.
+17089=Dyski tego komputera są w Androidzie w /sdcard/PC, gdy działa WSA.
+17090=Dysków tego komputera nie ma już w Androidzie.

@@ -432,6 +432,7 @@
 17066=Copié dans le Presse-papiers : {}
 19138=Applications Android (.apk, .apks, .apkm, .xapk)
 19139=Cette application ne contient pas de code natif pour ARM64. Choisissez un paquet qui inclut arm64-v8a.
+19140=Windows ne connaît encore aucune application Android. Démarrez Android une fois, puis réessayez.
 19200=Applications Android
 19201=Installées par vous
 19202=Fournies avec Android
@@ -532,6 +533,8 @@
 11072=Ouvrir le dossier des mappages des touches
 11073=Applications Android dans le menu Démarrer et les Paramètres
 11074=Dossier du menu Démarrer pour les applications Android…
+11075=Stockage Android comme lecteur dans Windows
+11076=Application Android
 15049=Clavier et souris dans les jeux
 15050=Ouvrez un jeu et appuyez sur Ctrl+Shift+K : l’éditeur du mappage des touches s’ouvre par-dessus. Ajoutez des boutons, un joystick et une caméra, faites-les glisser sur les commandes du jeu et appuyez sur une touche pour chacun. Entrée enregistre, Échap annule.\n\nEn jeu :\nF12 active et désactive le mappage des touches.\nLa touche de la caméra (affichée dans son coin) active et désactive la caméra : la souris tourne alors la vue.\nMaintenez Alt pour avoir le curseur quand la caméra est activée.\nLe bouton gauche de la souris touche là où pointe le curseur.\n\nChaque jeu a son propre mappage des touches dans le dossier des mappages. Un mappage venant de quelqu’un d’autre s’ajoute depuis ce menu (Importer un mappage des touches).
 15051=Importer un mappage des touches
@@ -550,3 +553,15 @@
 17083=Les entrées du menu Démarrer des applications Android sont de nouveau directement dans le menu Démarrer.
 17084=Windows bloque le microphone pour les applications Android. Activez-le dans les paramètres de confidentialité de Windows.
 17085=Windows bloque la caméra pour les applications Android. Activez-la dans les paramètres de confidentialité de Windows.
+17086=Les fichiers Windows vont aux applications Android par Envoyer vers > {}
+
+# Windows drives and folders in Android
+11077=Lecteurs Windows dans Android
+11078=Dossiers Windows dans Android
+11079=Ajouter un dossier…
+15061=Choisissez un dossier pour Android (il apparaît dans /sdcard/PC)
+15062=Windows ne trouve pas le dossier {}.
+17087={} est dans Android sous {} tant que WSA fonctionne.
+17088={} n'est plus dans Android.
+17089=Les lecteurs de ce PC sont dans Android sous /sdcard/PC tant que WSA fonctionne.
+17090=Les lecteurs de ce PC ne sont plus dans Android.

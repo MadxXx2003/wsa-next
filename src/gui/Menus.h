@@ -30,6 +30,7 @@ public:
     // blank: an empty row as high as an item (evens up the columns of a long menu);
     // column: it starts a new column.
     void AddSeparator(HMENU menu, bool blank = false, bool column = false);
+    void Clear(HMENU menu);  // removes every item of `menu` (no submenus in it), to fill it again
     void Remeasure();  // after a DPI change (Windows caches owner-draw item sizes)
     void Reset();      // drops every menu (language or theme switch); build them again afterwards
 

@@ -17,9 +17,11 @@ namespace WN::Install {
 // The product code of the installed WSA-Next Setup, if any.
 std::optional<std::wstring> SetupProduct();
 
-// Starts the removal through Windows Installer (msiexec /x, a progress bar only) and returns at
-// once: the caller ends, so that its executable is not in use when Windows Installer removes it.
-// `everything`: also the Android apps and their data (Setup's REMOVEDATA).
-Result<> RemoveThroughSetup(const std::wstring& product, bool everything);
+// Removal through Windows Installer (msiexec /x, a progress bar only). `wait` false: returns at
+// once, and the caller ends, so that its executable is not in use when Windows Installer removes
+// it. `wait` true (a caller outside the folder Setup removes): returns when the removal has ended,
+// so that a script's next command finds WSA-Next gone. `everything`: also the Android apps and
+// their data (Setup's REMOVEDATA).
+Result<> RemoveThroughSetup(const std::wstring& product, bool everything, bool wait);
 
 }  // namespace WN::Install

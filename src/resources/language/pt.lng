@@ -432,6 +432,7 @@
 17066=Copiado para a área de transferência: {}
 19138=Apps Android (.apk, .apks, .apkm, .xapk)
 19139=Este aplicativo não contém código nativo para ARM64. Escolha um pacote que inclua arm64-v8a.
+19140=O Windows ainda não conhece nenhum app Android. Inicie o Android uma vez e tente de novo.
 19200=Apps Android
 19201=Instalados por você
 19202=Vieram com o Android
@@ -532,6 +533,8 @@
 11072=Abrir a pasta de mapeamentos de teclas
 11073=Aplicativos Android no menu Iniciar e nas Configurações
 11074=Pasta do menu Iniciar para aplicativos Android…
+11075=Armazenamento do Android como unidade no Windows
+11076=Aplicativo Android
 15049=Teclado e mouse em jogos
 15050=Abra um jogo e pressione Ctrl+Shift+K: o editor do mapeamento de teclas abre sobre ele. Adicione botões, um joystick e uma câmera, arraste-os sobre os controles do jogo e pressione uma tecla para cada um. Enter salva, Esc cancela.\n\nNo jogo:\nF12 liga e desliga o mapeamento de teclas.\nA tecla da câmera (no canto dela) liga e desliga a câmera: então o mouse gira a visão.\nSegure Alt para ter o cursor com a câmera ligada.\nO botão esquerdo do mouse toca onde o cursor aponta.\n\nCada jogo tem seu próprio mapeamento de teclas na pasta de mapeamentos. Um mapeamento de outra pessoa entra por este menu (Importar um mapeamento de teclas).
 15051=Importar um mapeamento de teclas
@@ -550,3 +553,15 @@
 17083=As entradas do menu Iniciar dos aplicativos Android voltaram a ficar diretamente no menu Iniciar.
 17084=O Windows bloqueia o microfone para os aplicativos Android. Ative-o nas configurações de privacidade do Windows.
 17085=O Windows bloqueia a câmera para os aplicativos Android. Ative-a nas configurações de privacidade do Windows.
+17086=Os arquivos do Windows vão para apps Android por Enviar para > {}
+
+# Windows drives and folders in Android
+11077=Unidades do Windows no Android
+11078=Pastas do Windows no Android
+11079=Adicionar uma pasta…
+15061=Escolha uma pasta para o Android (ela aparece em /sdcard/PC)
+15062=O Windows não encontra a pasta {}.
+17087={} está no Android em {} enquanto o WSA estiver em execução.
+17088={} não está mais no Android.
+17089=As unidades deste PC estão no Android em /sdcard/PC enquanto o WSA estiver em execução.
+17090=As unidades deste PC não estão mais no Android.

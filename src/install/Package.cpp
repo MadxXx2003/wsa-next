@@ -9,6 +9,7 @@
 #include <Windows.h>
 #include <ShlObj.h>
 #include <RestartManager.h>
+#include <algorithm>
 #pragma comment(lib, "rstrtmgr.lib")
 #include <sddl.h>
 #include <shellapi.h>
@@ -635,6 +636,39 @@ Result<> StartAndroid() {
         const DWORD error = GetLastError();
         if (error == ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION) return Fail(Text::Get(IDS_SAC_BLOCKED));
         return Fail(ErrorText(Text::Format(IDS_CTX_OPEN, L"wsa://system"), error));
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return {};
+}
+
+Result<> ShareWithAndroidApp(const std::wstring& package, const std::vector<fs::path>& files) {
+    // A package name only (letters, digits, '_' and single dots): it goes on WsaClient's command line.
+    const bool valid = !package.empty() && package.size() <= 255 && package.front() != L'.' && package.back() != L'.' &&
+                       package.find(L"..") == std::wstring::npos && std::ranges::all_of(package, [](wchar_t c) {
+                           return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L'_' || c == L'.';
+                       });
+    if (!valid || files.empty()) return Fail(Text::Get(IDS_UNKNOWN_ERROR));
+    if (VirtualizationOffInFirmware()) return Fail(Text::Get(IDS_VIRT_OFF));
+    const fs::path client = WsaClientAlias();
+    if (client.empty()) return Fail(Text::Get(IDS_APK_NO_WSA));
+    // WsaClient /share <package> <file>...: Android gets content://com.microsoft.windows.content.provider
+    // URIs with read access in ACTION_SEND (ACTION_SEND_MULTIPLE for several), WSA's own file sharing;
+    // WsaClient asks the app which file types it takes and tells the user about the ones it does not.
+    std::wstring command = std::format(L"\"{}\" /share {}", client.wstring(), package);
+    for (const fs::path& file : files) {
+        std::error_code ec;
+        const fs::path full = fs::absolute(file, ec);
+        if (ec || !fs::is_regular_file(full, ec)) return Fail(ErrorText(file.wstring(), ERROR_FILE_NOT_FOUND));
+        command += std::format(L" \"{}\"", full.wstring());  // file names hold no quotes
+    }
+    if (command.size() >= 32767) return Fail(ErrorText(Text::Format(IDS_CTX_OPEN, L"/share"), ERROR_FILENAME_EXCED_RANGE));
+    STARTUPINFOW si{sizeof si};
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(client.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        const DWORD error = GetLastError();
+        if (error == ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION) return Fail(Text::Get(IDS_SAC_BLOCKED));
+        return Fail(ErrorText(Text::Format(IDS_CTX_OPEN, L"/share"), error));
     }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
