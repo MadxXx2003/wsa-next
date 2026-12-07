@@ -140,9 +140,10 @@ void LogNciPacket(const char* direction, std::span<const std::uint8_t> packet) {
     const std::uint8_t opcode = packet[1] & 0x3F;
     if (messageType == WN::Nfc::Nci::kMessageData) {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "%s NCI DATA conn=%u pbf=%u payload=%u",
+                            "%s NCI DATA conn=%u pbf=%u rfu=%u payload=%u",
                             direction, static_cast<unsigned>(groupOrConnection),
                             static_cast<unsigned>((packet[0] & 0x10) != 0),
+                            static_cast<unsigned>(packet[1]),
                             static_cast<unsigned>(packet[2]));
     } else {
         char bytes[3 * 32 + 1]{};
@@ -160,6 +161,36 @@ void LogNciPacket(const char* direction, std::span<const std::uint8_t> packet) {
                             static_cast<unsigned>(groupOrConnection),
                             static_cast<unsigned>(opcode), static_cast<unsigned>(packet[2]),
                             bytes, packet.size() > count ? " ..." : "");
+
+        if (messageType == WN::Nfc::Nci::kMessageNotification &&
+            groupOrConnection == WN::Nfc::Nci::kRfGroup &&
+            opcode == WN::Nfc::Nci::kRfIntfActivated && packet[2] >= 6) {
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                "%s RF_INTF_ACTIVATED: discovery_id=%u interface=0x%02X protocol=0x%02X max_data=%u initial_credits=%u",
+                                direction, static_cast<unsigned>(packet[3]),
+                                static_cast<unsigned>(packet[4]),
+                                static_cast<unsigned>(packet[5]),
+                                static_cast<unsigned>(packet[7]),
+                                static_cast<unsigned>(packet[8]));
+        } else if (messageType == WN::Nfc::Nci::kMessageNotification &&
+                   groupOrConnection == WN::Nfc::Nci::kCoreGroup &&
+                   opcode == WN::Nfc::Nci::kCoreConnCredits && packet[2] >= 1) {
+            const std::size_t entries = packet[3];
+            if (packet[2] == 1 + entries * 2) {
+                for (std::size_t i = 0; i < entries; ++i) {
+                    const std::size_t offset = 4 + i * 2;
+                    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                        "%s CORE_CONN_CREDITS: conn=%u credits=%u",
+                                        direction,
+                                        static_cast<unsigned>(packet[offset] & 0x0F),
+                                        static_cast<unsigned>(packet[offset + 1]));
+                }
+            } else {
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "%s malformed CORE_CONN_CREDITS_NTF: length=%u entries=%zu",
+                                    direction, static_cast<unsigned>(packet[2]), entries);
+            }
+        }
     }
 }
 
@@ -1155,7 +1186,24 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
 
 void WsaNfc::HandleData(const PacketView& packet) {
     using namespace WN::Nfc::Nci;
-    if (!mActivated.load() || packet.groupOrConnection != 0) return;
+    if (!mActivated.load() || packet.groupOrConnection != 0) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "NCI DATA ignored: activated=%u conn=%u payload=%zu",
+                            mActivated.load() ? 1u : 0u,
+                            static_cast<unsigned>(packet.groupOrConnection),
+                            packet.payload.size());
+        return;
+    }
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "NCI DATA accepted: conn=%u pbf=%u payload=%zu",
+                        static_cast<unsigned>(packet.groupOrConnection),
+                        packet.moreFragments ? 1u : 0u, packet.payload.size());
+
+    // Each accepted DATA packet consumes one host credit. Return it as soon as
+    // this packet has been received and the receive buffer is reusable, even if
+    // the payload later fails APDU-chain validation.
+    SendNci(ConnectionCreditsNotification(packet.groupOrConnection, 1));
 
     std::vector<std::uint8_t> apdu;
     WN::Nfc::Nci::ReassemblyResult result;
@@ -1166,17 +1214,18 @@ void WsaNfc::HandleData(const PacketView& packet) {
     if (result != WN::Nfc::Nci::ReassemblyResult::Incomplete &&
         result != WN::Nfc::Nci::ReassemblyResult::Complete) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                            "Discarded invalid or oversized NCI data chain");
+                            "Discarded invalid or oversized NCI data chain; receive credit returned");
         return;
     }
 
-    // A credit is consumed for every NCI data packet, not for every complete
-    // APDU. Return it immediately so a multi-packet APDU can continue past the
-    // initial credit advertised in RF_INTF_ACTIVATED_NTF.
-    const std::array<std::uint8_t, 3> credit{0x01, 0x00, 0x01};
-    SendNci(Control(kMessageNotification, kCoreGroup, kCoreConnCredits, credit));
-
-    if (result == WN::Nfc::Nci::ReassemblyResult::Incomplete) return;
+    if (result == WN::Nfc::Nci::ReassemblyResult::Incomplete) {
+        __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
+                            "NCI DATA chain incomplete; buffered=%zu",
+                            mPendingData.buffered());
+        return;
+    }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "NCI DATA APDU reassembled: bytes=%zu", apdu.size());
 
     bool queued = false;
     {
