@@ -3,53 +3,103 @@ param(
     [Parameter(Mandatory, Position = 0)][string]$InputVhdx,
     [Parameter(Mandatory, Position = 1)][string]$HalBinary,
     [Parameter(Mandatory, Position = 2)][string]$OutputVhdx,
-    [string]$Msys2Root = $env:MSYS2_ROOT
+    [string]$WslDistro = 'Ubuntu'
 )
+
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-function Resolve-MsysPath([string]$Path) {
-    $resolved = (Resolve-Path -LiteralPath $Path).Path
-    $converted = & $script:Cygpath -u $resolved
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($converted)) { throw "Could not convert path: $resolved" }
-    return $converted.Trim()
-}
-if (-not $Msys2Root) {
-    foreach ($candidate in @('C:\msys64', 'C:\tools\msys64', "$env:ProgramFiles\MSYS2")) {
-        if (Test-Path (Join-Path $candidate 'usr\bin\bash.exe')) { $Msys2Root = $candidate; break }
+
+function ConvertTo-WslPath {
+    param([Parameter(Mandatory)][string]$WindowsPath)
+
+    $converted = & wsl.exe --distribution $WslDistro --exec /usr/bin/wslpath -a -u $WindowsPath
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($converted -join ''))) {
+        throw "WSL could not convert Windows path: $WindowsPath"
     }
+    return ($converted -join '').Trim()
 }
-if (-not $Msys2Root) { throw 'MSYS2 not found. Set -Msys2Root or MSYS2_ROOT.' }
-$bash = Join-Path $Msys2Root 'usr\bin\bash.exe'
-$script:Cygpath = Join-Path $Msys2Root 'usr\bin\cygpath.exe'
-$injector = Join-Path $PSScriptRoot 'inject-nfc-hal.sh'
-foreach ($path in @($bash, $script:Cygpath, $injector)) {
-    if (-not (Test-Path -LiteralPath $path)) { throw "Required file not found: $path" }
-}
+
+# Resolve inputs before crossing the Windows/WSL boundary.
 foreach ($path in @($InputVhdx, $HalBinary)) {
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Input file not found: $path" }
-}
-$inputFull = (Resolve-Path -LiteralPath $InputVhdx).Path
-$outputFull = [IO.Path]::GetFullPath($OutputVhdx)
-if ($inputFull -ieq $outputFull) { throw 'Output VHDX must differ from input; in-place modification is refused.' }
-New-Item -ItemType Directory -Path (Split-Path -Parent $outputFull) -Force | Out-Null
-$env:MSYSTEM = 'UCRT64'
-$env:CHERE_INVOKING = '1'
-$env:NFC_INJECT_SCRIPT = Resolve-MsysPath $injector
-$env:NFC_INPUT_VHDX = Resolve-MsysPath $inputFull
-$env:NFC_HAL_BINARY = Resolve-MsysPath $HalBinary
-$env:NFC_OUTPUT_VHDX = (& $script:Cygpath -u $outputFull).Trim()
-if ($LASTEXITCODE -ne 0 -or -not $env:NFC_OUTPUT_VHDX) { throw 'Could not convert output path for MSYS2.' }
-$preflight = @'
-set -e
-for tool in qemu-img debugfs e2fsck dumpe2fs resize2fs python3; do
-    command -v "$tool" >/dev/null || {
-        echo "Missing MSYS2 tool: $tool" >&2
-        echo "Install: pacman -S --needed e2fsprogs mingw-w64-ucrt-x86_64-qemu-image-util mingw-w64-ucrt-x86_64-python" >&2
-        exit 2
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "Required input file not found: $path"
     }
+}
+
+$inputFull = (Resolve-Path -LiteralPath $InputVhdx).Path
+$halFull = (Resolve-Path -LiteralPath $HalBinary).Path
+$outputFull = [IO.Path]::GetFullPath($OutputVhdx)
+
+if ($inputFull -ieq $outputFull) {
+    throw 'Output VHDX must differ from input; in-place modification is refused.'
+}
+if (Test-Path -LiteralPath $outputFull) {
+    throw "Output already exists; refusing to overwrite it: $outputFull"
+}
+
+$outputDirectory = Split-Path -Parent $outputFull
+if (-not $outputDirectory) { $outputDirectory = (Get-Location).Path }
+New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+
+$injector = Join-Path $PSScriptRoot 'inject-nfc-hal.sh'
+if (-not (Test-Path -LiteralPath $injector -PathType Leaf)) {
+    throw "Linux injector not found: $injector"
+}
+
+$inputWsl = ConvertTo-WslPath $inputFull
+$halWsl = ConvertTo-WslPath $halFull
+$outputWsl = ConvertTo-WslPath $outputFull
+$injectorWsl = ConvertTo-WslPath $injector
+
+Write-Host "WSL distribution : $WslDistro"
+Write-Host "Input VHDX       : $inputFull"
+Write-Host "NFC HAL          : $halFull"
+Write-Host "Output VHDX      : $outputFull"
+Write-Host ''
+Write-Host 'Running the existing Linux image-injection workflow under WSL2...'
+
+# Keep the original inject-nfc-hal.sh pipeline intact:
+#   VHDX -> temporary raw ext4 image -> debugfs/e2fsck edits -> dynamic VHDX.
+# The raw image lives in WSL's temporary directory, not beside the source VHDX.
+# No wsl --mount is needed for this conversion-based workflow.
+$wslCommand = @'
+set -Eeuo pipefail
+
+kernel=$(/bin/uname -r)
+case "$kernel" in
+    *microsoft-standard-WSL2*) ;;
+    *)
+        echo "The selected distribution is not running under WSL2 (kernel: $kernel)." >&2
+        exit 2
+        ;;
+esac
+
+for tool in qemu-img debugfs e2fsck dumpe2fs resize2fs python3 awk grep sed truncate mktemp; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "Missing WSL tool: $tool" >&2
+        if [ "$tool" = qemu-img ]; then
+            echo "On Ubuntu, install it with: apt-get update && apt-get install qemu-utils" >&2
+        elif [ "$tool" = debugfs ] || [ "$tool" = e2fsck ] || [ "$tool" = dumpe2fs ] || [ "$tool" = resize2fs ]; then
+            echo "On Ubuntu, install it with: apt-get install e2fsprogs" >&2
+        fi
+        exit 2
+    fi
 done
-exec bash "$NFC_INJECT_SCRIPT" "$NFC_INPUT_VHDX" "$NFC_HAL_BINARY" "$NFC_OUTPUT_VHDX"
+
+exec bash "$1" "$2" "$3" "$4"
 '@
-& $bash -lc $preflight
-if ($LASTEXITCODE -ne 0) { throw "NFC HAL injection failed (MSYS2 exit code $LASTEXITCODE)." }
+
+# bash -c assigns the first argument after the command string to $0;
+# the four paths therefore arrive as $1..$4, preserving spaces safely.
+& wsl.exe --distribution $WslDistro --exec /bin/bash -lc $wslCommand _ $injectorWsl $inputWsl $halWsl $outputWsl
+$exitCode = $LASTEXITCODE
+if ($exitCode -ne 0) {
+    throw "NFC HAL injection failed in WSL (exit code $exitCode). The source VHDX was not used as the output."
+}
+
+if (-not (Test-Path -LiteralPath $outputFull -PathType Leaf)) {
+    throw "WSL returned success but the output VHDX was not created: $outputFull"
+}
+
+Write-Host ''
 Write-Host "Created patched image: $outputFull"
