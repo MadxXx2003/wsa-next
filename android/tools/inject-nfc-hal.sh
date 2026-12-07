@@ -3,7 +3,7 @@
 # Inject the standalone NFC HAL into an existing Android 15 system_ext VHDX.
 # This avoids rebuilding AOSP: only the small system_ext image is edited.
 #
-# Usage: inject-nfc-hal.sh <system_ext.vhdx> <android.hardware.nfc-service.wsa> <output.vhdx>
+# Usage: inject-nfc-hal.sh <system_ext.vhdx> <android.hardware.nfc-service.wsa> <output.vhdx> [--reinject]
 set -euo pipefail
 
 INPUT=${1:?system_ext.vhdx input is required}
