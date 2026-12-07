@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory, Position = 0)][string]$InputVhdx,
     [Parameter(Mandatory, Position = 1)][string]$HalBinary,
     [Parameter(Mandatory, Position = 2)][string]$OutputVhdx,
-    [string]$WslDistro = 'Ubuntu'
+    [string]$WslDistro = 'Ubuntu',
+    [switch]$Reinject
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +51,7 @@ $inputWsl = ConvertTo-WslPath $inputFull
 $halWsl = ConvertTo-WslPath $halFull
 $outputWsl = ConvertTo-WslPath $outputFull
 $injectorWsl = ConvertTo-WslPath $injector
+$reinjectMode = if ($Reinject) { '--reinject' } else { '--no-reinject' }
 
 Write-Host "WSL distribution : $WslDistro"
 Write-Host "Input VHDX       : $inputFull"
@@ -57,6 +59,11 @@ Write-Host "NFC HAL          : $halFull"
 Write-Host "Output VHDX      : $outputFull"
 Write-Host ''
 Write-Host 'Running the existing Linux image-injection workflow under WSL2...'
+if ($Reinject) {
+    Write-Host 'Reinjection : explicitly enabled; the Linux preflight will check existing NFC markers.'
+} else {
+    Write-Host 'Reinjection : disabled; an existing or partial NFC injection will stop the run.'
+}
 
 # Keep the original inject-nfc-hal.sh pipeline intact:
 #   VHDX -> temporary raw ext4 image -> debugfs/e2fsck edits -> dynamic VHDX.
@@ -86,12 +93,12 @@ for tool in qemu-img debugfs e2fsck dumpe2fs resize2fs python3 awk grep sed trun
     fi
 done
 
-exec bash "$1" "$2" "$3" "$4"
+exec bash "$1" "$2" "$3" "$4" "$5"
 '@
 
 # bash -c assigns the first argument after the command string to $0;
 # the four paths therefore arrive as $1..$4, preserving spaces safely.
-& wsl.exe --distribution $WslDistro --exec /bin/bash -lc $wslCommand _ $injectorWsl $inputWsl $halWsl $outputWsl
+& wsl.exe --distribution $WslDistro --exec /bin/bash -lc $wslCommand _ $injectorWsl $inputWsl $halWsl $outputWsl $reinjectMode
 $exitCode = $LASTEXITCODE
 if ($exitCode -ne 0) {
     throw "NFC HAL injection failed in WSL (exit code $exitCode). The source VHDX was not used as the output."
