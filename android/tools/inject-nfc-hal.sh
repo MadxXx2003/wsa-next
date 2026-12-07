@@ -94,7 +94,7 @@ for image_path in \
     fi
 done
 
-if grep -Fq '/system_ext/bin/hw/android\\.hardware\\.nfc-service\\.wsa' "$PRE_CONTEXTS"; then
+if grep -Fq '/system_ext/bin/hw/android\.hardware\.nfc-service\.wsa' "$PRE_CONTEXTS"; then
     ((INJECTION_MARKERS += 1))
 fi
 
@@ -106,7 +106,7 @@ import sys
 text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 domain = "hal_bluetooth_wsa"
 for attribute in ("halserverdomain", "hal_nfc", "hal_nfc_server"):
-    pattern = re.compile(r"\\(typeattributeset\\s+" + attribute + r"\\s+\\(([^()]*)\\)\\)")
+    pattern = re.compile(r"\(typeattributeset\s+" + attribute + r"\s+\(([^()]*)\)\)")
     match = pattern.search(text)
     if not match or domain not in match.group(1).split():
         raise SystemExit(1)
