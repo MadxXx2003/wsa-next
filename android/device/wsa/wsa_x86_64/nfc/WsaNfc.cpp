@@ -438,11 +438,16 @@ void WsaNfc::PollLoop() {
             const bool announced = mTargetAnnounced.load();
             if (ready && mDiscoveryActive.load() && !announced && !mTargetSleeping.load()) {
                 if (!mTargetAnnounced.exchange(true)) {
-                    // NFA's first DISCOVER_NTF only enters W4_ALL_DISCOVERIES.
-                    // A second notification is required there to enter W4_HOST_SELECT.
+                    // NFA's first DISCOVER_NTF enters W4_ALL_DISCOVERIES; the final
+                    // notification moves it to W4_HOST_SELECT. Android's JNI layer also
+                    // counts non-NFC-DEP notifications as selectable protocols, then
+                    // decrements once on LAST. Use ISO-DEP/MORE followed by NFC-DEP/LAST:
+                    // the count remains zero, while selectFirstTag() skips the NFC-DEP
+                    // entry and selects the real ISO-DEP target.
                     SendNci(WN::Nfc::Nci::TypeADiscoveryNotification(
                         WN::Nfc::Nci::kDiscoverNtfMore));
-                    SendNci(WN::Nfc::Nci::TypeADiscoveryNotification());
+                    SendNci(WN::Nfc::Nci::TypeANfcDepDiscoveryNotification(
+                        WN::Nfc::Nci::kDiscoverNtfLast));
                 }
             } else if (!ready) {
                 if (announced && mTargetAnnounced.exchange(false) && mActivated.exchange(false)) {
