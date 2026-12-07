@@ -164,7 +164,7 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotification(
     std::uint8_t notificationType = kDiscoverNtfLast) {
     // Synthetic NFC-A / ISO-DEP target. UID and ATS are deliberately stable placeholders:
     // the contact-card ATR does not reveal the card's contactless UID or ATS.
-    constexpr std::array<std::uint8_t, 14> payload{
+    const std::array<std::uint8_t, 14> payload{
         0x01,                         // discovery ID
         kProtocolIsoDep,              // RF protocol
         kRfTechModePollA,             // NFC-A passive poll technology/mode (not an RF interface)
