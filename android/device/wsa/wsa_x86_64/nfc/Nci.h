@@ -21,6 +21,7 @@ inline constexpr std::uint8_t kCoreGroup = 0x00;
 inline constexpr std::uint8_t kRfGroup = 0x01;
 inline constexpr std::uint8_t kCoreReset = 0x00;
 inline constexpr std::uint8_t kCoreInit = 0x01;
+inline constexpr std::uint8_t kCoreConnCredits = 0x06;
 inline constexpr std::uint8_t kRfDiscoverMap = 0x00;
 inline constexpr std::uint8_t kRfDiscover = 0x03;
 inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
@@ -56,6 +57,8 @@ inline bool Parse(std::span<const std::uint8_t> bytes, PacketView& packet) noexc
     if (bytes.size() < 3 || bytes.size() != 3u + bytes[2]) return false;
     const auto mt = static_cast<std::uint8_t>(bytes[0] & 0xE0);
     if (mt != kMessageData && mt != kMessageCommand) return false;
+    // Octet 1 of an NCI DATA packet is RFU and the DH must transmit it as zero.
+    if (mt == kMessageData && bytes[1] != 0x00) return false;
     packet.messageType = mt;
     packet.moreFragments = (bytes[0] & 0x10) != 0;
     packet.groupOrConnection = static_cast<std::uint8_t>(bytes[0] & 0x0F);
@@ -159,6 +162,13 @@ inline std::vector<std::uint8_t> StatusResponse(std::uint8_t group, std::uint8_t
                                                  std::uint8_t status = 0) {
     const std::array<std::uint8_t, 1> payload{status};
     return Control(kMessageResponse, group, opcode, payload);
+}
+
+inline std::vector<std::uint8_t> ConnectionCreditsNotification(
+    std::uint8_t connectionId, std::uint8_t credits) {
+    if (connectionId > 0x0F) return {};
+    const std::array<std::uint8_t, 3> payload{0x01, connectionId, credits};
+    return Control(kMessageNotification, kCoreGroup, kCoreConnCredits, payload);
 }
 
 inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
