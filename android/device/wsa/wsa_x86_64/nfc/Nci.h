@@ -160,14 +160,15 @@ inline std::vector<std::uint8_t> StatusResponse(std::uint8_t group, std::uint8_t
 inline std::vector<std::uint8_t> TypeADiscoveryNotification() {
     // Synthetic NFC-A / ISO-DEP target. UID and ATS are deliberately stable placeholders:
     // the contact-card ATR does not reveal the card's contactless UID or ATS.
-    constexpr std::array<std::uint8_t, 13> payload{
+    constexpr std::array<std::uint8_t, 14> payload{
         0x01,                         // discovery ID
         kProtocolIsoDep,              // RF protocol
         kRfTechModePollA,             // NFC-A passive poll technology/mode (not an RF interface)
-        0x08,                         // RF technology specific parameter length
+        0x09,                         // RF technology specific parameter length
         0x04, 0x00,                   // SENS_RES
         0x04,                         // NFCID1 length
         0x04, 0x11, 0x22, 0x33,       // synthetic NFCID1
+        0x01,                         // SEL_RES length
         0x20,                         // SEL_RES: ISO-DEP capable
         0x00                          // last discovery notification
     };
@@ -177,17 +178,18 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotification() {
 inline std::vector<std::uint8_t> TypeAActivatedNotification() {
     // NFC-A ISO-DEP activation with a synthetic ATS (TL=5, T0=0x75, TA=0x77,
     // TB=0x81, TC=0x02). The actual APDU exchange is forwarded to Windows PC/SC.
-    constexpr std::array<std::uint8_t, 24> payload{
+    constexpr std::array<std::uint8_t, 25> payload{
         0x01,                         // discovery ID
         kRfInterfaceIsoDep,           // RF interface
         kProtocolIsoDep,              // RF protocol
         kRfTechModePollA,             // activation RF technology and mode
         kMaxDataPacketPayload,        // max data packet payload
         0x01,                         // initial credits
-        0x08,                         // RF technology specific parameter length
+        0x09,                         // RF technology specific parameter length
         0x04, 0x00,                   // SENS_RES
         0x04, 0x04, 0x11, 0x22, 0x33, // NFCID1 length and UID
-        0x20,                         // SEL_RES
+        0x01,                         // SEL_RES length
+        0x20,                         // SEL_RES: ISO-DEP capable
         0x00,                         // data exchange RF technology and mode: NFC-A poll
         0x00,                         // TX bit rate: 106 kbit/s
         0x00,                         // RX bit rate: 106 kbit/s
