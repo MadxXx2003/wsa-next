@@ -48,6 +48,25 @@ constexpr std::uint8_t kProprietaryGroup = 0x0F;
 constexpr std::uint8_t kAndroidOid = 0x0C;
 constexpr std::uint8_t kAndroidGetCaps = 0x00;
 
+bool DecodeReaderState(const Frame& frame, bool& ready,
+                       std::vector<std::uint8_t>& atr) {
+    if (frame.type != Type::ReaderState || frame.payload.size() < 4) return false;
+    const std::uint8_t state = frame.payload[0];
+    if (state > 2) return false;
+    const std::size_t atrLength =
+        (static_cast<std::size_t>(frame.payload[2]) << 8) | frame.payload[3];
+    const std::size_t expected = 4 + atrLength + (state == 2 ? 4 : 0);
+    if (frame.payload.size() != expected) return false;
+
+    ready = state == 1;
+    atr.clear();
+    if (ready) {
+        atr.assign(frame.payload.begin() + 4,
+                   frame.payload.begin() + static_cast<std::ptrdiff_t>(4 + atrLength));
+    }
+    return true;
+}
+
 bool SendAll(int fd, std::span<const std::uint8_t> bytes) {
     std::size_t sent = 0;
     while (sent < bytes.size()) {
@@ -261,6 +280,10 @@ void WsaNfc::DropBridgeLocked() {
         mBridgeFd = -1;
     }
     mCardReady = false;
+    {
+        std::lock_guard<std::mutex> stateLock(mStateMutex);
+        mCardAtr.clear();
+    }
 }
 
 void WsaNfc::AcceptLoop() {
@@ -292,18 +315,25 @@ void WsaNfc::AcceptLoop() {
         const std::array<std::uint8_t, 0> empty{};
         Frame frame;
         constexpr std::array<std::uint8_t, 4> expectedHello{'P', 'C', 'S', 'C'};
+        bool cardReady = false;
+        std::vector<std::uint8_t> cardAtr;
         if (!SendFrameLocked(Type::Hello, empty) || !ReceiveFrameLocked(frame, 2000) ||
             frame.type != Type::Hello ||
             !std::equal(frame.payload.begin(), frame.payload.end(), expectedHello.begin(), expectedHello.end()) ||
-            !ReceiveFrameLocked(frame, 2000) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
+            !ReceiveFrameLocked(frame, 2000) || !DecodeReaderState(frame, cardReady, cardAtr)) {
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "Windows PC/SC bridge handshake failed");
             DropBridgeLocked();
             continue;
         }
 
-        mCardReady = frame.payload[0] == 1;
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "Windows PC/SC bridge connected; card %s",
-                            mCardReady ? "present" : "absent");
+        mCardReady = cardReady;
+        {
+            std::lock_guard<std::mutex> stateLock(mStateMutex);
+            mCardAtr = std::move(cardAtr);
+        }
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "Windows PC/SC bridge connected; card %s ATR=%zu bytes",
+                            mCardReady ? "present" : "absent", mCardAtr.size());
     }
 }
 
@@ -329,13 +359,17 @@ void WsaNfc::StopBridge() {
 bool WsaNfc::PollReaderStateLocked(bool& ready) {
     const std::array<std::uint8_t, 0> empty{};
     Frame frame;
+    std::vector<std::uint8_t> atr;
     if (!SendFrameLocked(Type::ReaderState, empty) ||
-        !ReceiveFrameLocked(frame, 2000) || frame.type != Type::ReaderState || frame.payload.size() < 4) {
+        !ReceiveFrameLocked(frame, 2000) || !DecodeReaderState(frame, ready, atr)) {
         ready = false;
         DropBridgeLocked();
         return false;
     }
-    ready = frame.payload[0] == 1;
+    {
+        std::lock_guard<std::mutex> stateLock(mStateMutex);
+        mCardAtr = std::move(atr);
+    }
     return true;
 }
 
@@ -1084,8 +1118,24 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
+            std::vector<std::uint8_t> atr;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                atr = mCardAtr;
+            }
+            std::vector<std::uint8_t> historicalBytes;
+            if (!ExtractAtrHistoricalBytes(atr, historicalBytes)) {
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "PC/SC ATR unavailable or invalid (%zu bytes); using ATS without historical bytes",
+                                    atr.size());
+                historicalBytes.clear();
+            } else {
+                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                    "PC/SC ATR parsed: ATR=%zu bytes historical=%zu bytes",
+                                    atr.size(), historicalBytes.size());
+            }
             mActivated = true;
-            SendNci(TypeAActivatedNotification());
+            SendNci(TypeAActivatedNotification(historicalBytes));
             return;
         case kRfDeactivate: {
             if (packet.payload.size() != 1) {
