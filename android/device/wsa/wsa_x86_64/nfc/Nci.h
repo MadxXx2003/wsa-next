@@ -170,7 +170,7 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotification() {
         0x04, 0x11, 0x22, 0x33,       // synthetic NFCID1
         0x01,                         // SEL_RES length
         0x20,                         // SEL_RES: ISO-DEP capable
-        0x00                          // last discovery notification
+        0x01                          // NCI_DISCOVER_NTF_LAST (0x00 means MORE)
     };
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
 }
