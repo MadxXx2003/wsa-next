@@ -157,7 +157,7 @@ assert "mNciQueue.emplace_back(data)" in write_body
 assert "HandleCommand(packet)" not in write_body and "HandleData(packet)" not in write_body
 assert "mNciQueueCondition.notify_one()" in write_body
 assert "mStopNci = true" in stop_session
-assert data_handler.index("kCoreConnCredits") < data_handler.index("ReassemblyResult::Incomplete) return")
+assert data_handler.index("ConnectionCreditsNotification(packet.groupOrConnection, 1)") < data_handler.index("ReassemblyResult::Incomplete)")
 assert "ExchangeApdu(apdu, response)" not in data_handler
 assert "mApduQueue.emplace_back(std::move(apdu))" in data_handler
 assert "ExchangeApdu(apdu, response)" in apdu_worker
