@@ -203,10 +203,72 @@ inline std::vector<std::uint8_t> TypeANfcDepSentinelNotification(
     return TypeADiscoveryNotificationForProtocol(kProtocolNfcDep, notificationType);
 }
 
-inline std::vector<std::uint8_t> TypeAActivatedNotification() {
-    // NFC-A ISO-DEP activation with a synthetic ATS (TL=5, T0=0x75, TA=0x77,
-    // TB=0x81, TC=0x02). The actual APDU exchange is forwarded to Windows PC/SC.
-    constexpr std::array<std::uint8_t, 25> payload{
+// Extract the historical-byte field from a PC/SC ATR. ATR interface-byte
+// presence is described by the Y bits in T0/TDx; K (the low nibble of T0)
+// gives the historical-byte count. TCK is required when a non-T=0 protocol
+// is announced by a TD byte.
+inline bool ExtractAtrHistoricalBytes(std::span<const std::uint8_t> atr,
+                                     std::vector<std::uint8_t>& historicalBytes) {
+    historicalBytes.clear();
+    if (atr.size() < 2 || (atr[0] != 0x3B && atr[0] != 0x3F)) return false;
+
+    std::size_t offset = 2;
+    std::uint8_t y = static_cast<std::uint8_t>(atr[1] >> 4);
+    const std::size_t historicalLength = atr[1] & 0x0F;
+    bool tckRequired = false;
+    for (std::size_t group = 0; y != 0; ++group) {
+        if (group >= 16) return false;
+        for (const std::uint8_t mask : {0x01, 0x02, 0x04}) {
+            if ((y & mask) != 0) {
+                if (offset >= atr.size()) return false;
+                ++offset;
+            }
+        }
+        if ((y & 0x08) != 0) {
+            if (offset >= atr.size()) return false;
+            const std::uint8_t td = atr[offset++];
+            if ((td & 0x0F) != 0) tckRequired = true;
+            y = static_cast<std::uint8_t>(td >> 4);
+        } else {
+            y = 0;
+        }
+    }
+
+    if (historicalLength > atr.size() - offset) return false;
+    historicalBytes.assign(atr.begin() + static_cast<std::ptrdiff_t>(offset),
+                           atr.begin() + static_cast<std::ptrdiff_t>(offset + historicalLength));
+    offset += historicalLength;
+
+    if (tckRequired) {
+        if (offset >= atr.size()) {
+            historicalBytes.clear();
+            return false;
+        }
+        std::uint8_t checksum = 0;
+        for (std::size_t i = 1; i <= offset; ++i) checksum ^= atr[i];
+        if (checksum != atr[offset]) {
+            historicalBytes.clear();
+            return false;
+        }
+        ++offset;
+    }
+    if (offset != atr.size()) {
+        historicalBytes.clear();
+        return false;
+    }
+    return true;
+}
+
+inline std::vector<std::uint8_t> TypeAActivatedNotification(
+    std::span<const std::uint8_t> historicalBytes = {}) {
+    // The contact card's ATR historical bytes are carried in the ATS historical
+    // bytes field. Keep the ISO-DEP interface bytes synthetic and internally
+    // consistent; TL includes itself and every ATS byte.
+    constexpr std::size_t kAtsFixedLength = 5;  // TL, T0, TA, TB, TC
+    if (historicalBytes.size() > 15) return {};
+    const auto atsLength = static_cast<std::uint8_t>(kAtsFixedLength + historicalBytes.size());
+
+    std::vector<std::uint8_t> payload{
         0x01,                         // discovery ID
         kRfInterfaceIsoDep,           // RF interface
         kProtocolIsoDep,              // RF protocol
@@ -221,9 +283,15 @@ inline std::vector<std::uint8_t> TypeAActivatedNotification() {
         0x00,                         // data exchange RF technology and mode: NFC-A poll
         0x00,                         // TX bit rate: 106 kbit/s
         0x00,                         // RX bit rate: 106 kbit/s
-        0x05,                         // activation parameter length
-        0x05, 0x75, 0x77, 0x81, 0x02  // ATS
+        atsLength                     // activation parameter length
     };
+    payload.reserve(payload.size() + atsLength);
+    payload.push_back(atsLength);     // ATS TL
+    payload.push_back(0x75);          // T0: FSCI=5, TA/TB/TC present
+    payload.push_back(0x77);          // TA
+    payload.push_back(0x81);          // TB: FWI=8, SFGI=1
+    payload.push_back(0x02);          // TC: CID supported, NAD not supported
+    payload.insert(payload.end(), historicalBytes.begin(), historicalBytes.end());
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
 }
 
