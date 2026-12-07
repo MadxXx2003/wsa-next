@@ -119,6 +119,13 @@ build_one() {
         -lbinder_ndk -llog -ldl -static-libstdc++ \
         -o "$binary"
     file "$binary"
+
+    # Keep the complete standalone injection payload together. The artifact consumer
+    # does not have the AOSP source checkout, so ship the init/VINTF/feature sidecars
+    # beside the compiled service binary.
+    cp "$ROOT/android/device/wsa/wsa_x86_64/nfc/android.hardware.nfc-service.wsa.rc" "$libdir/"
+    cp "$ROOT/android/device/wsa/wsa_x86_64/nfc/android.hardware.nfc-service.wsa.xml" "$libdir/"
+    cp "$ROOT/android/device/wsa/wsa_x86_64/nfc/android.hardware.nfc.xml" "$libdir/"
 }
 
 build_one x64 x86_64-linux-android35 components
