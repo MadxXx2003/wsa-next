@@ -111,7 +111,7 @@ apdu_worker = function_body(
     "void WsaNfc::ApduLoop()",
     "ndk::ScopedAStatus WsaNfc::write(")
 write_start = hal_source.index("ndk::ScopedAStatus WsaNfc::write(")
-write_end = hal_source.index("\n}  // namespace", write_start)
+write_end = hal_source.index("\n}  // namespace aidl::android::hardware::nfc::wsa", write_start)
 write_body = hal_source[write_start:write_end]
 
 assert "alreadyOpened = mOpened" in open_body
