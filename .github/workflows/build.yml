@@ -198,6 +198,9 @@ jobs:
           if-no-files-found: error
           path: |
             out/nfc-hal/x64/android.hardware.nfc-service.wsa
+            out/nfc-hal/x64/android.hardware.nfc-service.wsa.rc
+            out/nfc-hal/x64/android.hardware.nfc-service.wsa.xml
+            out/nfc-hal/x64/android.hardware.nfc.xml
 
   nfc-debug-host:
     name: NFC development host (x64 Debug)
