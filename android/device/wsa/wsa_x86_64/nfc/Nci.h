@@ -156,7 +156,7 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotification() {
     constexpr std::array<std::uint8_t, 13> payload{
         0x01,                         // discovery ID
         kProtocolIsoDep,              // RF protocol
-        kRfInterfaceIsoDep,           // RF interface (must match ISO-DEP protocol)
+        kRfTechModePollA,             // NFC-A passive poll technology/mode (not an RF interface)
         0x08,                         // RF technology specific parameter length
         0x04, 0x00,                   // SENS_RES
         0x04,                         // NFCID1 length
