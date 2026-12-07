@@ -141,7 +141,7 @@ try {
     $leafThumbprint = $pfxCert.Thumbprint
     $pfxCert.Dispose()
 
-    $existingLeaf = Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $leafThumbprint | Select-Object -First 1
+    $existingLeaf = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Thumbprint -eq $leafThumbprint -and $_.HasPrivateKey } | Select-Object -First 1
     if (-not $existingLeaf) {
         Import-PfxCertificate -FilePath $pfxPathResolved -CertStoreLocation Cert:\CurrentUser\My -Password $password | Out-Null
         $leafImported = $true
