@@ -327,13 +327,15 @@ void WsaNfc::AcceptLoop() {
         }
 
         mCardReady = cardReady;
+        std::size_t atrSize = 0;
         {
             std::lock_guard<std::mutex> stateLock(mStateMutex);
             mCardAtr = std::move(cardAtr);
+            atrSize = mCardAtr.size();
         }
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                             "Windows PC/SC bridge connected; card %s ATR=%zu bytes",
-                            mCardReady ? "present" : "absent", mCardAtr.size());
+                            mCardReady ? "present" : "absent", atrSize);
     }
 }
 
