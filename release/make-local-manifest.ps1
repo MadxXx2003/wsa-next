@@ -42,7 +42,27 @@ foreach ($item in $base.components) {
     } elseif (-not $item.optional -or ($item.id -eq 'wsapatch' -and [Environment]::OSVersion.Version.Build -ge 28000)) {
         throw "Required component '$($item.id)' has no installed hash; refusing a manifest that could trigger downloads."
     }
-    if ($item.packedSha256 -and $item.packedSha256 -notmatch '^[0-9a-fA-F]{64}
+    if ($item.packedSha256 -and $item.packedSha256.Length -ne 64) {
+        throw "Component '$($item.id)' has an invalid packedSha256 in installed state."
+    }
+    # Match Install::Present(): fail instead of publishing metadata that could download a missing file.
+    if ($item.kind -eq 'disk' -or $item.kind -eq 'file') {
+        $relativeTarget = [string]$item.target
+        if ([IO.Path]::IsPathRooted($relativeTarget) -or $relativeTarget.Contains('..')) {
+            throw "Unsafe target for component '$($item.id)': $relativeTarget"
+        }
+        $installedTarget = Join-Path $InstallFolder $relativeTarget
+        if (-not (Test-Path -LiteralPath $installedTarget -PathType Leaf) -and -not $item.optional) {
+            throw "Required installed component is missing: $installedTarget"
+        }
+    } elseif ($item.kind -eq 'archive' -and $item.id -eq 'windows') {
+        $archiveRoot = Join-Path $InstallFolder ([string]$item.target)
+        if (-not (Test-Path -LiteralPath (Join-Path $archiveRoot 'AppxManifest.xml') -PathType Leaf)) {
+            throw "Required Windows package archive is missing: $archiveRoot"
+        }
+    }
+}
+$component = $systemExtMatches[0]
 $target = [string]$component.target
 if ([IO.Path]::IsPathRooted($target) -or $target -match '(^|[\\/])\.\.([\\/]|$)') { throw "Unsafe system_ext target: $target" }
 $imagePath = Join-Path $InstallFolder $target
