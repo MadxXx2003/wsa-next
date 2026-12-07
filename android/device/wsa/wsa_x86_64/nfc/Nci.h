@@ -262,12 +262,15 @@ inline bool ExtractAtrHistoricalBytes(std::span<const std::uint8_t> atr,
 
 inline std::vector<std::uint8_t> TypeAActivatedNotification(
     std::span<const std::uint8_t> historicalBytes = {}) {
-    // The contact card's ATR historical bytes are carried in the ATS historical
-    // bytes field. Keep the ISO-DEP interface bytes synthetic and internally
-    // consistent; TL includes itself and every ATS byte.
-    constexpr std::size_t kAtsFixedLength = 5;  // TL, T0, TA, TB, TC
+    // NCI carries the RATS response parameters starting at T0; the ISO 14443-4
+    // ATS TL byte is not part of this field. The activation parameters contain
+    // a one-byte response length followed by T0, TA, TB, TC and historical bytes.
+    constexpr std::size_t kAtsResponseFixedLength = 4;  // T0, TA, TB, TC
     if (historicalBytes.size() > 15) return {};
-    const auto atsLength = static_cast<std::uint8_t>(kAtsFixedLength + historicalBytes.size());
+    const auto atsResponseLength =
+        static_cast<std::uint8_t>(kAtsResponseFixedLength + historicalBytes.size());
+    const auto activationParametersLength =
+        static_cast<std::uint8_t>(1 + atsResponseLength);
 
     std::vector<std::uint8_t> payload{
         0x01,                         // discovery ID
@@ -284,10 +287,10 @@ inline std::vector<std::uint8_t> TypeAActivatedNotification(
         0x00,                         // data exchange RF technology and mode: NFC-A poll
         0x00,                         // TX bit rate: 106 kbit/s
         0x00,                         // RX bit rate: 106 kbit/s
-        atsLength                     // activation parameter length
+        activationParametersLength  // response-length byte plus RATS response parameters
     };
-    payload.reserve(payload.size() + atsLength);
-    payload.push_back(atsLength);     // ATS TL
+    payload.reserve(payload.size() + activationParametersLength);
+    payload.push_back(atsResponseLength); // RATS response length (T0 onward; no ATS TL)
     payload.push_back(0x75);          // T0: FSCI=5, TA/TB/TC present
     payload.push_back(0x77);          // TA
     payload.push_back(0x81);          // TB: FWI=8, SFGI=1
