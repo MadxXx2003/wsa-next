@@ -246,7 +246,7 @@ inline bool ExtractAtrHistoricalBytes(std::span<const std::uint8_t> atr,
         }
         std::uint8_t checksum = 0;
         for (std::size_t i = 1; i <= offset; ++i) checksum ^= atr[i];
-        if (checksum != atr[offset]) {
+        if (checksum != 0) {
             historicalBytes.clear();
             return false;
         }
