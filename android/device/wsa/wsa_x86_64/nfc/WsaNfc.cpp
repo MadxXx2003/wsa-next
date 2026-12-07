@@ -1143,7 +1143,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             mDiscoveryActive = true;
             return;
         }
-        case kRfDiscoverSelect:
+        case kRfDiscoverSelect: {
             if (!mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
                 return;
@@ -1180,6 +1180,7 @@ void WsaNfc::HandleCommand(const PacketView& packet) {
             mActivated = true;
             SendNci(TypeAActivatedNotification(historicalBytes));
             return;
+        }
         case kRfDeactivate: {
             if (packet.payload.size() != 1) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
