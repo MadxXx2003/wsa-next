@@ -20,6 +20,7 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <cstdio>
 #include <span>
 #include <string>
 #include <system_error>
@@ -144,11 +145,21 @@ void LogNciPacket(const char* direction, std::span<const std::uint8_t> packet) {
                             static_cast<unsigned>((packet[0] & 0x10) != 0),
                             static_cast<unsigned>(packet[2]));
     } else {
+        char bytes[3 * 32 + 1]{};
+        const std::size_t count = std::min(packet.size(), std::size_t{32});
+        std::size_t used = 0;
+        for (std::size_t i = 0; i < count && used + 4 < sizeof(bytes); ++i) {
+            const int n = std::snprintf(bytes + used, sizeof(bytes) - used,
+                                        "%s%02X", i == 0 ? "" : " ", packet[i]);
+            if (n <= 0) break;
+            used += static_cast<std::size_t>(n);
+        }
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "%s NCI CTRL mt=0x%02X gid=%u oid=0x%02X payload=%u",
+                            "%s NCI CTRL mt=0x%02X gid=%u oid=0x%02X payload=%u bytes=[%s]%s",
                             direction, static_cast<unsigned>(messageType),
                             static_cast<unsigned>(groupOrConnection),
-                            static_cast<unsigned>(opcode), static_cast<unsigned>(packet[2]));
+                            static_cast<unsigned>(opcode), static_cast<unsigned>(packet[2]),
+                            bytes, packet.size() > count ? " ..." : "");
     }
 }
 
@@ -302,10 +313,18 @@ bool WsaNfc::PollReaderState() {
     std::lock_guard<std::mutex> lock(mBridgeMutex);
     bool ready = false;
     if (!PollReaderStateLocked(ready)) {
-        mCardReady = false;
+        const bool wasReady = mCardReady.exchange(false);
+        if (wasReady) {
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                "PCSC reader state: present -> unavailable (bridge poll failed)");
+        }
         return false;
     }
-    mCardReady = ready;
+    const bool previous = mCardReady.exchange(ready);
+    if (previous != ready) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "PCSC reader state: %s",
+                            ready ? "card present" : "card absent");
+    }
     return ready;
 }
 
