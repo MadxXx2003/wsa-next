@@ -15,10 +15,30 @@ case "$REINJECT_MODE" in
     *) echo "Fourth argument must be --reinject or --no-reinject." >&2; exit 2 ;;
 esac
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-NFC_DIR="$ROOT/android/device/wsa/wsa_x86_64/nfc"
+SOURCE_NFC_DIR="$ROOT/android/device/wsa/wsa_x86_64/nfc"
+ARTIFACT_DIR=$(dirname "$BINARY")
+SIDECAR_NAMES=(
+    android.hardware.nfc-service.wsa.rc
+    android.hardware.nfc-service.wsa.xml
+    android.hardware.nfc.xml
+)
+if [[ -f "$ARTIFACT_DIR/${SIDECAR_NAMES[0]}" &&
+      -f "$ARTIFACT_DIR/${SIDECAR_NAMES[1]}" &&
+      -f "$ARTIFACT_DIR/${SIDECAR_NAMES[2]}" ]]; then
+    NFC_DIR="$ARTIFACT_DIR"
+else
+    NFC_DIR="$SOURCE_NFC_DIR"
+fi
 
 [[ -f $INPUT ]] || { echo "Missing system_ext image: $INPUT" >&2; exit 2; }
 [[ -f $BINARY ]] || { echo "Missing NFC HAL binary: $BINARY" >&2; exit 2; }
+for sidecar in "${SIDECAR_NAMES[@]}"; do
+    [[ -f "$NFC_DIR/$sidecar" ]] || {
+        echo "Missing NFC injection sidecar: $sidecar" >&2
+        echo "Expected it beside the HAL binary ($ARTIFACT_DIR) or in $SOURCE_NFC_DIR." >&2
+        exit 2
+    }
+done
 for tool in qemu-img debugfs e2fsck dumpe2fs resize2fs python3; do
     command -v "$tool" >/dev/null || { echo "$tool is required." >&2; exit 2; }
 done
