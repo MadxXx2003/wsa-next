@@ -62,10 +62,19 @@ dump_file() {
 replace_file() {
     local source=$1 image_path=$2 mode=$3 label_source=$4
     local label_file="$WORK/label.bin"
+    local image_parent image_name
+    image_parent=${image_path%/*}
+    image_name=${image_path##*/}
     debugfs -R "ea_get -f $label_file $label_source security.selinux" "$RAW" >/dev/null 2>&1
     [[ -s $label_file ]] || { echo "Could not preserve SELinux label from $label_source." >&2; exit 1; }
     debugfs -w -R "rm $image_path" "$RAW" >/dev/null 2>&1 || true
-    debugfs -w -R "write $source $image_path" "$RAW" >/dev/null
+
+    # Write from inside the target directory. This avoids debugfs 1.44.1
+    # storing an absolute slash-containing destination as a literal name
+    # in the root directory.
+    debugfs -w -R "cd $image_parent" "$RAW" >/dev/null 2>&1
+    debugfs -w -R "write $source $image_name" "$RAW" >/dev/null
+
     debugfs -w -f - "$RAW" >/dev/null 2>&1 <<EOF
 sif $image_path mode 0100$mode
 sif $image_path uid 0
