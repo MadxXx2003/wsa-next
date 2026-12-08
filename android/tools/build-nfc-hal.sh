@@ -88,12 +88,20 @@ mapfile -t UNIQUE_LIB_DIRS < <(printf '%s\n' "${LIB_DIRS[@]}" | sort -u)
 
 # Generated HIDL headers are treated as system headers: their frozen output
 # triggers -Winconsistent-missing-override under modern Clang despite being valid.
-# Use the platform libc++ headers/ABI: Android HIDL/VNDK libraries are built
-# against std::__1, whereas the NDK runtime intentionally uses std::__ndk1.
-INCLUDE_FLAGS=(-isystem "$BASE/include/external/libcxx/include"
+# NDK libc++ is normally isolated as std::__ndk1, while platform HIDL
+# libraries use std::__1. Reuse the NDK headers but patch only its ABI namespace
+# config, then link the platform libc++.so. This avoids mixing platform libc++
+# headers with NDK bionic headers and keeps the C++ ABI consistent with HIDL.
+PLATFORM_LIBCXX_HEADERS="$WORK/platform-libcxx-headers"
+mkdir -p "$PLATFORM_LIBCXX_HEADERS"
+cp -a "$NDK/sysroot/usr/include/c++/v1/." "$PLATFORM_LIBCXX_HEADERS/"
+CONFIG_SITE="$PLATFORM_LIBCXX_HEADERS/__config_site"
+[[ -f "$CONFIG_SITE" ]] || { echo "NDK libc++ __config_site not found" >&2; exit 1; }
+sed -i 's/__ndk1/__1/g' "$CONFIG_SITE"
+
+INCLUDE_FLAGS=(-isystem "$PLATFORM_LIBCXX_HEADERS"
   -isystem "$SYSROOT/usr/include"
   -isystem "$SYSROOT/usr/include/aarch64-linux-android"
-  -isystem "$BASE/include/external/libcxxabi/include"
   -isystem "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
 for dir in "${GENERATED_DIRS[@]}"; do INCLUDE_FLAGS+=(-isystem "$dir"); done
 for dir in "${SYSTEM_INCLUDE_DIRS[@]}"; do
