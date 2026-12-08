@@ -50,11 +50,14 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
           bash android/tools/build-nfc-hal.sh
-      - name: Package Magisk module
+      - name: Package policy-only Magisk module
         run: bash scripts/package-magisk-module.sh
+      - name: Package direct vendor installer
+        run: bash scripts/package-vendor-installer.sh
       - uses: actions/upload-artifact@v4
         with:
           name: nfc-pcsc-adb-magisk-android12l-hidl12-arm64
           path: |
             out/nfc-pcsc-adb-magisk.zip
+            out/nfc-pcsc-vendor-installer.zip
             out/nfc-hal/arm64/android.hardware.nfc@1.2-service.pcsc
