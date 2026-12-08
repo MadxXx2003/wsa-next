@@ -175,20 +175,22 @@ void NciInitializationPackets() {
 
 void NciIsoDepHostSelection() {
     using namespace WN::Nfc::Nci;
-    const std::vector<std::uint8_t> valid{0x01, kProtocolIsoDep, kRfInterfaceIsoDep};
-    CHECK(IsIsoDepPollSelection(valid));
+    const std::vector<std::uint8_t> decoy{kDecoyDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep};
+    const std::vector<std::uint8_t> pcsc{kPcscDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep};
+    CHECK(IsIsoDepPollSelection(decoy));
+    CHECK(IsIsoDepPollSelection(pcsc));
+    CHECK(IsIsoDepPollSelection(pcsc, kPcscDiscoveryId));
 
-    // The host-selected interface is explicit and must remain valid regardless
-    // of which default RF interface was configured by RF_DISCOVER_MAP_CMD.
-    const std::vector<std::uint8_t> frameDefault{0x01, kProtocolIsoDep, 0x01};
-    CHECK(!IsIsoDepPollSelection(frameDefault));
-    const std::vector<std::uint8_t> wrongId{0x02, kProtocolIsoDep, kRfInterfaceIsoDep};
+    const std::vector<std::uint8_t> wrongId{0x03, kProtocolIsoDep, kRfInterfaceIsoDep};
     CHECK(!IsIsoDepPollSelection(wrongId));
-    const std::vector<std::uint8_t> wrongProtocol{0x01, 0x01, kRfInterfaceIsoDep};
+    CHECK(!IsIsoDepPollSelection(pcsc, kDecoyDiscoveryId));
+    const std::vector<std::uint8_t> wrongInterface{kPcscDiscoveryId, kProtocolIsoDep, 0x01};
+    CHECK(!IsIsoDepPollSelection(wrongInterface));
+    const std::vector<std::uint8_t> wrongProtocol{kPcscDiscoveryId, 0x01, kRfInterfaceIsoDep};
     CHECK(!IsIsoDepPollSelection(wrongProtocol));
-    const std::vector<std::uint8_t> shortPayload{0x01, kProtocolIsoDep};
+    const std::vector<std::uint8_t> shortPayload{kPcscDiscoveryId, kProtocolIsoDep};
     CHECK(!IsIsoDepPollSelection(shortPayload));
-    const std::vector<std::uint8_t> longPayload{0x01, kProtocolIsoDep, kRfInterfaceIsoDep, 0x00};
+    const std::vector<std::uint8_t> longPayload{kPcscDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep, 0x00};
     CHECK(!IsIsoDepPollSelection(longPayload));
 }
 
@@ -251,38 +253,45 @@ void AtrHistoricalBytes() {
 
 void NciDiscoveryPackets() {
     using namespace WN::Nfc::Nci;
-    const std::vector<std::uint8_t> discover{
-        0x61, 0x03, 0x0E,
-        0x01, 0x04, 0x00, 0x09, 0x04, 0x00, 0x04,
-        0x04, 0x11, 0x22, 0x33, 0x01, 0x20, 0x00
-    };
-    // Both notifications describe the same ISO-DEP target. The first
-    // announces MORE; the second closes the discovery batch with LAST.
-    CHECK(TypeADiscoveryNotification() == discover);
-    CHECK(TypeADiscoveryNotification(kDiscoverNtfLast) == discover);
-
-    const std::vector<std::uint8_t> more{
+    const std::vector<std::uint8_t> decoyMore{
         0x61, 0x03, 0x0E,
         0x01, 0x04, 0x00, 0x09, 0x04, 0x00, 0x04,
         0x04, 0x11, 0x22, 0x33, 0x01, 0x20, 0x02
     };
-    CHECK(TypeADiscoveryNotification(kDiscoverNtfMore) == more);
-
+    const std::vector<std::uint8_t> pcscLast{
+        0x61, 0x03, 0x0E,
+        0x02, 0x04, 0x00, 0x09, 0x04, 0x00, 0x04,
+        0x04, 0x55, 0x66, 0x77, 0x01, 0x20, 0x00
+    };
+    CHECK(TypeADiscoveryNotification(kDiscoverNtfLast) ==
+          TypeADiscoveryNotificationForTarget(kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfLast));
+    CHECK(TypeADiscoveryNotification(kDiscoverNtfMore) == decoyMore);
     const auto sequence = TypeADiscoveryNotificationSequence();
-    CHECK(sequence[0] == more);
-    CHECK(sequence[1] == discover);
-    // In particular, neither entry is NFC-DEP and both use discovery ID 1.
+    CHECK(sequence[0] == decoyMore);
+    CHECK(sequence[1] == pcscLast);
+    CHECK(sequence[0][3] == kDecoyDiscoveryId);
+    CHECK(sequence[1][3] == kPcscDiscoveryId);
     CHECK(sequence[0][4] == kProtocolIsoDep);
     CHECK(sequence[1][4] == kProtocolIsoDep);
-    CHECK(sequence[0][3] == sequence[1][3]);
+    CHECK(sequence[0][3] != sequence[1][3]);
+    CHECK(sequence[0][10] != sequence[1][10]);
 
-    const std::vector<std::uint8_t> activated{
+    const std::vector<std::uint8_t> activatedDecoy{
         0x61, 0x05, 0x19,
         0x01, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
         0x04, 0x00, 0x04, 0x04, 0x11, 0x22, 0x33, 0x01, 0x20,
         0x00, 0x00, 0x00, 0x05, 0x04, 0x75, 0x77, 0x81, 0x02
     };
-    CHECK(TypeAActivatedNotification() == activated);
+    CHECK(TypeAActivatedNotification() == activatedDecoy);
+
+    const std::vector<std::uint8_t> activatedPcsc{
+        0x61, 0x05, 0x19,
+        0x02, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
+        0x04, 0x00, 0x04, 0x04, 0x55, 0x66, 0x77, 0x01, 0x20,
+        0x00, 0x00, 0x00, 0x05, 0x04, 0x75, 0x77, 0x81, 0x02
+    };
+    CHECK(TypeAActivatedNotificationForTarget(
+        kPcscDiscoveryId, kPcscNfcid1) == activatedPcsc);
 
     const std::vector<std::uint8_t> deactivated{0x61, 0x06, 0x02, 0x00, 0x02};
     CHECK(DeactivationNotification(0x00, 0x02) == deactivated);
