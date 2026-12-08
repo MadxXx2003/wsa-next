@@ -287,7 +287,8 @@ void NciDiscoveryPackets() {
         0x04, 0x00, 0x04, 0x04, 0x11, 0x22, 0x33, 0x01, 0x20,
         0x00, 0x00, 0x00, 0x05, 0x04, 0x75, 0x77, 0x81, 0x02
     };
-    CHECK(TypeAActivatedNotification() == activatedDecoy);
+    CHECK(TypeAActivatedNotificationForTarget(
+        kDecoyDiscoveryId, kDecoyNfcid1) == activatedDecoy);
 
     const std::vector<std::uint8_t> activatedPcsc{
         0x61, 0x05, 0x19,
