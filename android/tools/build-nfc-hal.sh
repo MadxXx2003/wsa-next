@@ -54,10 +54,22 @@ INFC_HEADER=$(find "$NFC_HEADERS" -type f -path '*/android/hardware/nfc/1.2/INfc
   exit 1
 }
 HIDL_INCLUDE_ROOT="${INFC_HEADER%/android/hardware/nfc/1.2/INfc.h}"
-# Keep the NDK's libc++ headers selected by clang; the VNDK snapshot's
-# private libc++ copy is not a standalone sysroot and breaks size_t/ptrdiff_t.
-mapfile -t INCLUDE_DIRS < <(find "$BASE" "$NFC_HEADERS" -type d -name include \
-  ! -path '*/external/libcxx/include' ! -path '*/external/libcxxabi/include' -print)
+# Use NDK libc++/bionic headers first. VNDK platform headers are added
+# after the NDK sysroot so they cannot shadow libc++'s standard C headers.
+SYSTEM_INCLUDE_DIRS=(
+  "$BASE/include/system/libhidl/base/include"
+  "$BASE/include/system/libhidl/transport/include"
+  "$BASE/include/system/libhwbinder/include"
+  "$BASE/include/system/libbase/include"
+  "$BASE/include/external/fmtlib/include"
+  "$BASE/include/system/core/libutils/include"
+  "$BASE/include/system/unwinding/libbacktrace/include"
+  "$BASE/include/system/logging/liblog/include_vndk"
+  "$BASE/include/system/core/libsystem/include"
+  "$BASE/include/system/core/libcutils/include_outside_system"
+  "$BASE/include/system/core/libprocessgroup/include"
+  "$BASE/include/system/core/libcutils/include"
+)
 mapfile -t GENERATED_DIRS < <(find "$BASE" "$NFC_HEADERS" -type d -name gen -print)
 
 LIB_DIRS=()
@@ -74,7 +86,10 @@ done
 mapfile -t UNIQUE_LIB_DIRS < <(printf '%s\n' "${LIB_DIRS[@]}" | sort -u)
 
 INCLUDE_FLAGS=(-I "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
-for dir in "${INCLUDE_DIRS[@]}" "${GENERATED_DIRS[@]}"; do INCLUDE_FLAGS+=(-I "$dir"); done
+for dir in "${GENERATED_DIRS[@]}"; do INCLUDE_FLAGS+=(-I "$dir"); done
+for dir in "${SYSTEM_INCLUDE_DIRS[@]}"; do
+  [[ -d "$dir" ]] && INCLUDE_FLAGS+=(-idirafter "$dir")
+done
 LIB_FLAGS=()
 for dir in "${UNIQUE_LIB_DIRS[@]}"; do LIB_FLAGS+=(-L "$dir"); done
 
