@@ -51,7 +51,7 @@ host before enabling NFC.
 
 ## Test order
 
-1. Confirm `init.svc.nfc-pcsc=running`.
+1. Confirm `init.svc.nfc-pcsc=running`
 2. Confirm `android.hardware.nfc@1.2::INfc/default` appears in `lshal`.
 3. Start the Windows bridge and configure `adb reverse`.
 4. Confirm the host reports an Android HAL connection.
