@@ -60,6 +60,7 @@ SYSTEM_INCLUDE_DIRS=(
   "$BASE/include/system/libhidl/base/include"
   "$BASE/include/system/libhidl/transport/include"
   "$BASE/include/system/libhwbinder/include"
+  "$BASE/include/system/libfmq/base"
   "$BASE/include/system/libbase/include"
   "$BASE/include/external/fmtlib/include"
   "$BASE/include/system/core/libutils/include"
