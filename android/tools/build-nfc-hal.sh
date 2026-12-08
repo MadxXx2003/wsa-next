@@ -127,7 +127,7 @@ LIB_FLAGS=()
 for dir in "${UNIQUE_LIB_DIRS[@]}"; do LIB_FLAGS+=(-L "$dir"); done
 
 "$CLANG" --target=aarch64-linux-android32 --sysroot="$SYSROOT" \
-  -std=c++20 -O2 -fPIE -pie -fexceptions -frtti -nostdlib++ \
+  -std=c++20 -O2 -fPIE -pie -fexceptions -fno-rtti -nostdlib++ \
   -Wall -Wextra -Werror -Wno-unused-parameter -Wno-deprecated-declarations -Wno-sign-compare \
   "${INCLUDE_FLAGS[@]}" \
   "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \

@@ -14,7 +14,7 @@ cc_binary {
         "-Wno-deprecated-declarations",
         "-Wno-sign-compare",
         "-fexceptions",
-        "-frtti",
+        "-fno-rtti",
     ],
     shared_libs: [
         "android.hardware.nfc@1.0",
