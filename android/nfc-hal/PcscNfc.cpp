@@ -265,46 +265,107 @@ bool PcscNfc::ReceiveFrameLocked(Frame& frame, int timeoutMs) {
 }
 
 bool PcscNfc::StartBridge() {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "BRIDGE[1] StartBridge entered; existing_fd=%d", mBridgeFd);
     std::lock_guard<std::mutex> lock(mBridgeMutex);
-    if (mBridgeFd >= 0) return true;
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "Unix-domain socket: %s", strerror(errno));
-        return false;
+    if (mBridgeFd >= 0) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "BRIDGE[1] reusing existing bridge fd=%d", mBridgeFd);
+        return true;
     }
 
-    // ADB reverse publishes this abstract device-side endpoint and forwards each
-    // accepted connection to the Windows TCP listener. Abstract sockets have no
-    // filesystem path or chmod/chown requirements.
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "BRIDGE[2] creating AF_UNIX SOCK_STREAM socket");
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        const int error = errno;
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "BRIDGE[2] socket() failed errno=%d (%s)", error, strerror(error));
+        return false;
+    }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "BRIDGE[2] socket created fd=%d", fd);
+
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
-    address.sun_path[0] = '\0';
+    address.sun_path[0] = '\\0';
     std::memcpy(address.sun_path + 1, kBridgeSocketName, sizeof(kBridgeSocketName) - 1);
     constexpr socklen_t addressLength = static_cast<socklen_t>(
         offsetof(sockaddr_un, sun_path) + 1 + sizeof(kBridgeSocketName) - 1);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "BRIDGE[3] connecting abstract @%s (address_length=%u)",
+                        kBridgeSocketName, static_cast<unsigned>(addressLength));
     if (::connect(fd, reinterpret_cast<sockaddr*>(&address), addressLength) != 0) {
+        const int error = errno;
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-            "connect @%s failed: %s; run adb reverse localabstract:%s tcp:37373 and start the PC host",
-            kBridgeSocketName, strerror(errno), kBridgeSocketName);
+                            "BRIDGE[3] connect @%s failed errno=%d (%s)",
+                            kBridgeSocketName, error, strerror(error));
         ::close(fd);
         return false;
     }
     mBridgeFd = fd;
-    const std::array<std::uint8_t, 0> empty{}; Frame frame;
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "BRIDGE[3] connected to abstract socket; fd=%d", fd);
+
+    const std::array<std::uint8_t, 0> empty{};
+    Frame frame;
     constexpr std::array<std::uint8_t, 4> expectedHello{'P','C','S','C'};
-    bool cardReady=false; std::vector<std::uint8_t> cardAtr;
-    if (!SendFrameLocked(Type::Hello, empty) || !ReceiveFrameLocked(frame,2000) ||
-        frame.type!=Type::Hello || frame.payload.size()!=expectedHello.size() ||
-        !std::equal(frame.payload.begin(),frame.payload.end(),expectedHello.begin()) ||
-        !ReceiveFrameLocked(frame,2000) || !DecodeReaderState(frame,cardReady,cardAtr)) {
-        __android_log_print(ANDROID_LOG_ERROR,LOG_TAG,"PC/SC bridge handshake failed"); DropBridgeLocked(); return false;
+    bool cardReady = false;
+    std::vector<std::uint8_t> cardAtr;
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "BRIDGE[4] sending HELLO");
+    if (!SendFrameLocked(Type::Hello, empty)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "BRIDGE[4] failed to send HELLO frame");
+        DropBridgeLocked();
+        return false;
     }
-    mCardReady=cardReady; const std::size_t atrSize=cardAtr.size();
-    { std::lock_guard<std::mutex> stateLock(mStateMutex); mCardAtr=std::move(cardAtr); }
-    __android_log_print(ANDROID_LOG_INFO,LOG_TAG,"ADB-reversed PC/SC bridge connected; card %s ATR=%zu bytes",mCardReady?"present":"absent",atrSize);
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "BRIDGE[5] waiting for host HELLO");
+    if (!ReceiveFrameLocked(frame, 2000)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "BRIDGE[5] timed out/failed receiving host HELLO frame");
+        DropBridgeLocked();
+        return false;
+    }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "BRIDGE[5] received frame type=%u payload=%zu",
+                        static_cast<unsigned>(frame.type), frame.payload.size());
+    if (frame.type != Type::Hello || frame.payload.size() != expectedHello.size() ||
+        !std::equal(frame.payload.begin(), frame.payload.end(), expectedHello.begin())) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "BRIDGE[5] invalid host HELLO: type=%u payload=%zu",
+                            static_cast<unsigned>(frame.type), frame.payload.size());
+        DropBridgeLocked();
+        return false;
+    }
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "BRIDGE[6] waiting for initial reader state");
+    if (!ReceiveFrameLocked(frame, 2000)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "BRIDGE[6] timed out/failed receiving initial reader state");
+        DropBridgeLocked();
+        return false;
+    }
+    if (!DecodeReaderState(frame, cardReady, cardAtr)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "BRIDGE[6] invalid reader-state frame: type=%u payload=%zu",
+                            static_cast<unsigned>(frame.type), frame.payload.size());
+        DropBridgeLocked();
+        return false;
+    }
+
+    mCardReady = cardReady;
+    const std::size_t atrSize = cardAtr.size();
+    {
+        std::lock_guard<std::mutex> stateLock(mStateMutex);
+        mCardAtr = std::move(cardAtr);
+    }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "BRIDGE[7] handshake complete; card=%s ATR=%zu bytes",
+                        mCardReady ? "present" : "absent", atrSize);
     return true;
 }
-
 void PcscNfc::DropBridgeLocked() {
     if (mBridgeFd >= 0) {
         (void)::shutdown(mBridgeFd, SHUT_RDWR);
@@ -578,11 +639,13 @@ bool PcscNfc::StopSession(bool notifyClient) {
 
 android::hardware::Return<NfcStatus> PcscNfc::open(
     const android::sp<INfcClientCallback>& clientCallback) {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "HIDL open() entry reached");
     return OpenSession(clientCallback, nullptr);
 }
 
 android::hardware::Return<NfcStatus> PcscNfc::open_1_1(
     const android::sp<INfcClientCallback11>& clientCallback) {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "HIDL open_1_1() entry reached");
     android::sp<INfcClientCallback> baseCallback = clientCallback;
     return OpenSession(baseCallback, clientCallback);
 }
@@ -590,6 +653,8 @@ android::hardware::Return<NfcStatus> PcscNfc::open_1_1(
 NfcStatus PcscNfc::OpenSession(
     const android::sp<INfcClientCallback>& clientCallback,
     const android::sp<INfcClientCallback11>& clientCallback11) {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "HIDL OpenSession entered");
     std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "HIDL open session called; callback=%s callback11=%s",
