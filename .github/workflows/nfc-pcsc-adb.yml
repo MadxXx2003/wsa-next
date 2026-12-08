@@ -12,6 +12,9 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      - name: Test NFC protocol and NCI
+        shell: pwsh
+        run: ./tests/nfc/run-tests.ps1
       - name: Build PC/SC host
         run: |
           cmake -S pc-host -B out/pc-host -A x64
@@ -28,12 +31,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Install Android build dependencies
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
           sudo apt-get update
           sudo apt-get install -y e2fsprogs android-sdk-libsparse-utils zip
-          sdkmanager "build-tools;35.0.0" "platforms;android-35" "ndk;27.3.13750724" "system-images;android-35;google_apis;arm64-v8a"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0" "platforms;android-35" "ndk;27.3.13750724" "system-images;android-35;google_apis;arm64-v8a"
       - name: Build Android 15 arm64 AIDL HAL
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
