@@ -1,6 +1,6 @@
 // WSA-Next © 2026 Marek Wesołowski
 // NFC AIDL HAL service entry point.
-#define LOG_TAG "android.hardware.nfc-service.wsa"
+#define LOG_TAG "android.hardware.nfc-service.pcsc"
 
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
