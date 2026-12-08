@@ -9,6 +9,10 @@ PIDFILE="/data/adb/nfc-pcsc-hal.pid"
 LOGFILE="/data/adb/nfc-pcsc-hal.log"
 EXEC_CONTEXT="u:object_r:hal_nfc_default_exec:s0"
 
+log_msg() {
+    /system/bin/log -t "$TAG" -p "$1" "$2" 2>/dev/null
+}
+
 # Keep the Android NFC framework package enabled and recover its boot receiver
 # if system_server did not deliver BOOT_COMPLETED or the NFC process crashed.
 # This is deliberately separate from the HAL: Android init/package manager own
@@ -32,10 +36,6 @@ EXEC_CONTEXT="u:object_r:hal_nfc_default_exec:s0"
     done
 ) </dev/null >/dev/null 2>&1 &
 
-
-log_msg() {
-    /system/bin/log -t "$TAG" -p "$1" "$2" 2>/dev/null
-}
 
 # If the init fragment was available early on a particular ROM, do not launch
 # a second copy.
