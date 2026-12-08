@@ -288,7 +288,7 @@ bool PcscNfc::StartBridge() {
 
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
-    address.sun_path[0] = '\\0';
+    address.sun_path[0] = '\0';
     std::memcpy(address.sun_path + 1, kBridgeSocketName, sizeof(kBridgeSocketName) - 1);
     constexpr socklen_t addressLength = static_cast<socklen_t>(
         offsetof(sockaddr_un, sun_path) + 1 + sizeof(kBridgeSocketName) - 1);
