@@ -84,7 +84,7 @@ for lib in android.hardware.nfc@1.0.so android.hardware.nfc@1.1.so android.hardw
   [[ -n "$found" ]] || { echo "Required frozen NFC HIDL library missing: $lib" >&2; exit 1; }
   LIB_DIRS+=("$(dirname "$found")")
 done
-for lib in libhidlbase.so libutils.so liblog.so libc++.so; do
+for lib in libhidlbase.so libutils.so liblog.so libbase.so libc++.so; do
   found=$(find "$BASE" -type f -path "*/arch-arm64-armv8-a/shared/*" -name "$lib" -print -quit)
   [[ -n "$found" ]] || { echo "Required Android 12L platform library missing: $lib" >&2; exit 1; }
   LIB_DIRS+=("$(dirname "$found")")
@@ -127,7 +127,7 @@ for dir in "${UNIQUE_LIB_DIRS[@]}"; do LIB_FLAGS+=(-L "$dir"); done
   "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
   "${LIB_FLAGS[@]}" -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now \
   -l:android.hardware.nfc@1.2.so -l:android.hardware.nfc@1.1.so \
-  -l:android.hardware.nfc@1.0.so -lhidlbase -lutils -llog -lc++ \
+  -l:android.hardware.nfc@1.0.so -lhidlbase -lutils -llog -lbase -lc++ \
   -ldl \
   -o "$OUT/android.hardware.nfc@1.2-service.pcsc"
 
