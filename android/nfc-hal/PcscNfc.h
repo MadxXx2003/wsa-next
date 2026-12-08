@@ -103,6 +103,7 @@ private:
     std::atomic_bool mDiscoveryActive{false};
     std::atomic_bool mTypeAPollEnabled{false};
     std::atomic_bool mTargetAnnounced{false};
+    std::atomic_bool mDualTargetMode{false};
     std::atomic<std::uint8_t> mTargetSleepingMask{0};
     std::atomic<std::uint8_t> mActivatedTargetId{0};
     std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
