@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include "Pcsc.h"
 #include "Protocol.h"
+#include "Log.h"
 #include <array>
 #include <atomic>
 #include <cstdarg>
@@ -26,6 +27,11 @@ std::mutex logMutex;
 std::atomic<std::uint64_t> nextSession{1};
 
 void Log(const char* level, std::uint64_t session, const char* format, ...) {
+    if (std::strcmp(level, "PCSC") == 0 && !HostLog::Enabled(HostLog::Level::Verbose)) return;
+    if (std::strcmp(level, "DEBUG") == 0 && !HostLog::Enabled(HostLog::Level::Debug)) return;
+    if (std::strcmp(level, "POLL") == 0 && !HostLog::Enabled(HostLog::Level::Verbose)) return;
+    if (HostLog::Enabled(HostLog::Level::Quiet) &&
+        std::strcmp(level, "ERROR") != 0 && std::strcmp(level, "SESSION") != 0) return;
     SYSTEMTIME now{};
     GetLocalTime(&now);
     std::lock_guard<std::mutex> lock(logMutex);
@@ -69,11 +75,11 @@ bool SendAll(SOCKET s, std::span<const std::uint8_t> bytes, std::uint64_t id) {
     }
     return true;
 }
-bool SendFrame(SOCKET s, Type type, std::span<const std::uint8_t> payload, std::uint64_t id) {
+bool SendFrame(SOCKET s, Type type, std::span<const std::uint8_t> payload, std::uint64_t id, bool report = true) {
     const auto bytes = Wire::Encode(type, payload);
     const auto start = GetTickCount64();
     const bool ok = SendAll(s, bytes, id);
-    Log(ok ? "TX" : "ERROR", id, "%s payload=%zu frame=%zu elapsed=%llums",
+    if (report || !ok) Log(ok ? "TX" : "ERROR", id, "%s payload=%zu frame=%zu elapsed=%llums",
         TypeName(type), payload.size(), bytes.size(),
         static_cast<unsigned long long>(GetTickCount64() - start));
     return ok;
@@ -146,13 +152,18 @@ void Session(SOCKET socket, std::uint64_t id) {
     const auto connectedAt = GetTickCount64();
     const char* endReason = "unknown";
     Log("SESSION", id, "started");
+    std::vector<std::uint8_t> lastSentState;
     auto sendState = [&]() {
         const auto payload = State(card.get(), error);
-        Log("STATE", id, "send card=%s protocol=0x%02lX ATR=%zu error=0x%08lX",
-            card ? "present" : Absent(error) ? "absent" : "unknown",
-            static_cast<unsigned long>(card ? card->protocol() : 0),
-            card ? card->atr().size() : 0, static_cast<unsigned long>(error));
-        return SendFrame(socket, Type::ReaderState, payload, id);
+        const bool changed = payload != lastSentState;
+        if (changed) {
+            Log("STATE", id, "host -> Android HAL: card=%s protocol=0x%02lX ATR=%zu error=0x%08lX",
+                card ? "present" : Absent(error) ? "absent" : "unknown",
+                static_cast<unsigned long>(card ? card->protocol() : 0),
+                card ? card->atr().size() : 0, static_cast<unsigned long>(error));
+            lastSentState = payload;
+        }
+        return SendFrame(socket, Type::ReaderState, payload, id, changed);
     };
     for (;;) {
         const int received = recv(socket, reinterpret_cast<char*>(buffer.data()),
@@ -163,14 +174,15 @@ void Session(SOCKET socket, std::uint64_t id) {
             Log("ERROR", id, "recv failed WSA=%d", WSAGetLastError());
             break;
         }
-        Log("RX", id, "socket bytes=%d", received);
+        Log("DEBUG", id, "socket bytes=%d", received);
         if (!decoder.Feed(std::span<const std::uint8_t>(buffer.data(), static_cast<std::size_t>(received)))) {
             endReason = "decoder buffer overflow";
             Log("ERROR", id, "wire decoder rejected input (buffer overflow)");
             break;
         }
         while (auto frame = decoder.Next()) {
-            Log("RX", id, "%s payload=%zu", TypeName(frame->type), frame->payload.size());
+            Log(frame->type == Type::ReaderState ? "POLL" : "RX", id,
+                "Android HAL -> host: %s payload=%zu", TypeName(frame->type), frame->payload.size());
             switch (frame->type) {
             case Type::Hello: {
                 if (greeted || !frame->payload.empty()) {
@@ -270,7 +282,8 @@ BOOL WINAPI Handler(DWORD type) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    HostLog::Initialize(argc, argv);
     WSADATA data{};
     if (WSAStartup(MAKEWORD(2, 2), &data)) {
         std::fprintf(stderr, "WSAStartup failed\n");
@@ -295,7 +308,7 @@ int main() {
     }
     listener = server;
     SetConsoleCtrlHandler(Handler, TRUE);
-    Log("INFO", 0, "PC/SC bridge listening on 127.0.0.1:%u", kPort);
+    Log("INFO", 0, "PC/SC bridge listening on 127.0.0.1:%u log-level=%s", kPort, HostLog::Name());
     Log("INFO", 0, "ADB command: adb reverse localabstract:nfc-pcsc tcp:%u", kPort);
     while (listener.load() != INVALID_SOCKET) {
         SOCKET client = accept(server, nullptr, nullptr);
