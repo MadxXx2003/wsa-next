@@ -86,8 +86,10 @@ for lib in libhidlbase.so libutils.so liblog.so; do
 done
 mapfile -t UNIQUE_LIB_DIRS < <(printf '%s\n' "${LIB_DIRS[@]}" | sort -u)
 
-INCLUDE_FLAGS=(-I "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
-for dir in "${GENERATED_DIRS[@]}"; do INCLUDE_FLAGS+=(-I "$dir"); done
+# Generated HIDL headers are treated as system headers: their frozen output
+# triggers -Winconsistent-missing-override under modern Clang despite being valid.
+INCLUDE_FLAGS=(-isystem "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
+for dir in "${GENERATED_DIRS[@]}"; do INCLUDE_FLAGS+=(-isystem "$dir"); done
 for dir in "${SYSTEM_INCLUDE_DIRS[@]}"; do
   [[ -d "$dir" ]] && INCLUDE_FLAGS+=(-idirafter "$dir")
 done
