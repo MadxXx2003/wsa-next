@@ -417,46 +417,6 @@ void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
     }
 }
 
-void PcscNfc::SendEvent(NfcEvent event, NfcStatus status) {
-    const auto eventId = static_cast<int>(event);
-    const auto statusId = static_cast<int>(status);
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "sendEvent BEGIN event=%d status=%d", eventId, statusId);
-
-    android::sp<INfcClientCallback> callback;
-    android::sp<INfcClientCallback11> callback11;
-    {
-        std::lock_guard<std::mutex> lock(mStateMutex);
-        callback = mCallback;
-        callback11 = mCallback11;
-    }
-    if (!callback) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "sendEvent ABORT: no registered HIDL NFC callback");
-        return;
-    }
-
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "sendEvent invoking HIDL callback event=%d status=%d callback=%p callback11=%p",
-                        eventId, statusId, callback.get(), callback11.get());
-    const auto started = std::chrono::steady_clock::now();
-    const auto result = callback11
-        ? callback11->sendEvent_1_1(event, status)
-        : callback->sendEvent(static_cast<android::hardware::nfc::V1_0::NfcEvent>(event), status);
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - started).count();
-    if (!result.isOk()) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "sendEvent HIDL callback FAILED event=%d status=%d elapsed_ms=%lld: %s",
-                            eventId, statusId, static_cast<long long>(elapsed),
-                            result.description().c_str());
-    } else {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "sendEvent HIDL callback RETURNED OK event=%d status=%d elapsed_ms=%lld",
-                            eventId, statusId, static_cast<long long>(elapsed));
-    }
-}
-
 void PcscNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
     mActivated = false;
     SendNci(WN::Nfc::Nci::DeactivationNotification(type, reason));

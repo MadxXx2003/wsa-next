@@ -73,7 +73,6 @@ private:
     void NciLoop();
     void ApduLoop();
     void SendNci(std::vector<std::uint8_t> packet);
-    void SendEvent(NfcEvent event, NfcStatus status);
     void HandleCommand(const WN::Nfc::Nci::PacketView& packet);
     void HandleData(const WN::Nfc::Nci::PacketView& packet);
     void SendDeactivation(std::uint8_t type, std::uint8_t reason);
