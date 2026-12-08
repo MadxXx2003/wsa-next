@@ -27,9 +27,18 @@ APIROOT=${AIDL_INFC%/android/hardware/nfc/INfc.aidl}
 mapfile -t AIDL_FILES < <(find "$APIROOT/android/hardware/nfc" -maxdepth 1 -name '*.aidl' -type f | sort)
 "$AIDL" --lang=ndk --structured --stability=vintf --version=2 -I "$APIROOT" -o "$WORK/gen/src" -h "$WORK/gen/include" "${AIDL_FILES[@]}"
 mapfile -t GENERATED < <(find "$WORK/gen/src" -name '*.cpp' -type f | sort)
-simg2img "$SYSIMG" "$WORK/system.raw"
-debugfs -R "dump /system/lib64/libbinder_ndk.so $OUT/libbinder_ndk.so" "$WORK/system.raw" >/dev/null 2>&1
-[[ -s "$OUT/libbinder_ndk.so" ]] || { echo "Could not extract arm64 libbinder_ndk.so" >&2; exit 1; }
+if file "$SYSIMG" | grep -q 'Android sparse image'; then
+  simg2img "$SYSIMG" "$WORK/system.raw"
+else
+  cp "$SYSIMG" "$WORK/system.raw"
+fi
+for candidate in /lib64/libbinder_ndk.so /lib/libbinder_ndk.so /system/lib64/libbinder_ndk.so /system/lib/libbinder_ndk.so; do
+  if debugfs -R "stat $candidate" "$WORK/system.raw" 2>/dev/null | grep -q 'Inode:'; then
+    debugfs -R "dump $candidate $OUT/libbinder_ndk.so" "$WORK/system.raw" >/dev/null 2>&1
+    break
+  fi
+done
+[[ -s "$OUT/libbinder_ndk.so" ]] || { echo "Could not extract arm64 libbinder_ndk.so from Android system.img" >&2; exit 1; }
 "$CLANG" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIE -pie -Wall -Wextra -Werror -Wno-unused-parameter \
   -I "$WORK/gen/include" -I "$PLATFORM/optional/libbinder_ndk_cpp" -I "$PLATFORM/optional/libbinder_ndk_cpp/include" -I "$BINDER_INCLUDE" \
   -I "$ROOT/android/nfc-hal" "${GENERATED[@]}" "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
