@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string>
 #include <vector>
 #pragma comment(lib, "Ws2_32.lib")
 #pragma comment(lib, "Winscard.lib")
@@ -227,6 +228,19 @@ void Session(SOCKET socket, std::uint64_t id) {
                 const auto number = ++apduNumber;
                 Log("APDU", id, "#%llu begin command=%zu bytes (contents redacted)",
                     static_cast<unsigned long long>(number), frame->payload.size());
+                if (number == 1) {
+                    std::string commandHex;
+                    commandHex.reserve(frame->payload.size() * 3);
+                    char byteHex[3]{};
+                    for (std::size_t i = 0; i < frame->payload.size(); ++i) {
+                        if (i != 0) commandHex.push_back(' ');
+                        std::snprintf(byteHex, sizeof(byteHex), "%02X",
+                                      static_cast<unsigned>(frame->payload[i]));
+                        commandHex += byteHex;
+                    }
+                    Log("APDU", id, "#%llu first command hex: %s",
+                        static_cast<unsigned long long>(number), commandHex.c_str());
+                }
                 Refresh(card, error, id, "before APDU");
                 TransmitResult result;
                 const auto transmitStart = GetTickCount64();
