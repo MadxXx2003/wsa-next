@@ -736,7 +736,7 @@ ndk::ScopedAStatus PcscNfc::getConfig(NfcConfig* config) {
     if (!config) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     *config = NfcConfig{};
 
-    // WSA emulates only an NFC-A passive-poll ISO-DEP target. These NXP/vendor
+    // This virtual controller exposes only an NFC-A passive-poll ISO-DEP target. These NXP/vendor
     // protocol and discovery extensions are not implemented by this virtual NFCC.
     // AIDL requires 0xFF, not zero, for every unsupported proprietary field.
     constexpr std::uint8_t kUnsupported = 0xFF;
@@ -994,7 +994,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kRfSetListenModeRouting: {
-            // WSA has no listen-mode RF interface or routing table. Accept a
+            // The virtual controller has no listen-mode RF interface or routing table. Accept a
             // syntactically valid table update as a no-op so host routing setup
             // cannot stall reader-mode discovery.
             if (mDiscoveryActive.load()) {
