@@ -22,16 +22,23 @@ function Invoke-Adb {
     $all = @()
     if ($Serial) { $all += @("-s", $Serial) }
     $all += $Arguments
-    # Redirect native stderr to a file: Windows PowerShell can convert adb's
-    # ordinary progress output into terminating NativeCommandError records.
+
+    # Start-Process avoids PowerShell 5.1 converting native stderr output
+    # (including successful adb push progress) into terminating errors.
+    $stdoutFile = [System.IO.Path]::GetTempFileName()
     $stderrFile = [System.IO.Path]::GetTempFileName()
     try {
-        $stdout = & $AdbExe @all 2> $stderrFile
-        $exitCode = $LASTEXITCODE
+        $quotedArgs = @($all | ForEach-Object {
+            '"' + ([string]$_).Replace('"', '\"') + '"'
+        })
+        $argumentLine = $quotedArgs -join ' '
+        $process = Start-Process -FilePath $AdbExe -ArgumentList $argumentLine -NoNewWindow -Wait -PassThru -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
+        $exitCode = $process.ExitCode
+        $stdout = @(Get-Content -LiteralPath $stdoutFile -ErrorAction SilentlyContinue)
         $stderr = @(Get-Content -LiteralPath $stderrFile -ErrorAction SilentlyContinue)
         $output = @($stdout) + $stderr
     } finally {
-        Remove-Item -LiteralPath $stderrFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
     }
     if ($exitCode -ne 0) {
         throw "adb $($Arguments -join ' ') failed (exit $exitCode): $($output -join [Environment]::NewLine)"
