@@ -266,6 +266,11 @@ void NciDiscoveryPackets() {
     CHECK(TypeADiscoveryNotification(kDiscoverNtfLast) ==
           TypeADiscoveryNotificationForTarget(kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfLast));
     CHECK(TypeADiscoveryNotification(kDiscoverNtfMore) == decoyMore);
+    const auto singleSequence = TypeASingleDiscoveryNotificationSequence();
+    CHECK(singleSequence[0] == decoyMore);
+    CHECK(singleSequence[1] == TypeADiscoveryNotification(kDiscoverNtfLast));
+    CHECK(singleSequence[0][3] == singleSequence[1][3]);
+
     const auto sequence = TypeADiscoveryNotificationSequence();
     CHECK(sequence[0] == decoyMore);
     CHECK(sequence[1] == pcscLast);
