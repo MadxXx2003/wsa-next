@@ -28,7 +28,6 @@ inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
 inline constexpr std::uint8_t kRfIntfActivated = 0x05;
 inline constexpr std::uint8_t kRfDeactivate = 0x06;
 inline constexpr std::uint8_t kProtocolIsoDep = 0x04;
-inline constexpr std::uint8_t kProtocolNfcDep = 0x05;
 inline constexpr std::uint8_t kRfInterfaceIsoDep = 0x02;
 inline constexpr std::uint8_t kRfTechModePollA = 0x00;
 inline constexpr std::uint8_t kDiscoverNtfLast = 0x00;
@@ -193,14 +192,6 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
 inline std::vector<std::uint8_t> TypeADiscoveryNotification(
     std::uint8_t notificationType = kDiscoverNtfLast) {
     return TypeADiscoveryNotificationForProtocol(kProtocolIsoDep, notificationType);
-}
-
-// Android's NFA state machine needs a terminal notification after MORE, but
-// NativeNfcManager excludes NFC-DEP from mNumDiscNtf. This bookkeeping sentinel
-// is skipped by NfcTag::selectFirstTag() and is never selected or activated.
-inline std::vector<std::uint8_t> TypeANfcDepSentinelNotification(
-    std::uint8_t notificationType = kDiscoverNtfLast) {
-    return TypeADiscoveryNotificationForProtocol(kProtocolNfcDep, notificationType);
 }
 
 // Extract the historical-byte field from a PC/SC ATR. ATR interface-byte
