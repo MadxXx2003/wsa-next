@@ -17,7 +17,12 @@ inline Level Parse(const char* s) noexcept {
     return Level::Normal;
 }
 inline void Initialize(int argc,char** argv) {
-    if (const char* env=std::getenv("WSA_NFC_LOG_LEVEL")) Storage().store((int)Parse(env));
+    char* env = nullptr;
+    std::size_t envLength = 0;
+    if (_dupenv_s(&env, &envLength, "WSA_NFC_LOG_LEVEL") == 0 && env) {
+        Storage().store((int)Parse(env));
+        std::free(env);
+    }
     for(int i=1;i<argc;++i) {
         if(std::strncmp(argv[i],"--log-level=",12)==0) Storage().store((int)Parse(argv[i]+12));
         else if(std::strcmp(argv[i],"--log-level")==0 && i+1<argc) Storage().store((int)Parse(argv[++i]));
