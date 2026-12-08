@@ -771,7 +771,17 @@ android::hardware::Return<void> PcscNfc::getConfig(getConfig_cb callback) {
     config.nfaPollBailOutMode = true;
     config.maxIsoDepTransceiveLength = 65535;
     config.presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
-    if (callback) callback(config);
+    if (callback) {
+        callback(config);
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "getConfig returned HIDL 1.1 config: pollBailOut=%d maxIsoDep=%u presenceCheck=%d",
+                            config.nfaPollBailOutMode ? 1 : 0,
+                            config.maxIsoDepTransceiveLength,
+                            static_cast<int>(config.presenceCheckAlgorithm));
+    } else {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "getConfig invoked without a HIDL callback");
+    }
     return android::hardware::Void();
 }
 
@@ -791,19 +801,36 @@ android::hardware::Return<void> PcscNfc::getConfig_1_2(getConfig_1_2_cb callback
     config.v1_1.nfaPollBailOutMode = true;
     config.v1_1.maxIsoDepTransceiveLength = 65535;
     config.v1_1.presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
-    // Empty HIDL vectors represent the absence of off-host routes.
+    // No UICC/eSE routes are advertised by this software-only NFCC.
+    config.offHostRouteUicc = 0;
+    config.offHostRouteEse = 0;
     config.defaultIsoDepRoute = 0;
-    if (callback) callback(config);
+    if (callback) {
+        callback(config);
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "getConfig_1_2 returned: offHostUicc=%u offHostEse=%u defaultIsoDep=%u maxIsoDep=%u",
+                            config.offHostRouteUicc, config.offHostRouteEse,
+                            config.defaultIsoDepRoute,
+                            config.v1_1.maxIsoDepTransceiveLength);
+    } else {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "getConfig_1_2 invoked without a HIDL callback");
+    }
     return android::hardware::Void();
 }
 
 android::hardware::Return<NfcStatus> PcscNfc::powerCycle() {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "HIDL powerCycle() BEGIN");
     std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
     android::sp<INfcClientCallback> callback;
     android::sp<INfcClientCallback11> callback11;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
-        if (!mOpened || !mCallback) return NfcStatus::FAILED;
+        if (!mOpened || !mCallback) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                "powerCycle rejected: HAL is not open or callback is missing");
+            return NfcStatus::FAILED;
+        }
         callback = mCallback;
         callback11 = mCallback11;
         mPendingData.Reset();

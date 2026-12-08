@@ -61,8 +61,6 @@ INFC_HEADER=$(find "$NFC_HEADERS" -type f -path '*/android/hardware/nfc/1.2/INfc
   exit 1
 }
 HIDL_INCLUDE_ROOT="${INFC_HEADER%/android/hardware/nfc/1.2/INfc.h}"
-# Use NDK libc++/bionic headers first. VNDK platform headers are added
-# after the NDK sysroot so they cannot shadow libc++'s standard C headers.
 SYSTEM_INCLUDE_DIRS=(
   "$BASE/include/system/libhidl/base/include"
   "$BASE/include/system/libhidl/transport/include"
@@ -93,12 +91,8 @@ for lib in libhidlbase.so libutils.so liblog.so libc++.so; do
 done
 mapfile -t UNIQUE_LIB_DIRS < <(printf '%s\n' "${LIB_DIRS[@]}" | sort -u)
 
-# Generated HIDL headers are treated as system headers: their frozen output
-# triggers -Winconsistent-missing-override under modern Clang despite being valid.
-# NDK libc++ is normally isolated as std::__ndk1, while platform HIDL
-# libraries use std::__1. Reuse the NDK headers but patch only its ABI namespace
-# config, then link the platform libc++.so. This avoids mixing platform libc++
-# headers with NDK bionic headers and keeps the C++ ABI consistent with HIDL.
+# Generated HIDL headers are system headers because the frozen interface
+# output triggers modern Clang override warnings despite being valid.
 # Compile against the same platform libc++ headers and ABI as the Android 12L
 # HIDL/VNDK shared libraries. Do not rewrite the NDK libc++ ABI namespace:
 # mixing an altered NDK STL with platform HIDL headers causes broken declarations.
