@@ -47,8 +47,8 @@ struct PacketView {
 
 // RF_DISCOVER_SELECT_CMD explicitly chooses both the discovered endpoint and
 // the RF interface. The host's choice is not constrained by RF_DISCOVER_MAP.
-inline constexpr std::uint8_t kDecoyDiscoveryId = 0x01;
-inline constexpr std::uint8_t kPcscDiscoveryId = 0x02;
+inline constexpr std::uint8_t kPcscDiscoveryId = 0x01;
+inline constexpr std::uint8_t kDecoyDiscoveryId = 0x02;
 inline constexpr std::array<std::uint8_t, 4> kDecoyNfcid1{0x04, 0x11, 0x22, 0x33};
 inline constexpr std::array<std::uint8_t, 4> kPcscNfcid1{0x04, 0x55, 0x66, 0x77};
 
@@ -205,13 +205,13 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
     std::uint8_t protocol, std::uint8_t notificationType) {
     if (protocol != kProtocolIsoDep) return {};
     return TypeADiscoveryNotificationForTarget(
-        kDecoyDiscoveryId, kDecoyNfcid1, notificationType);
+        kPcscDiscoveryId, kPcscNfcid1, notificationType);
 }
 
 inline std::vector<std::uint8_t> TypeADiscoveryNotification(
     std::uint8_t notificationType = kDiscoverNtfLast) {
     return TypeADiscoveryNotificationForTarget(
-        kDecoyDiscoveryId, kDecoyNfcid1, notificationType);
+        kPcscDiscoveryId, kPcscNfcid1, notificationType);
 }
 
 // Default single-target mode retains the original two-notification NFA
@@ -219,9 +219,9 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotification(
 inline std::array<std::vector<std::uint8_t>, 2> TypeASingleDiscoveryNotificationSequence() {
     return {
         TypeADiscoveryNotificationForTarget(
-            kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfMore),
+            kPcscDiscoveryId, kPcscNfcid1, kDiscoverNtfMore),
         TypeADiscoveryNotificationForTarget(
-            kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfLast)
+            kPcscDiscoveryId, kPcscNfcid1, kDiscoverNtfLast)
     };
 }
 
@@ -229,9 +229,9 @@ inline std::array<std::vector<std::uint8_t>, 2> TypeASingleDiscoveryNotification
 inline std::array<std::vector<std::uint8_t>, 2> TypeADiscoveryNotificationSequence() {
     return {
         TypeADiscoveryNotificationForTarget(
-            kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfMore),
+            kPcscDiscoveryId, kPcscNfcid1, kDiscoverNtfMore),
         TypeADiscoveryNotificationForTarget(
-            kPcscDiscoveryId, kPcscNfcid1, kDiscoverNtfLast)
+            kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfLast)
     };
 }
 
@@ -336,7 +336,7 @@ inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
 inline std::vector<std::uint8_t> TypeAActivatedNotification(
     std::span<const std::uint8_t> historicalBytes = {}) {
     return TypeAActivatedNotificationForTarget(
-        kDecoyDiscoveryId, kDecoyNfcid1, historicalBytes);
+        kPcscDiscoveryId, kPcscNfcid1, historicalBytes);
 }
 
 inline std::vector<std::uint8_t> DeactivationNotification(std::uint8_t type,
