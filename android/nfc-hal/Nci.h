@@ -45,10 +45,21 @@ struct PacketView {
     std::span<const std::uint8_t> payload;
 };
 
-// RF_DISCOVER_SELECT_CMD explicitly chooses the interface for this activation.
-// The host's choice is not constrained by the default RF_DISCOVER_MAP table.
+// RF_DISCOVER_SELECT_CMD explicitly chooses both the discovered endpoint and
+// the RF interface. The host's choice is not constrained by RF_DISCOVER_MAP.
+inline constexpr std::uint8_t kDecoyDiscoveryId = 0x01;
+inline constexpr std::uint8_t kPcscDiscoveryId = 0x02;
+inline constexpr std::array<std::uint8_t, 4> kDecoyNfcid1{0x04, 0x11, 0x22, 0x33};
+inline constexpr std::array<std::uint8_t, 4> kPcscNfcid1{0x04, 0x55, 0x66, 0x77};
+
+inline bool IsIsoDepPollSelection(std::span<const std::uint8_t> payload,
+                                  std::uint8_t discoveryId) noexcept {
+    return payload.size() == 3 && payload[0] == discoveryId &&
+           payload[1] == kProtocolIsoDep && payload[2] == kRfInterfaceIsoDep;
+}
 inline bool IsIsoDepPollSelection(std::span<const std::uint8_t> payload) noexcept {
-    return payload.size() == 3 && payload[0] == 0x01 &&
+    return payload.size() == 3 &&
+           (payload[0] == kDecoyDiscoveryId || payload[0] == kPcscDiscoveryId) &&
            payload[1] == kProtocolIsoDep && payload[2] == kRfInterfaceIsoDep;
 }
 
@@ -170,38 +181,47 @@ inline std::vector<std::uint8_t> ConnectionCreditsNotification(
     return Control(kMessageNotification, kCoreGroup, kCoreConnCredits, payload);
 }
 
+inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+    std::uint8_t notificationType) {
+    if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10) return {};
+    const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
+    std::vector<std::uint8_t> payload{
+        discoveryId,                  // RF discovery ID
+        kProtocolIsoDep,              // RF protocol
+        kRfTechModePollA,             // NFC-A passive poll technology/mode
+        techParamsLength,
+        0x04, 0x00,                   // SENS_RES
+        static_cast<std::uint8_t>(nfcid1.size())
+    };
+    payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
+    payload.push_back(0x01);         // SEL_RES length
+    payload.push_back(0x20);         // SAK: ISO-DEP capable
+    payload.push_back(notificationType);
+    return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+}
+
 inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
     std::uint8_t protocol, std::uint8_t notificationType) {
-    // Synthetic NFC-A discovery entry. UID and SEL_RES are stable placeholders;
-    // the contact-card ATR does not reveal the card's contactless UID.
-    const std::array<std::uint8_t, 14> payload{
-        0x01,                         // discovery ID
-        protocol,                     // RF protocol
-        kRfTechModePollA,             // NFC-A passive poll technology/mode (not an RF interface)
-        0x09,                         // RF technology specific parameter length
-        0x04, 0x00,                   // SENS_RES
-        0x04,                         // NFCID1 length
-        0x04, 0x11, 0x22, 0x33,       // synthetic NFCID1
-        0x01,                         // SEL_RES length
-        0x20,                         // SEL_RES for the synthetic ISO-DEP target
-        notificationType              // NCI_DISCOVER_NTF_MORE / LAST
-    };
-    return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+    if (protocol != kProtocolIsoDep) return {};
+    return TypeADiscoveryNotificationForTarget(
+        kDecoyDiscoveryId, kDecoyNfcid1, notificationType);
 }
 
 inline std::vector<std::uint8_t> TypeADiscoveryNotification(
     std::uint8_t notificationType = kDiscoverNtfLast) {
-    return TypeADiscoveryNotificationForProtocol(kProtocolIsoDep, notificationType);
+    return TypeADiscoveryNotificationForTarget(
+        kDecoyDiscoveryId, kDecoyNfcid1, notificationType);
 }
 
-// NFA's discovery state machine requires an initial notification to enter
-// W4_ALL_DISCOVERIES and a subsequent LAST notification to enter W4_HOST_SELECT.
-// Both notifications describe the same synthetic ISO-DEP target; no NFC-DEP
-// sentinel is added, so Android's JNI layer cannot mistake this for a P2P target.
+// This is a real two-endpoint discovery batch: the first distinct NFC-A
+// ISO-DEP endpoint is MORE; the second distinct endpoint closes the batch.
 inline std::array<std::vector<std::uint8_t>, 2> TypeADiscoveryNotificationSequence() {
     return {
-        TypeADiscoveryNotification(kDiscoverNtfMore),
-        TypeADiscoveryNotification(kDiscoverNtfLast)
+        TypeADiscoveryNotificationForTarget(
+            kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfMore),
+        TypeADiscoveryNotificationForTarget(
+            kPcscDiscoveryId, kPcscNfcid1, kDiscoverNtfLast)
     };
 }
 
@@ -262,43 +282,51 @@ inline bool ExtractAtrHistoricalBytes(std::span<const std::uint8_t> atr,
     return true;
 }
 
-inline std::vector<std::uint8_t> TypeAActivatedNotification(
+inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t> historicalBytes = {}) {
-    // NCI carries the RATS response parameters starting at T0; the ISO 14443-4
-    // ATS TL byte is not part of this field. The activation parameters contain
-    // a one-byte response length followed by T0, TA, TB, TC and historical bytes.
+    // NCI carries the RATS response parameters starting at T0; ATS TL is not
+    // included. These fixed ATS bytes describe FSCI=5, all three interface
+    // bytes, 106..848 kbit/s capability, FWI=8/SFGI=1, and CID support.
     constexpr std::size_t kAtsResponseFixedLength = 4;  // T0, TA, TB, TC
-    if (historicalBytes.size() > 15) return {};
+    if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10 ||
+        historicalBytes.size() > 15) return {};
     const auto atsResponseLength =
         static_cast<std::uint8_t>(kAtsResponseFixedLength + historicalBytes.size());
     const auto activationParametersLength =
         static_cast<std::uint8_t>(1 + atsResponseLength);
 
     std::vector<std::uint8_t> payload{
-        0x01,                         // discovery ID
-        kRfInterfaceIsoDep,           // RF interface
-        kProtocolIsoDep,              // RF protocol
-        kRfTechModePollA,             // activation RF technology and mode
-        kMaxDataPacketPayload,        // max data packet payload
+        discoveryId,
+        kRfInterfaceIsoDep,
+        kProtocolIsoDep,
+        kRfTechModePollA,
+        kMaxDataPacketPayload,
         0x01,                         // initial credits
-        0x09,                         // RF technology specific parameter length
+        static_cast<std::uint8_t>(5 + nfcid1.size()),
         0x04, 0x00,                   // SENS_RES
-        0x04, 0x04, 0x11, 0x22, 0x33, // NFCID1 length and UID
-        0x01,                         // SEL_RES length
-        0x20,                         // SEL_RES: ISO-DEP capable
-        0x00,                         // data exchange RF technology and mode: NFC-A poll
-        0x00,                         // TX bit rate: 106 kbit/s
-        0x00,                         // RX bit rate: 106 kbit/s
-        activationParametersLength  // response-length byte plus RATS response parameters
+        static_cast<std::uint8_t>(nfcid1.size())
     };
-    payload.reserve(payload.size() + activationParametersLength);
-    payload.push_back(atsResponseLength); // RATS response length (T0 onward; no ATS TL)
-    payload.push_back(0x75);          // T0: FSCI=5, TA/TB/TC present
-    payload.push_back(0x77);          // TA
-    payload.push_back(0x81);          // TB: FWI=8, SFGI=1
-    payload.push_back(0x02);          // TC: CID supported, NAD not supported
+    payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
+    payload.push_back(0x01);         // SEL_RES length
+    payload.push_back(0x20);         // SEL_RES: ISO-DEP capable
+    payload.push_back(0x00);         // data exchange RF technology/mode: NFC-A poll
+    payload.push_back(0x00);         // TX bit rate: 106 kbit/s
+    payload.push_back(0x00);         // RX bit rate: 106 kbit/s
+    payload.push_back(activationParametersLength);
+    payload.push_back(atsResponseLength);
+    payload.push_back(0x75);         // T0: FSCI=5, TA/TB/TC present
+    payload.push_back(0x77);         // TA(1)
+    payload.push_back(0x81);         // TB(1): FWI=8, SFGI=1
+    payload.push_back(0x02);         // TC(1): CID supported, NAD not supported
     payload.insert(payload.end(), historicalBytes.begin(), historicalBytes.end());
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
+}
+
+inline std::vector<std::uint8_t> TypeAActivatedNotification(
+    std::span<const std::uint8_t> historicalBytes = {}) {
+    return TypeAActivatedNotificationForTarget(
+        kDecoyDiscoveryId, kDecoyNfcid1, historicalBytes);
 }
 
 inline std::vector<std::uint8_t> DeactivationNotification(std::uint8_t type,
