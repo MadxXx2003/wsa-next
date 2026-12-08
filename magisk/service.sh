@@ -26,8 +26,8 @@ log_msg() {
     while true; do
         if ! /system/bin/pidof com.android.nfc >/dev/null 2>&1; then
             log_msg w "com.android.nfc is not running; requesting its BOOT_COMPLETED receiver."
-            /system/bin/am broadcast --user 0 \\
-                -a android.intent.action.BOOT_COMPLETED \\
+            /system/bin/am broadcast --user 0 \
+                -a android.intent.action.BOOT_COMPLETED \
                 -p com.android.nfc >/dev/null 2>&1
             sleep 15
         else
