@@ -14,6 +14,11 @@ for f in "$AIDL" "$CLANG" "$SYSIMG"; do [[ -e "$f" ]] || { echo "Missing $f; ins
 for t in curl tar debugfs simg2img; do command -v "$t" >/dev/null || { echo "$t is required" >&2; exit 2; }; done
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT" "$WORK/aidl" "$WORK/binder" "$WORK/gen/src" "$WORK/gen/include"
+curl -fsSL "https://android.googlesource.com/platform/frameworks/native/+archive/refs/tags/android-15.0.0_r36/libs/binder/ndk/include_platform.tar.gz" -o "$WORK/binder.tgz"
+tar -xzf "$WORK/binder.tgz" -C "$WORK/binder"
+BINDER_MANAGER=$(find "$WORK/binder" -path '*/android/binder_manager.h' -print -quit)
+[[ -n "$BINDER_MANAGER" ]] || { echo "Platform Binder NDK headers were not found" >&2; exit 1; }
+BINDER_INCLUDE=${BINDER_MANAGER%/android/binder_manager.h}
 curl -fsSL "https://android.googlesource.com/platform/hardware/interfaces/+archive/refs/tags/android-15.0.0_r36/nfc/aidl.tar.gz" -o "$WORK/aidl.tgz"
 tar -xzf "$WORK/aidl.tgz" -C "$WORK/aidl"
 AIDL_INFC=$(find "$WORK/aidl" -path '*/aidl_api/android.hardware.nfc/current/android/hardware/nfc/INfc.aidl' -print -quit)
@@ -26,7 +31,7 @@ simg2img "$SYSIMG" "$WORK/system.raw"
 debugfs -R "dump /system/lib64/libbinder_ndk.so $OUT/libbinder_ndk.so" "$WORK/system.raw" >/dev/null 2>&1
 [[ -s "$OUT/libbinder_ndk.so" ]] || { echo "Could not extract arm64 libbinder_ndk.so" >&2; exit 1; }
 "$CLANG" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIE -pie -Wall -Wextra -Werror -Wno-unused-parameter \
-  -I "$WORK/gen/include" -I "$PLATFORM/optional/libbinder_ndk_cpp" -I "$PLATFORM/optional/libbinder_ndk_cpp/include" \
+  -I "$WORK/gen/include" -I "$PLATFORM/optional/libbinder_ndk_cpp" -I "$PLATFORM/optional/libbinder_ndk_cpp/include" -I "$BINDER_INCLUDE" \
   -I "$ROOT/android/nfc-hal" "${GENERATED[@]}" "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
   -L "$OUT" -Wl,-rpath-link,"$OUT" -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now \
   -lbinder_ndk -llog -ldl -static-libstdc++ -o "$OUT/android.hardware.nfc-service.pcsc"
