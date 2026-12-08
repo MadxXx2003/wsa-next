@@ -453,6 +453,8 @@ void AdbSupervisor(std::string requestedAdb, std::string requestedSerial) {
 
     std::set<std::string> rootAttempted;
     std::string activeSerial;
+    std::string disconnectedSerial;
+    ULONGLONG disconnectedAt = 0;
     bool frameworkInitialized = false;
     bool reverseInstalled = false;
     ULONGLONG lastStatusLog = 0;
@@ -476,8 +478,17 @@ void AdbSupervisor(std::string requestedAdb, std::string requestedSerial) {
         }
 
         if (serial.empty()) {
-            if (!activeSerial.empty())
+            if (!activeSerial.empty()) {
                 Log("ADB", 0, "ADB device disconnected; waiting for USB/ADB reconnect");
+                disconnectedSerial = activeSerial;
+                disconnectedAt = GetTickCount64();
+            } else if (!disconnectedSerial.empty() &&
+                       GetTickCount64() - disconnectedAt >= 6000) {
+                // A real tablet reboot is longer than the short adbd restart
+                // caused by "adb root". Re-attempt root on the next boot/connect.
+                rootAttempted.erase(disconnectedSerial);
+                disconnectedSerial.clear();
+            }
             activeSerial.clear();
             frameworkInitialized = false;
             reverseInstalled = false;
@@ -487,6 +498,7 @@ void AdbSupervisor(std::string requestedAdb, std::string requestedSerial) {
 
         if (serial != activeSerial) {
             activeSerial = serial;
+            disconnectedSerial.clear();
             frameworkInitialized = false;
             reverseInstalled = false;
             Log("ADB", 0, "ADB device online: %s", serial.c_str());
