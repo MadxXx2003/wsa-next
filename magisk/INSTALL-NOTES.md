@@ -18,7 +18,7 @@ must be resolved for that ROM. This module does not blindly remove a stock servi
 
 ## Build
 
-- Android platform headers and HIDL libraries: Android 12L VNDK v32 snapshot
+- Android platform headers and HIDL libraries: Android 12L VNDK v31 snapshot
 - NDK compiler: 27.3.13750724
 - Target ABI/API: arm64-v8a / API 32
 - Output: `android.hardware.nfc@1.2-service.pcsc`

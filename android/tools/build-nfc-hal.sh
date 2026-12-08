@@ -9,7 +9,7 @@ SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 NDK=${ANDROID_NDK_HOME:-}
 OUT=${1:-"$ROOT/out/nfc-hal/arm64"}
 VNDK_TAG=${VNDK_TAG:-android-12.1.0_r1}
-VNDK_REPO=https://android.googlesource.com/platform/prebuilts/vndk/v32
+VNDK_REPO=https://android.googlesource.com/platform/prebuilts/vndk/v31
 VNDK_URL="$VNDK_REPO/+archive/refs/tags/$VNDK_TAG/arm64.tar.gz"
 
 [[ -n "$SDK" && -d "$SDK" ]] || { echo "ANDROID_HOME is required" >&2; exit 2; }
