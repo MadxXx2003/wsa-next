@@ -13,18 +13,18 @@ PLATFORM="$SDK/platforms/android-32"
 AIDL="$TOOLS/aidl"
 CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
 SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+BINDER_INCLUDE="$SYSROOT/usr/include"
 BINDER_LIB=$(find "$SYSROOT/usr/lib/aarch64-linux-android" -name libbinder_ndk.so -type f 2>/dev/null | sort -V | tail -1)
-for f in "$AIDL" "$CLANG" "$PLATFORM/android.jar" "$BINDER_LIB"; do
+for f in "$AIDL" "$CLANG" "$PLATFORM/android.jar" \
+         "$BINDER_INCLUDE/android/binder_manager.h" \
+         "$BINDER_INCLUDE/android/binder_interface_utils.h" "$BINDER_LIB"; do
   [[ -e "$f" ]] || { echo "Missing $f; install build-tools;35.0.0, platforms;android-32 and NDK 27.3.13750724" >&2; exit 2; }
 done
 for t in curl tar file; do command -v "$t" >/dev/null || { echo "$t is required" >&2; exit 2; }; done
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$OUT" "$WORK/aidl" "$WORK/binder" "$WORK/gen/src" "$WORK/gen/include"
-curl -fsSL "https://android.googlesource.com/platform/frameworks/native/+archive/refs/tags/$AOSP_TAG/libs/binder/ndk/include_platform.tar.gz" -o "$WORK/binder.tgz"
-tar -xzf "$WORK/binder.tgz" -C "$WORK/binder"
-BINDER_MANAGER=$(find "$WORK/binder" -path '*/android/binder_manager.h' -print -quit)
-[[ -n "$BINDER_MANAGER" ]] || { echo "Android 12L platform Binder NDK headers were not found" >&2; exit 1; }
-BINDER_INCLUDE=${BINDER_MANAGER%/android/binder_manager.h}
+mkdir -p "$OUT" "$WORK/aidl" "$WORK/gen/src" "$WORK/gen/include"
+# The public Binder NDK headers and link stub are supplied by the Android NDK.
+# Android 12's frameworks/native tree predates include_platform in this location.
 curl -fsSL "https://android.googlesource.com/platform/hardware/interfaces/+archive/refs/tags/$AOSP_TAG/nfc/aidl.tar.gz" -o "$WORK/aidl.tgz"
 tar -xzf "$WORK/aidl.tgz" -C "$WORK/aidl"
 # Use the frozen V1 API shipped with Android 12/12L, not the newer current API.
