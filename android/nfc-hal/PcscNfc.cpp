@@ -1235,6 +1235,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     typeAPollRequested = true;
                 }
             }
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                "RF_DISCOVER_CMD: entries=%zu typeA_poll=%u already_active=%u announced=%u sleeping=%u cardReady=%u",
+                                count, typeAPollRequested ? 1u : 0u,
+                                mDiscoveryActive.load() ? 1u : 0u,
+                                mTargetAnnounced.load() ? 1u : 0u,
+                                mTargetSleeping.load() ? 1u : 0u,
+                                mCardReady.load() ? 1u : 0u);
             if (mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA0)); // already started
                 return;
@@ -1250,6 +1257,18 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kRfDiscoverSelect: {
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                "RF_DISCOVER_SELECT_CMD: id=%u protocol=0x%02X interface=0x%02X payload=%zu discovery=%u announced=%u sleeping=%u cardReady=%u typeA_poll=%u activated=%u",
+                                packet.payload.size() > 0 ? packet.payload[0] : 0,
+                                packet.payload.size() > 1 ? packet.payload[1] : 0,
+                                packet.payload.size() > 2 ? packet.payload[2] : 0,
+                                packet.payload.size(),
+                                mDiscoveryActive.load() ? 1u : 0u,
+                                mTargetAnnounced.load() ? 1u : 0u,
+                                mTargetSleeping.load() ? 1u : 0u,
+                                mCardReady.load() ? 1u : 0u,
+                                mTypeAPollEnabled.load() ? 1u : 0u,
+                                mActivated.load() ? 1u : 0u);
             if (!mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
                 return;
@@ -1293,6 +1312,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
             const std::uint8_t type = packet.payload[0];
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                "RF_DEACTIVATE_CMD: type=%u discovery=%u announced=%u sleeping=%u cardReady=%u activated=%u",
+                                type, mDiscoveryActive.load() ? 1u : 0u,
+                                mTargetAnnounced.load() ? 1u : 0u,
+                                mTargetSleeping.load() ? 1u : 0u,
+                                mCardReady.load() ? 1u : 0u,
+                                mActivated.load() ? 1u : 0u);
             if (type > 0x03) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
                 return;
