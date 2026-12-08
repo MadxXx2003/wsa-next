@@ -11,6 +11,10 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
+#include <filesystem>
+#include <set>
+#include <sstream>
+#include <thread>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -330,10 +334,221 @@ BOOL WINAPI Handler(DWORD type) {
     }
     return FALSE;
 }
+
+std::atomic_bool stopAdbSupervisor{false};
+
+std::string QuoteWindowsArg(const std::string& value) {
+    std::string out = "\"";
+    std::size_t slashes = 0;
+    for (char ch : value) {
+        if (ch == '\\\\') { ++slashes; continue; }
+        if (ch == '\"') {
+            out.append(slashes * 2 + 1, '\\\\');
+            out.push_back('\"');
+            slashes = 0;
+            continue;
+        }
+        out.append(slashes, '\\\\');
+        slashes = 0;
+        out.push_back(ch);
+    }
+    out.append(slashes * 2, '\\\\');
+    out.push_back('\"');
+    return out;
+}
+
+bool RunHiddenProcess(const std::vector<std::string>& arguments,
+                      std::string& output, DWORD timeoutMs = 12000) {
+    output.clear();
+    if (arguments.empty()) return false;
+    SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE readPipe = nullptr, writePipe = nullptr;
+    if (!CreatePipe(&readPipe, &writePipe, &security, 0)) return false;
+    SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+
+    std::string command;
+    for (const auto& arg : arguments) {
+        if (!command.empty()) command.push_back(' ');
+        command += QuoteWindowsArg(arg);
+    }
+    STARTUPINFOA startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdOutput = writePipe;
+    startup.hStdError = writePipe;
+    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION process{};
+    const BOOL created = CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE,
+        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
+    CloseHandle(writePipe);
+    if (!created) {
+        CloseHandle(readPipe);
+        return false;
+    }
+
+    const DWORD wait = WaitForSingleObject(process.hProcess, timeoutMs);
+    if (wait == WAIT_TIMEOUT) {
+        TerminateProcess(process.hProcess, 124);
+        WaitForSingleObject(process.hProcess, 1000);
+    }
+    char buffer[2048];
+    DWORD count = 0;
+    while (ReadFile(readPipe, buffer, sizeof(buffer), &count, nullptr) && count != 0) {
+        output.append(buffer, count);
+        if (output.size() > 64 * 1024) break;
+    }
+    DWORD exitCode = 1;
+    GetExitCodeProcess(process.hProcess, &exitCode);
+    CloseHandle(readPipe);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return wait == WAIT_OBJECT_0 && exitCode == 0;
+}
+
+std::string ResolveAdbPath(const std::string& requested) {
+    if (!requested.empty()) return requested;
+    char modulePath[MAX_PATH]{};
+    const DWORD length = GetModuleFileNameA(nullptr, modulePath, MAX_PATH);
+    if (length > 0 && length < MAX_PATH) {
+        const auto directory = std::filesystem::path(modulePath).parent_path();
+        const auto beside = directory / "adb.exe";
+        if (std::filesystem::exists(beside)) return beside.string();
+        const auto platformTools = directory / "platform-tools" / "adb.exe";
+        if (std::filesystem::exists(platformTools)) return platformTools.string();
+    }
+    return "adb.exe";
+}
+
+bool ListAdbDevices(const std::string& adb, std::vector<std::string>& online) {
+    std::string output;
+    if (!RunHiddenProcess({adb, "devices"}, output)) return false;
+    online.clear();
+    std::istringstream lines(output);
+    std::string line;
+    while (std::getline(lines, line)) {
+        std::istringstream fields(line);
+        std::string serial, state;
+        if (!(fields >> serial >> state) || serial == "List") continue;
+        if (state == "device") online.push_back(serial);
+        else Log("ADB", 0, "device %s is %s; waiting for authorized online state",
+                 serial.c_str(), state.c_str());
+    }
+    return true;
+}
+
+void AdbSupervisor(std::string requestedAdb, std::string requestedSerial) {
+    const std::string adb = ResolveAdbPath(requestedAdb);
+    Log("ADB", 0, "ADB supervisor starting; executable=%s", adb.c_str());
+    std::string output;
+    if (!RunHiddenProcess({adb, "start-server"}, output)) {
+        Log("ADB", 0, "ADB server start returned non-zero (it may already be running): %s",
+            output.c_str());
+    }
+
+    std::set<std::string> rootAttempted;
+    std::string activeSerial;
+    bool frameworkInitialized = false;
+    bool reverseInstalled = false;
+    ULONGLONG lastStatusLog = 0;
+
+    while (!stopAdbSupervisor.load()) {
+        std::vector<std::string> online;
+        if (!ListAdbDevices(adb, online)) {
+            Log("ADB", 0, "could not query ADB devices; retrying");
+            Sleep(2000);
+            continue;
+        }
+        std::string serial;
+        if (!requestedSerial.empty()) {
+            if (std::find(online.begin(), online.end(), requestedSerial) != online.end())
+                serial = requestedSerial;
+        } else if (!online.empty()) {
+            serial = online.front();
+            if (online.size() > 1)
+                Log("ADB", 0, "multiple ADB devices online; selecting first (%s); use --serial to choose",
+                    serial.c_str());
+        }
+
+        if (serial.empty()) {
+            if (!activeSerial.empty())
+                Log("ADB", 0, "ADB device disconnected; waiting for USB/ADB reconnect");
+            activeSerial.clear();
+            frameworkInitialized = false;
+            reverseInstalled = false;
+            Sleep(1500);
+            continue;
+        }
+
+        if (serial != activeSerial) {
+            activeSerial = serial;
+            frameworkInitialized = false;
+            reverseInstalled = false;
+            Log("ADB", 0, "ADB device online: %s", serial.c_str());
+            if (rootAttempted.insert(serial).second) {
+                output.clear();
+                const bool rootOk = RunHiddenProcess({adb, "-s", serial, "root"}, output, 8000);
+                Log("ADB", 0, "adb root attempt %s: %s",
+                    rootOk ? "accepted" : "not available (continuing without root)",
+                    output.empty() ? "(no output)" : output.c_str());
+                Sleep(1800); // adbd may restart after accepting root.
+                continue;
+            }
+        }
+
+        output.clear();
+        if (RunHiddenProcess({adb, "-s", serial, "reverse",
+                              "localabstract:nfc-pcsc", "tcp:37373"}, output)) {
+            if (!reverseInstalled)
+                Log("ADB", 0, "ADB reverse installed: localabstract:nfc-pcsc -> tcp:37373");
+            reverseInstalled = true;
+        } else {
+            reverseInstalled = false;
+            Log("ADB", 0, "ADB reverse failed; will retry: %s",
+                output.empty() ? "no diagnostic output" : output.c_str());
+        }
+
+        if (!frameworkInitialized) {
+            output.clear();
+            if (RunHiddenProcess({adb, "-s", serial, "shell", "getprop", "sys.boot_completed"}, output) &&
+                output.find('1') != std::string::npos) {
+                std::string enableOutput, broadcastOutput;
+                const bool enabled = RunHiddenProcess(
+                    {adb, "-s", serial, "shell", "pm", "enable", "--user", "0", "com.android.nfc"},
+                    enableOutput);
+                const bool broadcast = RunHiddenProcess(
+                    {adb, "-s", serial, "shell", "am", "broadcast", "--user", "0",
+                     "-a", "android.intent.action.BOOT_COMPLETED", "-p", "com.android.nfc"},
+                    broadcastOutput);
+                Log("ADB", 0, "NFC framework boot recovery: package-enable=%s boot-broadcast=%s",
+                    enabled ? "ok" : "failed", broadcast ? "ok" : "failed");
+                frameworkInitialized = enabled && broadcast;
+            }
+        }
+
+        const ULONGLONG now = GetTickCount64();
+        if (now - lastStatusLog >= 15000) {
+            Log("ADB", 0, "supervisor active for device %s; reverse=%s framework-init=%s",
+                serial.c_str(), reverseInstalled ? "ready" : "pending",
+                frameworkInitialized ? "done" : "pending");
+            lastStatusLog = now;
+        }
+        Sleep(2000);
+    }
+    Log("ADB", 0, "ADB supervisor stopped");
+}
 } // namespace
 
 int main(int argc, char** argv) {
     HostLog::Initialize(argc, argv);
+    std::string adbPath;
+    std::string adbSerial;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--adb") == 0 && i + 1 < argc) adbPath = argv[++i];
+        else if (std::strncmp(argv[i], "--adb=", 6) == 0) adbPath = argv[i] + 6;
+        else if (std::strcmp(argv[i], "--serial") == 0 && i + 1 < argc) adbSerial = argv[++i];
+        else if (std::strncmp(argv[i], "--serial=", 9) == 0) adbSerial = argv[i] + 9;
+    }
+    std::thread adbThread(AdbSupervisor, adbPath, adbSerial);
     WSADATA data{};
     if (WSAStartup(MAKEWORD(2, 2), &data)) {
         std::fprintf(stderr, "WSAStartup failed\n");
@@ -377,6 +592,8 @@ int main(int argc, char** argv) {
     listener = INVALID_SOCKET;
     closesocket(server);
     WSACleanup();
+    stopAdbSupervisor = true;
+    if (adbThread.joinable()) adbThread.join();
     Log("INFO", 0, "bridge stopped");
     return 0;
 }
