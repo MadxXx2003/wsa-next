@@ -150,6 +150,7 @@ void Session(SOCKET socket, std::uint64_t id) {
     LONG error = SCARD_E_NO_SMARTCARD;
     bool greeted = false;
     std::uint64_t apduNumber = 0;
+    std::uint64_t readerStateRequests = 0;
     const auto connectedAt = GetTickCount64();
     const char* endReason = "unknown";
     Log("SESSION", id, "started");
@@ -182,8 +183,18 @@ void Session(SOCKET socket, std::uint64_t id) {
             break;
         }
         while (auto frame = decoder.Next()) {
-            Log(frame->type == Type::ReaderState ? "POLL" : "RX", id,
-                "Android HAL -> host: %s payload=%zu", TypeName(frame->type), frame->payload.size());
+            if (frame->type == Type::ReaderState) {
+                ++readerStateRequests;
+                if (readerStateRequests == 1) {
+                    Log("RX", id, "Android HAL -> host: READER_STATE polling started");
+                } else {
+                    Log("POLL", id, "Android HAL -> host: READER_STATE request #%llu",
+                        static_cast<unsigned long long>(readerStateRequests));
+                }
+            } else {
+                Log("RX", id, "Android HAL -> host: %s payload=%zu",
+                    TypeName(frame->type), frame->payload.size());
+            }
             switch (frame->type) {
             case Type::Hello: {
                 if (greeted || !frame->payload.empty()) {
