@@ -1,8 +1,14 @@
-# Magisk sepolicy.rule uses magiskpolicy's space-separated syntax, not TE syntax.
+# The Magisk late_start service launches the HAL after module mounts.
+# Labeling the binary as hal_nfc_default_exec triggers this domain transition.
+type_transition magisk hal_nfc_default_exec process hal_nfc_default
+allow magisk hal_nfc_default process transition
+allow magisk vendor_file file { getattr relabelfrom }
+allow magisk hal_nfc_default_exec file { getattr open read map execute entrypoint relabelto }
+
 # Permit the HAL to open its local PC/SC bridge TCP socket.
 allow hal_nfc_default self tcp_socket { create connect read write getattr getopt setopt shutdown }
 allow hal_nfc_default port_type tcp_socket name_connect
 
 # Publish android.hardware.nfc@1.2::INfc through hwservicemanager.
-allow hal_nfc_default hal_nfc_hwservice hwservice_manager { add find }
-allow hal_nfc_default hidl_base_hwservice hwservice_manager add
+allow hal_nfc_server hal_nfc_hwservice hwservice_manager { add find }
+allow hal_nfc_server hidl_base_hwservice hwservice_manager add

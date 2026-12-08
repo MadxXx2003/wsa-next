@@ -1,30 +1,45 @@
-# Android HIDL 1.2 module
+# Android HIDL 1.2 NFC PC/SC Magisk module
 
-This module builds a standalone Android 12L (API 32) arm64 HIDL NFC HAL and
-packages it as a Magisk module. It does not build AOSP.
+This module packages a standalone Android 12L (API 32) arm64 HIDL NFC HAL.
+It does not build AOSP and does not require modifying the boot image.
 
-## Interface and service
+## Device integration
 
 - HIDL interface: `android.hardware.nfc@1.2::INfc`
 - Instance: `default`
 - Binary: `/vendor/bin/hw/android.hardware.nfc@1.2-service.pcsc`
-- Init service: `nfc-pcsc`
-- Device VINTF declaration: `/vendor/etc/vintf/manifest/manifest_nfc_pcsc.xml`
+- SELinux executable type: `hal_nfc_default_exec`
+- SELinux process domain: `hal_nfc_default`
+- HIDL server attribute: `hal_nfc_server`
 
-The module overlays a device-manifest fragment under `system/vendor/etc/vintf/manifest`.
-Check the target ROM's existing device/ODM manifests before installation: a second
-NFC HAL declaration or a stock service that also registers the default instance
-must be resolved for that ROM. This module does not blindly remove a stock service.
+The module adds the NFC hardware feature declaration at
+`/system/product/etc/permissions/android.hardware.nfc.xml`.
+
+## Startup
+
+A normal Magisk module's `system/vendor/etc/init/nfc-pcsc.rc` is mounted
+after init has parsed vendor init files. It therefore cannot be the only
+startup mechanism. The module's `service.sh` runs in Magisk's late_start
+phase, labels the mounted HAL executable as `hal_nfc_default_exec`, and
+executes it. The module policy adds a process transition from the Magisk
+service domain to the ROM's existing `hal_nfc_default` domain.
+
+The init fragment is retained as a fallback for ROMs that arrange to load it
+early. The service script checks the init service state and PID file to avoid
+starting a duplicate daemon.
+
+The target ROM must provide the SELinux types `hal_nfc_default`,
+`hal_nfc_default_exec`, `hal_nfc_server`, `hal_nfc_hwservice`, and
+`hidl_base_hwservice`. This module does not replace the ROM's NFC SELinux
+policy or remove another NFC HAL.
 
 ## Build
 
 - Compiler: Android NDK 27.3.13750724
 - Platform headers and HIDL runtime libraries: Android 12L VNDK v31
 - Frozen NFC HIDL 1.2 generated headers/interface libraries: VNDK v30 snapshots
-  (the HIDL 1.2 interface is frozen; these are used only for the legacy NFC
-  interface artifacts omitted from the v31 VNDK export)
 - Target ABI/API: arm64-v8a / API 32
-- Output: `android.hardware.nfc@1.2-service.pcsc`
+- Output: `nfc-pcsc-adb-magisk.zip`
 
 Only this module is compiled; no full AOSP source tree is required.
 
@@ -34,54 +49,34 @@ Only this module is compiled; no full AOSP source tree is required.
 - Windows forwards the port with `adb reverse tcp:37373 tcp:37373`
 - Windows host talks to the physical PC/SC reader through `winscard.dll`
 
-## Diagnostics and privacy
+## Install and verify
 
-The HAL logs HIDL lifecycle calls, callback status/latency, NCI headers, bridge
-connection state, and APDU sizes/status words. It deliberately does not log APDU
-command or response contents.
-
-## First-install smoke test
-
-1. Install `nfc-pcsc-adb-magisk.zip` from the Android 12L HIDL 1.2 build artifact
-   in Magisk, then reboot. Check the target ROM for an existing NFC HAL or
-   conflicting VINTF declaration before enabling the module.
-2. Download and extract the separate `nfc-pcsc-windows-host` artifact from the
-   same GitHub Actions run. Start `nfc-pcsc-bridge.exe` in PowerShell. It should
-   print that it is listening on `127.0.0.1:37373`.
-3. In another PowerShell window, run:
+1. Install the ZIP in Magisk and reboot.
+2. Start the Windows `nfc-pcsc-bridge.exe`; it should listen on
+   `127.0.0.1:37373`.
+3. In PowerShell, run `.\adb reverse tcp:37373 tcp:37373`.
+4. Check the service and registration:
 
    ```powershell
-   adb reverse tcp:37373 tcp:37373
-   adb reverse --list
+   .\adb shell getprop init.svc.nfc-pcsc
+   .\adb shell ps -A -o PID,ARGS | Select-String -Pattern 'android.hardware.nfc@1.2-service.pcsc'
+   .\adb shell lshal | Select-String -Pattern 'android.hardware.nfc@1.2::INfc'
+   .\adb logcat -d -s NFC-PCSC android.hardware.nfc@1.2-service.pcsc
    ```
 
-4. Check that init started the service and hwservicemanager can see the HIDL
-   instance:
-
-   ```powershell
-   adb shell getprop init.svc.nfc-pcsc
-   adb shell lshal | findstr /I "android.hardware.nfc@1.2::INfc"
-   ```
-
-   The init property should be `running`; the HIDL listing should include the
+   The init property may be empty when the service was started by Magisk.
+   The process listing should show the HAL, and `lshal` should show the
    `default` instance.
-5. Capture the HAL's lifecycle and transport diagnostics, then enable NFC and
-   perform a normal card operation from the Android side:
+
+5. If startup fails, collect:
 
    ```powershell
-   adb logcat -v time -s android.hardware.nfc@1.2-service.pcsc
+   .\adb shell cat /data/adb/nfc-pcsc-hal.log
+   .\adb logcat -b all -d | Select-String -Pattern 'NFC-PCSC|android.hardware.nfc|hwservicemanager|avc: denied'
+   .\adb shell su -c "ls -Z /vendor/bin/hw/android.hardware.nfc@1.2-service.pcsc"
+   .\adb shell su -c "ps -AZ | grep android.hardware.nfc"
    ```
 
-   The Windows console should report `Android HAL connected`. The HAL log should
-   show `open`, `OPEN_CPLT`, reader-state updates, NCI traffic, and APDU lengths
-   as the operation progresses. APDU contents are intentionally not logged.
-6. If service startup or registration fails, collect:
-
-   ```powershell
-   adb logcat -b all -d | findstr /I "nfc-pcsc android.hardware.nfc hwservicemanager"
-   adb logcat -b all -d | findstr /I "avc: denied"
-   ```
-
-   Keep the full HAL log and Windows bridge console output together when
-   diagnosing a failure; timestamps let us correlate Binder lifecycle, reader
-   state, and APDU exchange.
+The HAL logs lifecycle calls, callback status/latency, NCI headers, bridge
+connection state, and APDU sizes/status words. It deliberately does not log
+APDU command or response contents.
