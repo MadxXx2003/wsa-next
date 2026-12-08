@@ -42,8 +42,8 @@ HIDL_INCLUDE_ROOT="${INFC_HEADER%/android/hardware/nfc/1.2/INfc.h}"
 mapfile -t INCLUDE_DIRS < <(find "$VNDK" -type d -name include -print)
 mapfile -t GENERATED_DIRS < <(find "$VNDK" -type d -name gen -print)
 LIB_DIRS=()
-for lib in libandroid.hardware.nfc@1.0.so libandroid.hardware.nfc@1.1.so \
-           libandroid.hardware.nfc@1.2.so libhidlbase.so libutils.so liblog.so; do
+for lib in android.hardware.nfc@1.0.so android.hardware.nfc@1.1.so \
+           android.hardware.nfc@1.2.so libhidlbase.so libutils.so liblog.so; do
   found=$(find "$VNDK" -type f -name "$lib" -print -quit)
   [[ -n "$found" ]] || { echo "Required Android 12L platform library missing from VNDK: $lib" >&2; exit 1; }
   LIB_DIRS+=("$(dirname "$found")")
@@ -62,8 +62,8 @@ mkdir -p "$OUT"
   "${INCLUDE_FLAGS[@]}" \
   "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
   "${LIB_FLAGS[@]}" -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now \
-  -landroid.hardware.nfc@1.2 -landroid.hardware.nfc@1.1 \
-  -landroid.hardware.nfc@1.0 -lhidlbase -lutils -llog \
+  -l:android.hardware.nfc@1.2.so -l:android.hardware.nfc@1.1.so \
+  -l:android.hardware.nfc@1.0.so -lhidlbase -lutils -llog \
   -ldl \
   -o "$OUT/android.hardware.nfc@1.2-service.pcsc"
 
