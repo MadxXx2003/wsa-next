@@ -214,8 +214,18 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotification(
         kDecoyDiscoveryId, kDecoyNfcid1, notificationType);
 }
 
-// This is a real two-endpoint discovery batch: the first distinct NFC-A
-// ISO-DEP endpoint is MORE; the second distinct endpoint closes the batch.
+// Default single-target mode retains the original two-notification NFA
+// discovery handshake (MORE followed by LAST for the same endpoint).
+inline std::array<std::vector<std::uint8_t>, 2> TypeASingleDiscoveryNotificationSequence() {
+    return {
+        TypeADiscoveryNotificationForTarget(
+            kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfMore),
+        TypeADiscoveryNotificationForTarget(
+            kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfLast)
+    };
+}
+
+// Opt-in experiment: two distinct NFC-A ISO-DEP endpoints, MORE then LAST.
 inline std::array<std::vector<std::uint8_t>, 2> TypeADiscoveryNotificationSequence() {
     return {
         TypeADiscoveryNotificationForTarget(
