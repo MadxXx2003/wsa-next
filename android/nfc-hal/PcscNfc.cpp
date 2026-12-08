@@ -402,9 +402,9 @@ bool PcscNfc::PollReaderStateLocked(bool& ready) {
     return true;
 }
 
-bool PcscNfc::PollReaderState() {
+bool PcscNfc::PollReaderState(bool& ready) {
     std::lock_guard<std::mutex> lock(mBridgeMutex);
-    bool ready = false;
+    ready = false;
     if (!PollReaderStateLocked(ready)) {
         const bool wasReady = mCardReady.exchange(false);
         if (wasReady) {
@@ -418,7 +418,7 @@ bool PcscNfc::PollReaderState() {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "PCSC reader state: %s",
                             ready ? "card present" : "card absent");
     }
-    return ready;
+    return true;
 }
 
 bool PcscNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response) {
@@ -498,39 +498,74 @@ void PcscNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
 }
 
 void PcscNfc::PollLoop() {
+    using Clock = std::chrono::steady_clock;
+    auto nextConnectAttempt = Clock::now();
+    auto nextReaderPoll = Clock::now();
+    auto retryDelay = std::chrono::milliseconds(500);
+    bool bridgeConnected = false;
+
     while (!mStopPoll.load()) {
-        if (mDiscoveryActive.load() && mTypeAPollEnabled.load()) {
-            const bool ready = PollReaderState();
-            const bool announced = mTargetAnnounced.load();
-            if (ready && mDiscoveryActive.load() && !announced) {
-                if (!mTargetAnnounced.exchange(true)) {
-                    // Default behavior remains one PC/SC-backed endpoint.
-                    // The second synthetic endpoint is an explicitly enabled experiment.
-                    auto notifications = mDualTargetMode.load()
-                        ? WN::Nfc::Nci::TypeADiscoveryNotificationSequence()
-                        : WN::Nfc::Nci::TypeASingleDiscoveryNotificationSequence();
-                    for (auto& notification : notifications) {
-                        SendNci(std::move(notification));
-                    }
-                    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                        "Announced %s ISO-DEP discovery batch",
-                                        mDualTargetMode.load() ? "dual-target" : "single-target");
-                }
-            } else if (!ready) {
-                if (announced && mTargetAnnounced.exchange(false) && mActivated.exchange(false)) {
-                    // Link loss from an activated target returns the NFCC to Idle;
-                    // the host will explicitly start RF_DISCOVER again.
-                    mDiscoveryActive = false;
-                    mActivatedTargetId = 0;
-                    SendDeactivation(0x00, 0x02);
-                }
-                // A card removal ends the current discovery batch. Both endpoint
-                // sleep flags are cleared so a newly inserted card gets a fresh batch.
-                mTargetSleepingMask = 0;
-                mActivatedTargetId = 0;
+        const auto now = Clock::now();
+
+        // The abstract socket exists only while the host has installed the ADB
+        // reverse mapping. A failed connect is therefore our USB/ADB-ready
+        // signal; do not block NFC initialization waiting for the host.
+        if (!bridgeConnected && now >= nextConnectAttempt) {
+            bridgeConnected = StartBridge();
+            if (bridgeConnected) {
+                retryDelay = std::chrono::milliseconds(500);
+                nextReaderPoll = Clock::now();
+                nextConnectAttempt = Clock::now() + std::chrono::seconds(1);
+                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                    "PC/SC bridge connected; background recovery active");
+            } else {
+                nextConnectAttempt = Clock::now() + retryDelay;
+                retryDelay = std::min(retryDelay * 2, std::chrono::milliseconds(5000));
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+
+        const bool discovery = mDiscoveryActive.load() && mTypeAPollEnabled.load();
+        if (bridgeConnected && now >= nextReaderPoll) {
+            bool ready = false;
+            if (!PollReaderState(ready)) {
+                bridgeConnected = false;
+                retryDelay = std::chrono::milliseconds(500);
+                nextConnectAttempt = Clock::now() + retryDelay;
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "PC/SC bridge lost; returning to reconnect loop");
+            } else {
+                const bool announced = mTargetAnnounced.load();
+                if (discovery && ready && !announced) {
+                    if (!mTargetAnnounced.exchange(true)) {
+                        auto notifications = mDualTargetMode.load()
+                            ? WN::Nfc::Nci::TypeADiscoveryNotificationSequence()
+                            : WN::Nfc::Nci::TypeASingleDiscoveryNotificationSequence();
+                        for (auto& notification : notifications) SendNci(std::move(notification));
+                        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                            "Announced %s ISO-DEP discovery batch",
+                                            mDualTargetMode.load() ? "dual-target" : "single-target");
+                    }
+                } else if (discovery && !ready) {
+                    if (announced && mTargetAnnounced.exchange(false) && mActivated.exchange(false)) {
+                        mDiscoveryActive = false;
+                        mActivatedTargetId = 0;
+                        SendDeactivation(0x00, 0x02);
+                    }
+                    mTargetSleepingMask = 0;
+                    mActivatedTargetId = 0;
+                }
+            }
+            // Keep a low-rate health check even outside RF discovery so a dead
+            // host socket is noticed immediately instead of at the next tap.
+            nextReaderPoll = Clock::now() +
+                (discovery ? std::chrono::milliseconds(350) : std::chrono::seconds(1));
+        } else if (!bridgeConnected && mTargetAnnounced.exchange(false)) {
+            if (mActivated.exchange(false)) SendDeactivation(0x00, 0x02);
+            mTargetSleepingMask = 0;
+            mActivatedTargetId = 0;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
 }
 
@@ -760,16 +795,10 @@ NfcStatus PcscNfc::OpenSession(
     mStopPoll = false;
     mStopNci = false;
     mStopApdu = false;
-    if (!StartBridge()) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open failed: StartBridge() failed");
-        if (clientCallback11) (void)clientCallback11->unlinkToDeath(this);
-        else (void)clientCallback->unlinkToDeath(this);
-        std::lock_guard<std::mutex> lock(mStateMutex);
-        mCallback = nullptr;
-        mCallback11 = nullptr;
-        return NfcStatus::FAILED;
-    }
 
+    // Do not make framework startup depend on USB/ADB being ready. The poll
+    // worker owns bridge connection/reconnection and will attach as soon as
+    // the host creates the localabstract:nfc-pcsc reverse endpoint.
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         mOpened = true;
