@@ -39,3 +39,49 @@ Only this module is compiled; no full AOSP source tree is required.
 The HAL logs HIDL lifecycle calls, callback status/latency, NCI headers, bridge
 connection state, and APDU sizes/status words. It deliberately does not log APDU
 command or response contents.
+
+## First-install smoke test
+
+1. Install `nfc-pcsc-adb-magisk.zip` from the Android 12L HIDL 1.2 build artifact
+   in Magisk, then reboot. Check the target ROM for an existing NFC HAL or
+   conflicting VINTF declaration before enabling the module.
+2. Download and extract the separate `nfc-pcsc-windows-host` artifact from the
+   same GitHub Actions run. Start `nfc-pcsc-bridge.exe` in PowerShell. It should
+   print that it is listening on `127.0.0.1:37373`.
+3. In another PowerShell window, run:
+
+   ```powershell
+   adb reverse tcp:37373 tcp:37373
+   adb reverse --list
+   ```
+
+4. Check that init started the service and hwservicemanager can see the HIDL
+   instance:
+
+   ```powershell
+   adb shell getprop init.svc.nfc-pcsc
+   adb shell lshal | findstr /I "android.hardware.nfc@1.2::INfc"
+   ```
+
+   The init property should be `running`; the HIDL listing should include the
+   `default` instance.
+5. Capture the HAL's lifecycle and transport diagnostics, then enable NFC and
+   perform a normal card operation from the Android side:
+
+   ```powershell
+   adb logcat -v time -s android.hardware.nfc@1.2-service.pcsc
+   ```
+
+   The Windows console should report `Android HAL connected`. The HAL log should
+   show `open`, `OPEN_CPLT`, reader-state updates, NCI traffic, and APDU lengths
+   as the operation progresses. APDU contents are intentionally not logged.
+6. If service startup or registration fails, collect:
+
+   ```powershell
+   adb logcat -b all -d | findstr /I "nfc-pcsc android.hardware.nfc hwservicemanager"
+   adb logcat -b all -d | findstr /I "avc: denied"
+   ```
+
+   Keep the full HAL log and Windows bridge console output together when
+   diagnosing a failure; timestamps let us correlate Binder lifecycle, reader
+   state, and APDU exchange.
