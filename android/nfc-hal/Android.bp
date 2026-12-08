@@ -11,6 +11,7 @@ cc_binary {
         "-Wextra",
         "-Werror",
         "-Wno-unused-parameter",
+        "-Wno-deprecated-declarations",
         "-fexceptions",
         "-frtti",
     ],
