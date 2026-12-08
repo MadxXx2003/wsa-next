@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <memory>
 #include <mutex>
@@ -30,7 +31,7 @@ void Log(const char* level, std::uint64_t session, const char* format, ...) {
     if (std::strcmp(level, "PCSC") == 0 && !HostLog::Enabled(HostLog::Level::Verbose)) return;
     if (std::strcmp(level, "DEBUG") == 0 && !HostLog::Enabled(HostLog::Level::Debug)) return;
     if (std::strcmp(level, "POLL") == 0 && !HostLog::Enabled(HostLog::Level::Verbose)) return;
-    if (HostLog::Enabled(HostLog::Level::Quiet) &&
+    if (HostLog::Storage().load() == static_cast<int>(HostLog::Level::Quiet) &&
         std::strcmp(level, "ERROR") != 0 && std::strcmp(level, "SESSION") != 0) return;
     SYSTEMTIME now{};
     GetLocalTime(&now);
