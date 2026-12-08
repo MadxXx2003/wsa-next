@@ -1,82 +1,93 @@
-# Android HIDL 1.2 NFC PC/SC Magisk module
+# Android HIDL 1.2 NFC PC/SC installation
 
-This module packages a standalone Android 12L (API 32) arm64 HIDL NFC HAL.
-It does not build AOSP and does not require modifying the boot image.
+This branch builds a standalone Android 12L (API 32) arm64 HIDL NFC HAL.
+It does not build AOSP. The HAL implementation, NCI transport, and protocol
+tests are unchanged by this installation-flow update.
 
-## Device integration
+## Why the install is split
 
-- HIDL interface: `android.hardware.nfc@1.2::INfc`
-- Instance: `default`
-- Binary: `/vendor/bin/hw/android.hardware.nfc@1.2-service.pcsc`
-- SELinux executable type: `hal_nfc_default_exec`
-- SELinux process domain: `hal_nfc_default`
-- HIDL server attribute: `hal_nfc_server`
+A Magisk module's `system/vendor/etc/init/*.rc` overlay is mounted too late
+for Android init's normal vendor-init parsing. A Magisk `service.sh` is also
+not an init service: it launches a detached process late in boot, outside
+init's service supervision and without an `init.svc.*` state property.
 
-The module adds the NFC hardware feature declaration at
-`/system/product/etc/permissions/android.hardware.nfc.xml`.
+The HAL executable, init service declaration, and VINTF manifest must instead
+be present in the real writable `/vendor` view before the next boot's init
+parses `/vendor/etc/init`.
 
-## Startup
+The Magisk module is now policy/feature-only. It retains `sepolicy.rule` and
+the NFC hardware feature declaration; it no longer packages the vendor binary,
+vendor init fragment, VINTF manifest, or a late-start launcher.
 
-A normal Magisk module's `system/vendor/etc/init/nfc-pcsc.rc` is mounted
-after init has parsed vendor init files. It therefore cannot be the only
-startup mechanism. The module's `service.sh` runs in Magisk's late_start
-phase, labels the mounted HAL executable as `hal_nfc_default_exec`, and
-executes it. The module policy adds a process transition from the Magisk
-service domain to the ROM's existing `hal_nfc_default` domain.
+## Build artifacts
 
-The init fragment is retained as a fallback for ROMs that arrange to load it
-early. The service script checks the init service state and PID file to avoid
-starting a duplicate daemon.
+The GitHub Actions artifact contains:
 
-The target ROM must provide the SELinux types `hal_nfc_default`,
-`hal_nfc_default_exec`, `hal_nfc_server`, `hal_nfc_hwservice`, and
-`hidl_base_hwservice`. This module does not replace the ROM's NFC SELinux
-policy or remove another NFC HAL.
+- `nfc-pcsc-vendor-installer.zip`: host-side PowerShell installer and vendor payload
+- `nfc-pcsc-adb-magisk.zip`: policy-only Magisk module
+- `android.hardware.nfc@1.2-service.pcsc`: standalone HAL binary
 
-## Build
+## Install
 
-- Compiler: Android NDK 27.3.13750724
-- Platform headers and HIDL runtime libraries: Android 12L VNDK v31
-- Frozen NFC HIDL 1.2 generated headers/interface libraries: VNDK v30 snapshots
-- Target ABI/API: arm64-v8a / API 32
-- Output: `nfc-pcsc-adb-magisk.zip`
-
-Only this module is compiled; no full AOSP source tree is required.
-
-## Transport
-
-- Android connects to `127.0.0.1:37373`
-- Windows forwards the port with `adb reverse tcp:37373 tcp:37373`
-- Windows host talks to the physical PC/SC reader through `winscard.dll`
-
-## Install and verify
-
-1. Install the ZIP in Magisk and reboot.
-2. Start the Windows `nfc-pcsc-bridge.exe`; it should listen on
-   `127.0.0.1:37373`.
-3. In PowerShell, run `.\adb reverse tcp:37373 tcp:37373`.
-4. Check the service and registration:
+1. Install `nfc-pcsc-adb-magisk.zip` in Magisk. Do not reboot yet.
+   This retains the supplemental SELinux policy and NFC feature declaration.
+2. Extract `nfc-pcsc-vendor-installer.zip` on Windows.
+3. Open PowerShell in the extracted directory (or the platform-tools directory
+   and provide the installer path). Connect the target over ADB.
+4. Run:
 
    ```powershell
-   .\adb shell getprop init.svc.nfc-pcsc
-   .\adb shell ps -A -o PID,ARGS | Select-String -Pattern 'android.hardware.nfc@1.2-service.pcsc'
-   .\adb shell lshal | Select-String -Pattern 'android.hardware.nfc@1.2::INfc'
-   .\adb logcat -d -s NFC-PCSC android.hardware.nfc@1.2-service.pcsc
+   .\\install-vendor-hal.ps1 -Adb "F:\\hack\\new\\platform-tools\\adb"
    ```
 
-   The init property may be empty when the service was started by Magisk.
-   The process listing should show the HAL, and `lshal` should show the
-   `default` instance.
+   The first run on an existing installation removes only the obsolete
+   `service.sh` and `system/vendor` overlay from module
+   `nfc-pcsc-adb`, retaining `module.prop` and `sepolicy.rule`. It asks you
+   to reboot once so the old Magisk bind mounts are gone.
+5. After that reboot, run the same PowerShell command again. It runs
+   `adb root` and `adb remount`, installs the HAL, init fragment and VINTF
+   manifest into `/vendor`, applies permissions and SELinux labels, and
+   verifies the installed files. It does not reboot automatically.
+6. Reboot the target.
 
-5. If startup fails, collect:
+The installer requires a debuggable/rootable build where `adb root` and
+persistent `adb remount` are supported. If `adb remount` fails, stop:
+do not try to force-write the read-only vendor partition. The alternative is
+to patch/repack the vendor image offline and replace the image used by the
+target OS; that path is device/image-specific and is not automated here.
 
-   ```powershell
-   .\adb shell cat /data/adb/nfc-pcsc-hal.log
-   .\adb logcat -b all -d | Select-String -Pattern 'NFC-PCSC|android.hardware.nfc|hwservicemanager|avc: denied'
-   .\adb shell su -c "ls -Z /vendor/bin/hw/android.hardware.nfc@1.2-service.pcsc"
-   .\adb shell su -c "ps -AZ | grep android.hardware.nfc"
-   ```
+## Verify init service registration
 
-The HAL logs lifecycle calls, callback status/latency, NCI headers, bridge
-connection state, and APDU sizes/status words. It deliberately does not log
-APDU command or response contents.
+After reboot:
+
+```powershell
+.\\adb shell getprop init.svc.nfc-pcsc
+.\\adb shell ps -AZ | Select-String "android.hardware.nfc@1.2-service.pcsc"
+.\\adb shell lshal | Select-String "android.hardware.nfc@1.2::INfc"
+.\\adb logcat -b all -d -v threadtime | Select-String "nfc-pcsc|android.hardware.nfc|avc: denied"
+```
+
+Expected first result: `running`. The HIDL `default` instance should appear
+in `lshal`. A process alone is not sufficient proof of registration.
+
+The init fragment declares:
+
+- Service: `nfc-pcsc`
+- Executable: `/vendor/bin/hw/android.hardware.nfc@1.2-service.pcsc`
+- Interface: `android.hardware.nfc@1.2::INfc/default`
+- SELinux domain: `u:r:hal_nfc_default:s0`
+
+If init does not report `running`, collect the init log and AVC denials
+before changing the HAL or protocol tests.
+
+## Transport test (only after service registration)
+
+Start the Windows `nfc-pcsc-bridge.exe`, then run:
+
+```powershell
+.\\adb reverse tcp:37373 tcp:37373
+```
+
+The Android HAL connects to `127.0.0.1:37373`; the Windows host accesses the
+physical reader through `winscard.dll`. APDU protocol tests are deliberately
+outside this installation-only change.
