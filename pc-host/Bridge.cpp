@@ -4,6 +4,7 @@
 #include "Pcsc.h"
 #include "Protocol.h"
 #include "Log.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdarg>
@@ -25,6 +26,19 @@ using Wire::Type;
 
 constexpr std::uint16_t kPort = 37373;
 constexpr std::size_t kBuf = 64 * 1024;
+
+// This reader/card combination loses PC/SC communication when this exact
+// SELECT-by-name APDU includes a one-byte Le. The same command without Le
+// succeeds, so omit Le only for this known AID SELECT; never rewrite other APDUs.
+constexpr std::array<std::uint8_t, 12> kKnownSelectWithoutLe{
+    0x00, 0xA4, 0x04, 0x00, 0x07, 0xD2, 0x76, 0x00, 0x00, 0x85, 0x01, 0x01
+};
+
+bool NeedsKnownSelectLeWorkaround(std::span<const std::uint8_t> apdu) {
+    return apdu.size() == kKnownSelectWithoutLe.size() + 1 &&
+           std::equal(kKnownSelectWithoutLe.begin(), kKnownSelectWithoutLe.end(), apdu.begin());
+}
+
 std::mutex logMutex;
 std::atomic<std::uint64_t> nextSession{1};
 
@@ -213,7 +227,7 @@ void Session(SOCKET socket, std::uint64_t id) {
             case Type::ReaderState:
                 if (!greeted || !frame->payload.empty()) {
                     endReason = "invalid READER_STATE request";
-                    Log("ERROR", id, "invalid READER_STATE greeted=%d payload=%zu", greeted, frame->payload.size());
+                    Log("ERROR", id, "invalid READER_STATE request greeted=%d payload=%zu", greeted, frame->payload.size());
                     return;
                 }
                 Refresh(card, error, id, "reader-state request");
@@ -245,9 +259,19 @@ void Session(SOCKET socket, std::uint64_t id) {
                 TransmitResult result;
                 const auto transmitStart = GetTickCount64();
                 if (card) {
-                    Log("APDU", id, "#%llu calling SCardTransmit protocol=0x%08lX",
-                        static_cast<unsigned long long>(number), static_cast<unsigned long>(card->protocol()));
-                    result = card->Exchange(frame->payload);
+                    std::vector<std::uint8_t> rewrittenCommand;
+                    std::span<const std::uint8_t> command = frame->payload;
+                    if (NeedsKnownSelectLeWorkaround(command)) {
+                        rewrittenCommand.assign(command.begin(), command.end() - 1);
+                        command = rewrittenCommand;
+                        Log("APDU", id,
+                            "#%llu applied known SELECT compatibility workaround: omitted trailing Le (13 -> 12 bytes)",
+                            static_cast<unsigned long long>(number));
+                    }
+                    Log("APDU", id, "#%llu calling SCardTransmit protocol=0x%08lX command=%zu bytes",
+                        static_cast<unsigned long long>(number), static_cast<unsigned long>(card->protocol()),
+                        command.size());
+                    result = card->Exchange(command);
                     Log(result.error == SCARD_S_SUCCESS ? "APDU" : "ERROR", id,
                         "#%llu SCardTransmit finished elapsed=%llums status=0x%08lX response=%zu bytes",
                         static_cast<unsigned long long>(number),
