@@ -1,7 +1,6 @@
-# Permit the init-launched HAL to open its local PC/SC bridge TCP socket.
-allow hal_nfc_default hal_nfc_default tcp_socket { create connect read write getattr getopt setopt shutdown }
-allow hal_nfc_default port_type tcp_socket name_connect
-
+# The Android base domain policy already permits stream sockets and adbd
+# connections for domains. No broad TCP/network permission is required here.
+#
 # Publish android.hardware.nfc@1.2::INfc through hwservicemanager.
 allow hal_nfc_server hal_nfc_hwservice hwservice_manager { add find }
-allow hal_nfc_server hidl_base_hwservice hwservice_manager add
+allow hal_nfc_server hidl_base_hwservice hwservicemanager add
