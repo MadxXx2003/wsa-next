@@ -16,7 +16,6 @@ SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
 BINDER_INCLUDE="$SYSROOT/usr/include"
 BINDER_LIB=$(find "$SYSROOT/usr/lib/aarch64-linux-android" -name libbinder_ndk.so -type f 2>/dev/null | sort -V | tail -1)
 for f in "$AIDL" "$CLANG" "$PLATFORM/android.jar" \
-         "$BINDER_INCLUDE/android/binder_manager.h" \
          "$BINDER_INCLUDE/android/binder_interface_utils.h" "$BINDER_LIB"; do
   [[ -e "$f" ]] || { echo "Missing $f; install build-tools;35.0.0, platforms;android-32 and NDK 27.3.13750724" >&2; exit 2; }
 done
@@ -24,7 +23,7 @@ for t in curl tar file; do command -v "$t" >/dev/null || { echo "$t is required"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT" "$WORK/aidl" "$WORK/gen/src" "$WORK/gen/include"
 # The public Binder NDK headers and link stub are supplied by the Android NDK.
-# Android 12's frameworks/native tree predates include_platform in this location.
+# Platform-only service-manager APIs are resolved dynamically by service.cpp.
 curl -fsSL "https://android.googlesource.com/platform/hardware/interfaces/+archive/refs/tags/$AOSP_TAG/nfc/aidl.tar.gz" -o "$WORK/aidl.tgz"
 tar -xzf "$WORK/aidl.tgz" -C "$WORK/aidl"
 # Use the frozen V1 API shipped with Android 12/12L, not the newer current API.
@@ -34,7 +33,7 @@ APIROOT=${AIDL_INFC%/android/hardware/nfc/INfc.aidl}
 mapfile -t AIDL_FILES < <(find "$APIROOT/android/hardware/nfc" -maxdepth 1 -name '*.aidl' -type f | sort)
 "$AIDL" --lang=ndk --structured --stability=vintf --version=1 -I "$APIROOT" -o "$WORK/gen/src" -h "$WORK/gen/include" "${AIDL_FILES[@]}"
 mapfile -t GENERATED < <(find "$WORK/gen/src" -name '*.cpp' -type f | sort)
-"$CLANG" --target=aarch64-linux-android32 -std=c++20 -O2 -fPIE -pie -Wall -Wextra -Werror -Wno-unused-parameter \
+"$CLANG" --target=aarch64-linux-android32 -D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__ -std=c++20 -O2 -fPIE -pie -Wall -Wextra -Werror -Wno-unused-parameter \
   -I "$WORK/gen/include" -I "$BINDER_INCLUDE" -I "$ROOT/android/nfc-hal" "${GENERATED[@]}" \
   "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
   -L "$(dirname "$BINDER_LIB")" -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now \
