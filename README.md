@@ -49,6 +49,38 @@ The Android HAL connects to the abstract Unix socket `nfc-pcsc`; ADB forwards
 that connection to the Windows listener at `127.0.0.1:37373`. Start the Windows
 host before enabling NFC.
 
+## Dual-target discovery experiment (opt-in)
+
+Normal operation remains single-target. To enable the two-endpoint diagnostic
+batch for one NFC discovery cycle onward, run from the Windows platform-tools
+directory:
+
+```powershell
+.\adb root
+.\adb shell setprop persist.vendor.nfc.pcsc.dual_target 1
+.\adb shell getprop persist.vendor.nfc.pcsc.dual_target
+```
+
+Toggle NFC off/on (or restart the NFC service) so the HAL receives a new
+`RF_DISCOVER_CMD`. The HAL then announces two distinct NFC-A ISO-DEP entries:
+discovery ID 1 is a synthetic decoy and discovery ID 2 is the PC/SC-backed
+endpoint. Android's multi-discovery handling should activate ID 1, put it to
+Sleep, and then select ID 2. APDUs received on ID 1 are isolated from the
+physical reader; ID 2 is the only endpoint forwarded to PC/SC.
+
+Disable the experiment and return to the original single-target path with:
+
+```powershell
+.\adb shell setprop persist.vendor.nfc.pcsc.dual_target 0
+.\adb shell getprop persist.vendor.nfc.pcsc.dual_target
+```
+
+The property is sampled at the start of each RF discovery cycle. Check HAL logs
+for `Announced dual-target ISO-DEP discovery batch`, then selection IDs 1 and
+2, and a Sleep deactivation for ID 1 before ID 2 is selected. A successful CI
+build proves compilation and packet tests, not that WSA's runtime framework
+actually performs this sequence; runtime log confirmation is still required.
+
 ## Test order
 
 1. Confirm `init.svc.nfc-pcsc=running`
