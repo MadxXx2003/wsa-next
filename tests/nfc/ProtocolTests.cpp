@@ -274,7 +274,7 @@ void NciDiscoveryPackets() {
     CHECK(sequence[0][4] == kProtocolIsoDep);
     CHECK(sequence[1][4] == kProtocolIsoDep);
     CHECK(sequence[0][3] != sequence[1][3]);
-    CHECK(sequence[0][10] != sequence[1][10]);
+    CHECK(sequence[0][11] != sequence[1][11]);
 
     const std::vector<std::uint8_t> activatedDecoy{
         0x61, 0x05, 0x19,
