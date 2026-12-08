@@ -16,11 +16,11 @@
 #include <errno.h>
 #include <poll.h>
 #include <sys/socket.h>
-#include <arpa/inet.h>
-#include <netinet/in.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -42,7 +42,7 @@ using WN::Nfc::Nci::PacketView;
 using WN::Nfc::Wire::Frame;
 using WN::Nfc::Wire::Type;
 
-constexpr std::uint16_t kBridgePort = 37373;
+constexpr char kBridgeSocketName[] = "nfc-pcsc";
 constexpr std::uint8_t kCoreSetConfig = 0x02;
 constexpr std::uint8_t kCoreGetConfig = 0x03;
 constexpr std::uint8_t kCoreConnCreate = 0x04;
@@ -267,15 +267,27 @@ bool PcscNfc::ReceiveFrameLocked(Frame& frame, int timeoutMs) {
 bool PcscNfc::StartBridge() {
     std::lock_guard<std::mutex> lock(mBridgeMutex);
     if (mBridgeFd >= 0) return true;
-    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) { __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "TCP socket: %s", strerror(errno)); return false; }
-    sockaddr_in address{};
-    address.sin_family = AF_INET; address.sin_port = htons(kBridgePort); address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "Unix-domain socket: %s", strerror(errno));
+        return false;
+    }
+
+    // ADB reverse publishes this abstract device-side endpoint and forwards each
+    // accepted connection to the Windows TCP listener. Abstract sockets have no
+    // filesystem path or chmod/chown requirements.
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    address.sun_path[0] = '\0';
+    std::memcpy(address.sun_path + 1, kBridgeSocketName, sizeof(kBridgeSocketName) - 1);
+    constexpr socklen_t addressLength = static_cast<socklen_t>(
+        offsetof(sockaddr_un, sun_path) + 1 + sizeof(kBridgeSocketName) - 1);
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&address), addressLength) != 0) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-            "connect 127.0.0.1:%u failed: %s; run adb reverse tcp:%u tcp:%u and start the PC host",
-            static_cast<unsigned>(kBridgePort), strerror(errno), static_cast<unsigned>(kBridgePort), static_cast<unsigned>(kBridgePort));
-        ::close(fd); return false;
+            "connect @%s failed: %s; run adb reverse localabstract:%s tcp:37373 and start the PC host",
+            kBridgeSocketName, strerror(errno), kBridgeSocketName);
+        ::close(fd);
+        return false;
     }
     mBridgeFd = fd;
     const std::array<std::uint8_t, 0> empty{}; Frame frame;
@@ -285,7 +297,7 @@ bool PcscNfc::StartBridge() {
         frame.type!=Type::Hello || frame.payload.size()!=expectedHello.size() ||
         !std::equal(frame.payload.begin(),frame.payload.end(),expectedHello.begin()) ||
         !ReceiveFrameLocked(frame,2000) || !DecodeReaderState(frame,cardReady,cardAtr)) {
-        __android_log_print(ANDROID_LOG_ERROR,LOG_TAG,"PC/SC TCP bridge handshake failed"); DropBridgeLocked(); return false;
+        __android_log_print(ANDROID_LOG_ERROR,LOG_TAG,"PC/SC bridge handshake failed"); DropBridgeLocked(); return false;
     }
     mCardReady=cardReady; const std::size_t atrSize=cardAtr.size();
     { std::lock_guard<std::mutex> stateLock(mStateMutex); mCardAtr=std::move(cardAtr); }
