@@ -9,6 +9,30 @@ PIDFILE="/data/adb/nfc-pcsc-hal.pid"
 LOGFILE="/data/adb/nfc-pcsc-hal.log"
 EXEC_CONTEXT="u:object_r:hal_nfc_default_exec:s0"
 
+# Keep the Android NFC framework package enabled and recover its boot receiver
+# if system_server did not deliver BOOT_COMPLETED or the NFC process crashed.
+# This is deliberately separate from the HAL: Android init/package manager own
+# the framework process; the HAL never launches an app from its Binder thread.
+(
+    while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done
+
+    /system/bin/pm enable --user 0 com.android.nfc >/dev/null 2>&1
+    log_msg i "NFC framework watchdog active."
+
+    while true; do
+        if ! /system/bin/pidof com.android.nfc >/dev/null 2>&1; then
+            log_msg w "com.android.nfc is not running; requesting its BOOT_COMPLETED receiver."
+            /system/bin/am broadcast --user 0 \\
+                -a android.intent.action.BOOT_COMPLETED \\
+                -p com.android.nfc >/dev/null 2>&1
+            sleep 15
+        else
+            sleep 5
+        fi
+    done
+) </dev/null >/dev/null 2>&1 &
+
+
 log_msg() {
     /system/bin/log -t "$TAG" -p "$1" "$2" 2>/dev/null
 }
