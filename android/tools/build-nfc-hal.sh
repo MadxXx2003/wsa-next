@@ -92,23 +92,23 @@ mapfile -t UNIQUE_LIB_DIRS < <(printf '%s\n' "${LIB_DIRS[@]}" | sort -u)
 # libraries use std::__1. Reuse the NDK headers but patch only its ABI namespace
 # config, then link the platform libc++.so. This avoids mixing platform libc++
 # headers with NDK bionic headers and keeps the C++ ABI consistent with HIDL.
-NDK_LIBCXX_INCLUDE=$(find "$NDK" -type d -path '*/include/c++/v1' -print -quit)
-CONFIG_SITE_SOURCE=$(find "$NDK" -type f -name __config_site -print -quit)
-[[ -n "$NDK_LIBCXX_INCLUDE" && -d "$NDK_LIBCXX_INCLUDE" ]] || {
-  echo "NDK libc++ headers not found under $NDK" >&2; exit 1;
+# Compile against the same platform libc++ headers and ABI as the Android 12L
+# HIDL/VNDK shared libraries. Do not rewrite the NDK libc++ ABI namespace:
+# mixing an altered NDK STL with platform HIDL headers causes broken declarations.
+PLATFORM_LIBCXX_INCLUDE="$BASE/include/external/libcxx/include"
+PLATFORM_LIBCXXABI_INCLUDE="$BASE/include/external/libcxxabi/include"
+[[ -d "$PLATFORM_LIBCXX_INCLUDE" && -d "$PLATFORM_LIBCXXABI_INCLUDE" ]] || {
+  echo "Android 12L platform libc++ headers missing from VNDK snapshot" >&2
+  exit 1
 }
-[[ -n "$CONFIG_SITE_SOURCE" && -f "$CONFIG_SITE_SOURCE" ]] || {
-  echo "NDK libc++ __config_site not found under $NDK" >&2; exit 1;
-}
-PLATFORM_LIBCXX_HEADERS="$WORK/platform-libcxx-headers"
-mkdir -p "$PLATFORM_LIBCXX_HEADERS"
-cp -a "$NDK_LIBCXX_INCLUDE/." "$PLATFORM_LIBCXX_HEADERS/"
-cp -f "$CONFIG_SITE_SOURCE" "$PLATFORM_LIBCXX_HEADERS/__config_site"
-sed -i 's/__ndk1/__1/g' "$PLATFORM_LIBCXX_HEADERS/__config_site"
 
-INCLUDE_FLAGS=(-isystem "$PLATFORM_LIBCXX_HEADERS"
-  -isystem "$SYSROOT/usr/include"
+# Keep architecture-specific Bionic headers before the generic sysroot headers,
+# matching the normal Android Clang sysroot search order. These follow libc++
+# so its include_next directives resolve to Bionic rather than host headers.
+INCLUDE_FLAGS=(-isystem "$PLATFORM_LIBCXX_INCLUDE"
+  -isystem "$PLATFORM_LIBCXXABI_INCLUDE"
   -isystem "$SYSROOT/usr/include/aarch64-linux-android"
+  -isystem "$SYSROOT/usr/include"
   -isystem "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
 for dir in "${GENERATED_DIRS[@]}"; do INCLUDE_FLAGS+=(-isystem "$dir"); done
 for dir in "${SYSTEM_INCLUDE_DIRS[@]}"; do
