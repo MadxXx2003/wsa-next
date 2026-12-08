@@ -194,6 +194,17 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotification(
     return TypeADiscoveryNotificationForProtocol(kProtocolIsoDep, notificationType);
 }
 
+// NFA's discovery state machine requires an initial notification to enter
+// W4_ALL_DISCOVERIES and a subsequent LAST notification to enter W4_HOST_SELECT.
+// Both notifications describe the same synthetic ISO-DEP target; no NFC-DEP
+// sentinel is added, so Android's JNI layer cannot mistake this for a P2P target.
+inline std::array<std::vector<std::uint8_t>, 2> TypeADiscoveryNotificationSequence() {
+    return {
+        TypeADiscoveryNotification(kDiscoverNtfMore),
+        TypeADiscoveryNotification(kDiscoverNtfLast)
+    };
+}
+
 // Extract the historical-byte field from a PC/SC ATR. ATR interface-byte
 // presence is described by the Y bits in T0/TDx; K (the low nibble of T0)
 // gives the historical-byte count. TCK is required when a non-T=0 protocol
