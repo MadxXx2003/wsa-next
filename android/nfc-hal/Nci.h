@@ -174,15 +174,14 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
     std::uint8_t protocol, std::uint8_t notificationType) {
     // Synthetic NFC-A discovery entry. UID and SEL_RES are stable placeholders;
     // the contact-card ATR does not reveal the card's contactless UID.
-    const std::array<std::uint8_t, 14> payload{
+    const std::array<std::uint8_t, 13> payload{
         0x01,                         // discovery ID
         protocol,                     // RF protocol
         kRfTechModePollA,             // NFC-A passive poll technology/mode (not an RF interface)
-        0x09,                         // RF technology specific parameter length
+        0x08,                         // RF technology specific parameter length
         0x04, 0x00,                   // SENS_RES
         0x04,                         // NFCID1 length
         0x04, 0x11, 0x22, 0x33,       // synthetic NFCID1
-        0x01,                         // SEL_RES length
         0x20,                         // SEL_RES for the synthetic ISO-DEP target
         notificationType              // NCI_DISCOVER_NTF_MORE / LAST
     };
@@ -273,7 +272,6 @@ inline std::vector<std::uint8_t> TypeAActivatedNotification(
         0x09,                         // RF technology specific parameter length
         0x04, 0x00,                   // SENS_RES
         0x04, 0x04, 0x11, 0x22, 0x33, // NFCID1 length and UID
-        0x01,                         // SEL_RES length
         0x20,                         // SEL_RES: ISO-DEP capable
         0x00,                         // data exchange RF technology and mode: NFC-A poll
         0x00,                         // TX bit rate: 106 kbit/s
