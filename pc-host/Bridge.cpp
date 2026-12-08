@@ -391,11 +391,17 @@ bool RunHiddenProcess(const std::vector<std::string>& arguments,
         TerminateProcess(process.hProcess, 124);
         WaitForSingleObject(process.hProcess, 1000);
     }
+    // Drain only bytes already written. Some adb server versions inherit the
+    // child's pipe handle, so waiting for EOF can otherwise hang the manager.
     char buffer[2048];
     DWORD count = 0;
-    while (ReadFile(readPipe, buffer, sizeof(buffer), &count, nullptr) && count != 0) {
+    DWORD available = 0;
+    while (PeekNamedPipe(readPipe, nullptr, 0, nullptr, &available, nullptr) && available != 0) {
+        const DWORD request = (std::min)(available, static_cast<DWORD>(sizeof(buffer)));
+        if (!ReadFile(readPipe, buffer, request, &count, nullptr) || count == 0) break;
         output.append(buffer, count);
         if (output.size() > 64 * 1024) break;
+        available = 0;
     }
     DWORD exitCode = 1;
     GetExitCodeProcess(process.hProcess, &exitCode);
@@ -511,16 +517,20 @@ void AdbSupervisor(std::string requestedAdb, std::string requestedSerial) {
             output.clear();
             if (RunHiddenProcess({adb, "-s", serial, "shell", "getprop", "sys.boot_completed"}, output) &&
                 output.find('1') != std::string::npos) {
-                std::string enableOutput, broadcastOutput;
+                std::string enableOutput, pidOutput, broadcastOutput;
                 const bool enabled = RunHiddenProcess(
                     {adb, "-s", serial, "shell", "pm", "enable", "--user", "0", "com.android.nfc"},
                     enableOutput);
-                const bool broadcast = RunHiddenProcess(
+                const bool alreadyRunning = RunHiddenProcess(
+                    {adb, "-s", serial, "shell", "pidof", "com.android.nfc"}, pidOutput) &&
+                    !pidOutput.empty();
+                const bool broadcast = alreadyRunning || RunHiddenProcess(
                     {adb, "-s", serial, "shell", "am", "broadcast", "--user", "0",
                      "-a", "android.intent.action.BOOT_COMPLETED", "-p", "com.android.nfc"},
                     broadcastOutput);
-                Log("ADB", 0, "NFC framework boot recovery: package-enable=%s boot-broadcast=%s",
-                    enabled ? "ok" : "failed", broadcast ? "ok" : "failed");
+                Log("ADB", 0, "NFC framework boot recovery: package-enable=%s process=%s boot-broadcast=%s",
+                    enabled ? "ok" : "failed", alreadyRunning ? "already-running" : "not-running",
+                    broadcast ? (alreadyRunning ? "not-needed" : "sent") : "failed");
                 frameworkInitialized = enabled && broadcast;
             }
         }
