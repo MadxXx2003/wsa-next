@@ -91,6 +91,8 @@ mapfile -t UNIQUE_LIB_DIRS < <(printf '%s\n' "${LIB_DIRS[@]}" | sort -u)
 # Use the platform libc++ headers/ABI: Android HIDL/VNDK libraries are built
 # against std::__1, whereas the NDK runtime intentionally uses std::__ndk1.
 INCLUDE_FLAGS=(-isystem "$BASE/include/external/libcxx/include"
+  -isystem "$SYSROOT/usr/include"
+  -isystem "$SYSROOT/usr/include/aarch64-linux-android"
   -isystem "$BASE/include/external/libcxxabi/include"
   -isystem "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
 for dir in "${GENERATED_DIRS[@]}"; do INCLUDE_FLAGS+=(-isystem "$dir"); done
