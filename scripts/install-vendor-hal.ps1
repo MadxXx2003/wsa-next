@@ -22,17 +22,16 @@ function Invoke-Adb {
     $all = @()
     if ($Serial) { $all += @("-s", $Serial) }
     $all += $Arguments
-    # adb writes normal progress (notably "adb push") to stderr. Windows
-    # PowerShell may turn native stderr into ErrorRecords; with the script's
-    # Stop preference that can abort a successful adb command. Temporarily
-    # allow those records through, then use adb's real exit code as authority.
-    $previousPreference = $ErrorActionPreference
+    # Redirect native stderr to a file: Windows PowerShell can convert adb's
+    # ordinary progress output into terminating NativeCommandError records.
+    $stderrFile = [System.IO.Path]::GetTempFileName()
     try {
-        $ErrorActionPreference = "Continue"
-        $output = & $AdbExe @all 2>&1
+        $stdout = & $AdbExe @all 2> $stderrFile
         $exitCode = $LASTEXITCODE
+        $stderr = @(Get-Content -LiteralPath $stderrFile -ErrorAction SilentlyContinue)
+        $output = @($stdout) + $stderr
     } finally {
-        $ErrorActionPreference = $previousPreference
+        Remove-Item -LiteralPath $stderrFile -Force -ErrorAction SilentlyContinue
     }
     if ($exitCode -ne 0) {
         throw "adb $($Arguments -join ' ') failed (exit $exitCode): $($output -join [Environment]::NewLine)"
