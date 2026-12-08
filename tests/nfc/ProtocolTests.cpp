@@ -256,53 +256,16 @@ void NciDiscoveryPackets() {
         0x01, 0x04, 0x00, 0x09, 0x04, 0x00, 0x04,
         0x04, 0x11, 0x22, 0x33, 0x01, 0x20, 0x00
     };
+    // The PC/SC target is advertised as one complete ISO-DEP discovery result.
     CHECK(TypeADiscoveryNotification() == discover);
+    CHECK(TypeADiscoveryNotification(kDiscoverNtfLast) == discover);
 
-    auto more = discover;
-    more.back() = kDiscoverNtfMore;
-    CHECK(TypeADiscoveryNotification(kDiscoverNtfMore) == more);
-
-    const std::vector<std::uint8_t> nfcDepLast{
+    const std::vector<std::uint8_t> more{
         0x61, 0x03, 0x0E,
-        0x01, 0x05, 0x00, 0x09, 0x04, 0x00, 0x04,
-        0x04, 0x11, 0x22, 0x33, 0x01, 0x20, 0x00
+        0x01, 0x04, 0x00, 0x09, 0x04, 0x00, 0x04,
+        0x04, 0x11, 0x22, 0x33, 0x01, 0x20, 0x02
     };
-    CHECK(TypeANfcDepSentinelNotification() == nfcDepLast);
-
-    // Mirror AOSP NativeNfcManager::handleRfDiscoveryEvent and
-    // NfcTag::discoverTechnologies ordering:
-    // discovery data is stored at mNumDiscNtf before the callback adjusts it;
-    // NFC-DEP is excluded from the selectable-protocol count; LAST decrements once.
-    const auto isoDepMore = TypeADiscoveryNotification(kDiscoverNtfMore);
-    const auto sentinelLast = TypeANfcDepSentinelNotification(kDiscoverNtfLast);
-    int numDiscNtf = 0;
-    std::array<std::uint8_t, 2> discoveredProtocols{};
-    std::size_t discoveredCount = 0;
-    for (const auto* ntf : {&isoDepMore, &sentinelLast}) {
-        CHECK(ntf->size() == 17);
-        if (ntf->size() != 17) continue;
-        CHECK(numDiscNtf >= 0 &&
-              static_cast<std::size_t>(numDiscNtf) < discoveredProtocols.size());
-        if (numDiscNtf >= 0 &&
-            static_cast<std::size_t>(numDiscNtf) < discoveredProtocols.size()) {
-            discoveredProtocols[static_cast<std::size_t>(numDiscNtf)] = (*ntf)[4];
-        }
-        ++discoveredCount;
-        if ((*ntf)[4] != kProtocolNfcDep) ++numDiscNtf;
-        if (ntf->back() != kDiscoverNtfMore) --numDiscNtf;
-    }
-    CHECK(discoveredCount == 2);
-    CHECK(discoveredProtocols[0] == kProtocolIsoDep);
-    CHECK(discoveredProtocols[1] == kProtocolNfcDep);
-    CHECK(numDiscNtf == 0);
-
-    const auto selected = std::find_if(
-        discoveredProtocols.begin(), discoveredProtocols.begin() + discoveredCount,
-        [](std::uint8_t protocol) { return protocol != kProtocolNfcDep; });
-    CHECK(selected != discoveredProtocols.begin() + discoveredCount);
-    if (selected != discoveredProtocols.begin() + discoveredCount) {
-        CHECK(*selected == kProtocolIsoDep);
-    }
+    CHECK(TypeADiscoveryNotification(kDiscoverNtfMore) == more);
 
     const std::vector<std::uint8_t> activated{
         0x61, 0x05, 0x19,
