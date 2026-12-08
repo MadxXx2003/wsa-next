@@ -256,7 +256,8 @@ void NciDiscoveryPackets() {
         0x01, 0x04, 0x00, 0x09, 0x04, 0x00, 0x04,
         0x04, 0x11, 0x22, 0x33, 0x01, 0x20, 0x00
     };
-    // The PC/SC target is advertised as one complete ISO-DEP discovery result.
+    // Both notifications describe the same ISO-DEP target. The first
+    // announces MORE; the second closes the discovery batch with LAST.
     CHECK(TypeADiscoveryNotification() == discover);
     CHECK(TypeADiscoveryNotification(kDiscoverNtfLast) == discover);
 
@@ -266,6 +267,14 @@ void NciDiscoveryPackets() {
         0x04, 0x11, 0x22, 0x33, 0x01, 0x20, 0x02
     };
     CHECK(TypeADiscoveryNotification(kDiscoverNtfMore) == more);
+
+    const auto sequence = TypeADiscoveryNotificationSequence();
+    CHECK(sequence[0] == more);
+    CHECK(sequence[1] == discover);
+    // In particular, neither entry is NFC-DEP and both use discovery ID 1.
+    CHECK(sequence[0][4] == kProtocolIsoDep);
+    CHECK(sequence[1][4] == kProtocolIsoDep);
+    CHECK(sequence[0][3] == sequence[1][3]);
 
     const std::vector<std::uint8_t> activated{
         0x61, 0x05, 0x19,
