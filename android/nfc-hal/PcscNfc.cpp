@@ -13,6 +13,7 @@
 #include "Wire.h"
 
 #include <android/log.h>
+#include <android-base/properties.h>
 #include <errno.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -503,17 +504,17 @@ void PcscNfc::PollLoop() {
             const bool announced = mTargetAnnounced.load();
             if (ready && mDiscoveryActive.load() && !announced) {
                 if (!mTargetAnnounced.exchange(true)) {
-                    // One NCI discovery batch containing two distinct NFC-A
-                    // ISO-DEP endpoints. Android's multiprotocol-tag path
-                    // activates the first, sleeps it, then selects the second.
-                    for (auto& notification :
-                         WN::Nfc::Nci::TypeADiscoveryNotificationSequence()) {
+                    // Default behavior remains one PC/SC-backed endpoint.
+                    // The second synthetic endpoint is an explicitly enabled experiment.
+                    auto notifications = mDualTargetMode.load()
+                        ? WN::Nfc::Nci::TypeADiscoveryNotificationSequence()
+                        : WN::Nfc::Nci::TypeASingleDiscoveryNotificationSequence();
+                    for (auto& notification : notifications) {
                         SendNci(std::move(notification));
                     }
                     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                        "Announced two ISO-DEP endpoints: decoy id=%u, PC/SC id=%u",
-                                        WN::Nfc::Nci::kDecoyDiscoveryId,
-                                        WN::Nfc::Nci::kPcscDiscoveryId);
+                                        "Announced %s ISO-DEP discovery batch",
+                                        mDualTargetMode.load() ? "dual-target" : "single-target");
                 }
             } else if (!ready) {
                 if (announced && mTargetAnnounced.exchange(false) && mActivated.exchange(false)) {
@@ -1258,8 +1259,12 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
 
-            // Poll the synthetic target whenever Android requests NFC-A passive poll.
-            // RF_DISCOVER_SELECT_CMD will explicitly select the ISO-DEP RF interface.
+            // The two-endpoint experiment is opt-in so existing single-card
+            // behavior remains the default. The property is sampled per discovery cycle.
+            mDualTargetMode = android::base::GetBoolProperty(
+                "persist.vendor.nfc.pcsc.dual_target", false);
+            // Poll the PC/SC-backed target whenever Android requests NFC-A passive poll.
+            // RF_DISCOVER_SELECT_CMD explicitly selects the ISO-DEP RF interface.
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
             mTargetSleepingMask = 0;
@@ -1292,7 +1297,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-            if (!IsIsoDepPollSelection(packet.payload) || !mTypeAPollEnabled.load()) {
+            if (!IsIsoDepPollSelection(packet.payload) || !mTypeAPollEnabled.load() ||
+                (!mDualTargetMode.load() && requestedId != kDecoyDiscoveryId)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 return;
             }
@@ -1322,18 +1328,25 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
                 atr = mCardAtr;
             }
+            const bool decoySelected =
+                mDualTargetMode.load() && requestedId == kDecoyDiscoveryId;
+            const std::uint8_t activatedId = mDualTargetMode.load()
+                ? requestedId : kDecoyDiscoveryId;
+            const auto activatedUid = mDualTargetMode.load() &&
+                                      requestedId == kPcscDiscoveryId
+                ? std::span<const std::uint8_t>(kPcscNfcid1)
+                : std::span<const std::uint8_t>(kDecoyNfcid1);
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                 "Activating %s endpoint id=%u; PC/SC ATR=%zu bytes [%s]",
-                                requestedId == kDecoyDiscoveryId ? "decoy" : "PC/SC",
-                                requestedId, atr.size(), FormatBytes(atr).c_str());
-            const auto activation = requestedId == kDecoyDiscoveryId
-                ? TypeAActivatedNotificationForTarget(kDecoyDiscoveryId, kDecoyNfcid1)
-                : TypeAActivatedNotificationForTarget(kPcscDiscoveryId, kPcscNfcid1);
+                                decoySelected ? "decoy" : "PC/SC",
+                                activatedId, atr.size(), FormatBytes(atr).c_str());
+            const auto activation = TypeAActivatedNotificationForTarget(
+                activatedId, activatedUid);
             if (activation.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
                 return;
             }
-            mActivatedTargetId = requestedId;
+            mActivatedTargetId = activatedId;
             mActivated = true;
             SendNci(activation);
             return;
@@ -1470,7 +1483,8 @@ void PcscNfc::HandleData(const PacketView& packet) {
     // the payload later fails APDU-chain validation.
     SendNci(ConnectionCreditsNotification(packet.groupOrConnection, 1));
 
-    if (mActivatedTargetId.load() != WN::Nfc::Nci::kPcscDiscoveryId) {
+    if (mDualTargetMode.load() &&
+        mActivatedTargetId.load() == WN::Nfc::Nci::kDecoyDiscoveryId) {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                             "Decoy endpoint APDU isolated from PC/SC: %zu bytes",
                             packet.payload.size());
@@ -1543,7 +1557,8 @@ void PcscNfc::ApduLoop() {
             response = {0x6F, 0x00};
         }
         if (mStopApdu.load() || !mActivated.load() ||
-            mActivatedTargetId.load() != WN::Nfc::Nci::kPcscDiscoveryId) continue;
+            (mDualTargetMode.load() &&
+             mActivatedTargetId.load() != WN::Nfc::Nci::kPcscDiscoveryId)) continue;
 
         for (auto& fragment : WN::Nfc::Nci::FragmentData(response, 0)) {
             SendNci(std::move(fragment));
