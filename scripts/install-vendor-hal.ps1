@@ -38,6 +38,9 @@ foreach ($file in @($Hal, $InitRc, $Manifest)) {
     }
 }
 
+Write-Host "[1/6] Restarting adbd as root..."
+Invoke-Adb @("root") | Write-Host
+Invoke-Adb @("wait-for-device") | Out-Null
 # The current experimental module bind-mounts /vendor after init parsed it.
 # Remove those overlays first, then reboot once so the next run writes to the
 # real vendor mount rather than through a still-mounted Magisk overlay.
@@ -48,9 +51,6 @@ if (($overlayState -join "").Trim() -eq "PRESENT") {
     Write-Warning "Reboot once to unmount the old Magisk overlay, then run this script again. The sepolicy.rule and module remain installed."
     exit 0
 }
-Write-Host "[1/6] Restarting adbd as root..."
-Invoke-Adb @("root") | Write-Host
-Invoke-Adb @("wait-for-device") | Out-Null
 
 Write-Host "[2/6] Enabling persistent writable vendor overlay..."
 Invoke-Adb @("remount") | Write-Host
@@ -83,7 +83,7 @@ $labelLine = $checks | Where-Object { $_ -match $HalName }
 if (-not ($labelLine -match "u:object_r:hal_nfc_default_exec:s0")) {
     throw "HAL executable does not have hal_nfc_default_exec label. Do not reboot; inspect restorecon/chcon and SELinux policy."
 }
-if (-not (($checks -join "`n") -match "interface android\\.hardware\\.nfc@1\\.2::INfc default")) {
+if (-not (($checks -join "`n") -match 'interface android\.hardware\.nfc@1\.2::INfc default')) {
     throw "Installed init file does not contain the expected HIDL interface declaration."
 }
 
