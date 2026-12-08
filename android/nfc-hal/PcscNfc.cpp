@@ -801,16 +801,15 @@ android::hardware::Return<void> PcscNfc::getConfig_1_2(getConfig_1_2_cb callback
     config.v1_1.nfaPollBailOutMode = true;
     config.v1_1.maxIsoDepTransceiveLength = 65535;
     config.v1_1.presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
-    // No UICC/eSE routes are advertised by this software-only NFCC.
-    config.offHostRouteUicc = 0;
-    config.offHostRouteEse = 0;
+    // No UICC/eSE routes are advertised; the default HIDL vectors stay empty.
+    // HIDL 1.2 represents these routes as byte vectors, not scalar route IDs.
     config.defaultIsoDepRoute = 0;
     if (callback) {
         callback(config);
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "getConfig_1_2 returned: offHostUicc=%u offHostEse=%u defaultIsoDep=%u maxIsoDep=%u",
-                            config.offHostRouteUicc, config.offHostRouteEse,
-                            config.defaultIsoDepRoute,
+                            "getConfig_1_2 returned: offHostUiccBytes=%zu offHostEseBytes=%zu defaultIsoDep=%u maxIsoDep=%u",
+                            config.offHostRouteUicc.size(), config.offHostRouteEse.size(),
+                            static_cast<unsigned>(config.defaultIsoDepRoute),
                             config.v1_1.maxIsoDepTransceiveLength);
     } else {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
@@ -851,8 +850,12 @@ android::hardware::Return<NfcStatus> PcscNfc::powerCycle() {
     mTargetSleeping = false;
     mActivated = false;
     if (!SendEventAsync(callback, callback11, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "powerCycle failed: could not dispatch asynchronous OPEN_CPLT");
         return NfcStatus::FAILED;
     }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "powerCycle complete; asynchronous OPEN_CPLT queued");
     return NfcStatus::OK;
 }
 
