@@ -1,6 +1,9 @@
-# The Android base domain policy already permits stream sockets and adbd
-# connections for domains. No broad TCP/network permission is required here.
-#
+# The HAL opens its own AF_UNIX stream socket and connects to the
+# abstract endpoint owned by adbd for "adb reverse localabstract:...".
+allow hal_nfc_default hal_nfc_default:unix_stream_socket { create getattr getopt read write setopt shutdown }
+allow hal_nfc_default adbd:unix_stream_socket connectto
+allow hal_nfc_default adbd:unix_stream_socket { getattr getopt read write shutdown }
+
 # Publish android.hardware.nfc@1.2::INfc through hwservicemanager.
 allow hal_nfc_server hal_nfc_hwservice hwservice_manager { add find }
 allow hal_nfc_server hidl_base_hwservice hwservicemanager add
