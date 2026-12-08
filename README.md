@@ -4,7 +4,7 @@ Standalone extraction of the NFC-A / ISO-DEP virtual controller from WSA-Next.
 
 Android NFC framework -> AIDL INfc/default (frozen V1 API, Android 12+) -> virtual NCI 1.0 controller -> TCP 127.0.0.1:37373 -> adb reverse -> Windows loopback -> winscard.dll / PC/SC reader.
 
-The Android HAL build targets Android 12L (API 32), arm64-v8a. It uses the frozen NFC AIDL V1 interface and Android 12L Binder NDK headers, rather than the Android 15 AIDL V2 interface. The NCI controller and WSNF v1 framed APDU protocol are retained. Hyper-V sockets, WSA VM discovery, WSA init integration, and WSA-specific image injection are removed from this branch.
+The Android HAL build targets Android 12L (API 32), arm64-v8a. It uses the frozen NFC AIDL V1 interface and Android NDK Binder NDK headers, rather than the Android 15 AIDL V2 interface. The CI build links against the NDK-provided `libbinder_ndk` stub and does not extract runtime libraries from a system image. The NCI controller and WSNF v1 framed APDU protocol are retained. Hyper-V sockets, WSA VM discovery, WSA init integration, and WSA-specific image injection are removed from this branch.
 
 ## Windows host
 ```powershell
