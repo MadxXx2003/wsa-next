@@ -54,7 +54,10 @@ INFC_HEADER=$(find "$NFC_HEADERS" -type f -path '*/android/hardware/nfc/1.2/INfc
   exit 1
 }
 HIDL_INCLUDE_ROOT="${INFC_HEADER%/android/hardware/nfc/1.2/INfc.h}"
-mapfile -t INCLUDE_DIRS < <(find "$BASE" "$NFC_HEADERS" -type d -name include -print)
+# Keep the NDK's libc++ headers selected by clang; the VNDK snapshot's
+# private libc++ copy is not a standalone sysroot and breaks size_t/ptrdiff_t.
+mapfile -t INCLUDE_DIRS < <(find "$BASE" "$NFC_HEADERS" -type d -name include \
+  ! -path '*/external/libcxx/include' ! -path '*/external/libcxxabi/include' -print)
 mapfile -t GENERATED_DIRS < <(find "$BASE" "$NFC_HEADERS" -type d -name gen -print)
 
 LIB_DIRS=()
@@ -76,7 +79,7 @@ LIB_FLAGS=()
 for dir in "${UNIQUE_LIB_DIRS[@]}"; do LIB_FLAGS+=(-L "$dir"); done
 
 "$CLANG" --target=aarch64-linux-android32 --sysroot="$SYSROOT" \
-  -D__ANDROID_API__=32 -std=c++20 -O2 -fPIE -pie -fexceptions -frtti \
+  -std=c++20 -O2 -fPIE -pie -fexceptions -frtti \
   -Wall -Wextra -Werror -Wno-unused-parameter \
   "${INCLUDE_FLAGS[@]}" \
   "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
