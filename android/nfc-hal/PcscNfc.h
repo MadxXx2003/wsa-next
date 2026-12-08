@@ -27,7 +27,8 @@ using android::hardware::nfc::V1_1::NfcEvent;
 using android::hardware::nfc::V1_1::NfcConfig;
 using android::hardware::nfc::V1_1::PresenceCheckAlgorithm;
 
-class PcscNfc final : public android::hardware::nfc::V1_2::INfc {
+class PcscNfc final : public android::hardware::nfc::V1_2::INfc,
+                     public android::hardware::hidl_death_recipient {
 public:
     PcscNfc() = default;
     ~PcscNfc() override;
@@ -48,6 +49,10 @@ public:
     android::hardware::Return<std::uint32_t> write(
         const android::hardware::hidl_vec<std::uint8_t>& data) override;
     android::hardware::Return<NfcStatus> controlGranted() override;
+
+    // Tear down the session if the framework-side callback process dies.
+    void serviceDied(uint64_t cookie,
+                     const android::wp<android::hidl::base::V1_0::IBase>& who) override;
 
 private:
     // The HIDL 1.0 and 1.1 open entry points share one lifecycle implementation.
@@ -85,6 +90,9 @@ private:
     std::deque<std::vector<std::uint8_t>> mApduQueue;
     android::sp<INfcClientCallback> mCallback;
     android::sp<INfcClientCallback11> mCallback11;
+    // Incremented whenever the active framework callback changes. The cookie
+    // prevents a delayed death notification for an old callback killing a new session.
+    std::uint64_t mCallbackGeneration = 0;  // Protected by mStateMutex.
     std::vector<std::uint8_t> mCardAtr;  // Protected by mStateMutex; supplied by PC/SC ReaderState.
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;

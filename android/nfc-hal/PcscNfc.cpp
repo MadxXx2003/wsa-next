@@ -398,9 +398,11 @@ void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
     if (packet.empty()) return;
     LogNciPacket("TX", packet);
     android::sp<INfcClientCallback> callback;
+    android::sp<INfcClientCallback11> callback11;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         callback = mCallback;
+        callback11 = mCallback11;
     }
     if (!callback) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sendData has no registered HIDL NFC callback");
@@ -408,7 +410,7 @@ void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
     }
     hidl_vec<std::uint8_t> payload(packet.size());
     std::copy(packet.begin(), packet.end(), payload.begin());
-    const auto result = callback->sendData(payload);
+    const auto result = callback11 ? callback11->sendData(payload) : callback->sendData(payload);
     if (!result.isOk()) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendData HIDL callback failed: %s",
                             result.description().c_str());
@@ -564,12 +566,21 @@ bool PcscNfc::StopSession(bool notifyClient) {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "session cleanup: poll, NCI and APDU workers stopped");
 
+    android::sp<INfcClientCallback> closingCallback;
+    android::sp<INfcClientCallback11> closingCallback11;
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        closingCallback = mCallback;
+        closingCallback11 = mCallback11;
+    }
     if (notifyClient) {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "session cleanup: dispatching CLOSE_CPLT to existing callback");
-        SendEvent(NfcEvent::CLOSE_CPLT, NfcStatus::OK);
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "session cleanup: CLOSE_CPLT dispatch returned");
+                            "session cleanup: dispatching asynchronous CLOSE_CPLT");
+        if (!SendEventAsync(closingCallback, closingCallback11,
+                            NfcEvent::CLOSE_CPLT, NfcStatus::OK)) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                "session cleanup: could not queue CLOSE_CPLT callback");
+        }
     } else {
         // This is stale-session recovery from inside open(). Never call back
         // synchronously here: JNI may be holding the same callback mutex.
@@ -577,6 +588,11 @@ bool PcscNfc::StopSession(bool notifyClient) {
                             "session cleanup: stale session reset without CLOSE_CPLT callback");
     }
 
+    if (closingCallback11) {
+        (void)closingCallback11->unlinkToDeath(this);
+    } else if (closingCallback) {
+        (void)closingCallback->unlinkToDeath(this);
+    }
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         mCallback = nullptr;
@@ -613,26 +629,47 @@ NfcStatus PcscNfc::OpenSession(
     }
 
     bool alreadyOpened = false;
+    bool callbackChanged = true;
     android::sp<INfcClientCallback> previousCallback;
     android::sp<INfcClientCallback11> previousCallback11;
+    std::uint64_t previousGeneration = 0;
+    std::uint64_t callbackGeneration = 0;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         alreadyOpened = mOpened;
-        if (alreadyOpened) {
-            previousCallback = mCallback;
-            previousCallback11 = mCallback11;
-            // Framework retries can follow NFC process death while the HAL
-            // remains alive. Rebind the callbacks without resetting PC/SC.
-            mCallback = clientCallback;
-            mCallback11 = clientCallback11;
-            mPendingData.Reset();
-        } else {
-            mCallback = clientCallback;
-            mCallback11 = clientCallback11;
+        previousCallback = mCallback;
+        previousCallback11 = mCallback11;
+        previousGeneration = mCallbackGeneration;
+        callbackChanged = !alreadyOpened ||
+            previousCallback != clientCallback ||
+            previousCallback11 != clientCallback11;
+        callbackGeneration = callbackChanged
+            ? previousGeneration + 1
+            : previousGeneration;
+    }
+
+    // NXP's reference HAL registers a death recipient on the active framework
+    // callback. Do the same, using a generation cookie to reject stale death
+    // notifications after Android restarts com.android.nfc and reopens the HAL.
+    if (callbackChanged) {
+        android::hardware::Return<bool> linked = clientCallback11
+            ? clientCallback11->linkToDeath(this, callbackGeneration)
+            : clientCallback->linkToDeath(this, callbackGeneration);
+        if (!linked.isOk() || !static_cast<bool>(linked)) {
+            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                "open rejected: could not link HIDL callback death recipient");
+            return NfcStatus::FAILED;
         }
     }
 
     if (alreadyOpened) {
+        {
+            std::lock_guard<std::mutex> lock(mStateMutex);
+            mCallback = clientCallback;
+            mCallback11 = clientCallback11;
+            mCallbackGeneration = callbackGeneration;
+            mPendingData.Reset();
+        }
         mDiscoveryActive = false;
         mTypeAPollEnabled = false;
         mTargetAnnounced = false;
@@ -650,14 +687,30 @@ NfcStatus PcscNfc::OpenSession(
                             "open retry on active virtual NFCC; preserving PC/SC bridge and rebinding HIDL callback");
         if (!SendEventAsync(clientCallback, clientCallback11,
                             NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
-            std::lock_guard<std::mutex> lock(mStateMutex);
-            if (mCallback == clientCallback) {
+            {
+                std::lock_guard<std::mutex> lock(mStateMutex);
                 mCallback = previousCallback;
                 mCallback11 = previousCallback11;
+                mCallbackGeneration = previousGeneration;
+            }
+            if (callbackChanged) {
+                if (clientCallback11) (void)clientCallback11->unlinkToDeath(this);
+                else (void)clientCallback->unlinkToDeath(this);
             }
             return NfcStatus::FAILED;
         }
+        if (callbackChanged) {
+            if (previousCallback11) (void)previousCallback11->unlinkToDeath(this);
+            else if (previousCallback) (void)previousCallback->unlinkToDeath(this);
+        }
         return NfcStatus::OK;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        mCallback = clientCallback;
+        mCallback11 = clientCallback11;
+        mCallbackGeneration = callbackGeneration;
     }
 
     mStopPoll = false;
@@ -665,6 +718,8 @@ NfcStatus PcscNfc::OpenSession(
     mStopApdu = false;
     if (!StartBridge()) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open failed: StartBridge() failed");
+        if (clientCallback11) (void)clientCallback11->unlinkToDeath(this);
+        else (void)clientCallback->unlinkToDeath(this);
         std::lock_guard<std::mutex> lock(mStateMutex);
         mCallback = nullptr;
         mCallback11 = nullptr;
@@ -699,6 +754,8 @@ NfcStatus PcscNfc::OpenSession(
         if (mPollThread.joinable()) mPollThread.join();
         if (mNciThread.joinable()) mNciThread.join();
         if (mApduThread.joinable()) mApduThread.join();
+        if (clientCallback11) (void)clientCallback11->unlinkToDeath(this);
+        else (void)clientCallback->unlinkToDeath(this);
         {
             std::lock_guard<std::mutex> lock(mStateMutex);
             mOpened = false;
@@ -711,6 +768,26 @@ NfcStatus PcscNfc::OpenSession(
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "open returning HIDL success; OPEN_CPLT is asynchronous");
     return NfcStatus::OK;
+}
+
+void PcscNfc::serviceDied(
+    std::uint64_t cookie,
+    const android::wp<android::hidl::base::V1_0::IBase>& /*who*/) {
+    std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        if (!mOpened || cookie != mCallbackGeneration) {
+            __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
+                                "ignoring stale HIDL callback death: cookie=%llu active=%llu opened=%d",
+                                static_cast<unsigned long long>(cookie),
+                                static_cast<unsigned long long>(mCallbackGeneration),
+                                mOpened ? 1 : 0);
+            return;
+        }
+    }
+    __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                        "framework HIDL callback died; stopping NFC session without callback");
+    (void)StopSession(false);
 }
 
 android::hardware::Return<NfcStatus> PcscNfc::close() {
@@ -741,9 +818,21 @@ android::hardware::Return<NfcStatus> PcscNfc::coreInitialized(
                             "coreInitialized rejected: HAL is not open");
         return NfcStatus::FAILED;
     }
-    SendEvent(NfcEvent::POST_INIT_CPLT, NfcStatus::OK);
+    android::sp<INfcClientCallback> callback;
+    android::sp<INfcClientCallback11> callback11;
+    {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        callback = mCallback;
+        callback11 = mCallback11;
+    }
+    if (!SendEventAsync(callback, callback11,
+                        NfcEvent::POST_INIT_CPLT, NfcStatus::OK)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "coreInitialized failed: could not queue POST_INIT_CPLT");
+        return NfcStatus::FAILED;
+    }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "coreInitialized completed; framework owns any subsequent close()");
+                        "coreInitialized completed; POST_INIT_CPLT dispatched asynchronously");
     return NfcStatus::OK;
 }
 
