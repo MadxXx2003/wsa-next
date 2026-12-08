@@ -1,5 +1,6 @@
 // WSA-Next © 2026 Marek Wesołowski - wesmar
 #include "Pcsc.h"
+#include "Log.h"
 
 #include <winscard.h>
 #include <cwchar>
@@ -23,6 +24,7 @@ unsigned long long ElapsedMs(Clock::time_point start) {
 }
 void PcscLog(const char* operation, LONG status, unsigned long long elapsed,
              std::size_t responseBytes = 0) {
+    if (!HostLog::Enabled(HostLog::Level::Verbose)) return;
     SYSTEMTIME now{};
     GetLocalTime(&now);
     std::fprintf(stdout, "%04u-%02u-%02u %02u:%02u:%02u.%03u [PCSC] %s status=0x%08lX elapsed=%llums response=%zu bytes\n",
