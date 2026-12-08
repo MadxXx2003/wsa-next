@@ -1,12 +1,18 @@
 # Device-specific installation requirement
 
-Most physical tablets already ship a vendor NFC HAL registering the default NFC instance (AIDL or HIDL). The existing service must be disabled/replaced and its VINTF declaration reconciled for this module to own `android.hardware.nfc.INfc/default`. Service names, manifest placement, SELinux domain, and vendor policy vary by device. Do not flash this generic experimental module until the tablet's current NFC service is inspected.
+This build targets the Android 12/12L NFC AIDL V1 interface on arm64. Android 12 also supports legacy NFC HIDL interfaces; the presence of system HIDL libraries alone does not establish which interface the ROM's NFC framework will select.
 
-Collect:
-```sh
-adb shell getprop ro.build.version.sdk
-adb shell getprop ro.product.cpu.abi
-adb shell service list | grep -i nfc
-adb shell lshal | grep -i nfc
-adb shell ls -l /vendor/bin/hw/*nfc* /vendor/etc/init/*nfc* /vendor/etc/vintf/manifest/*nfc* 2>/dev/null
-```
+The Magisk service registration, VINTF declaration placement, SELinux domain/policy, and any stock-service handling are device-specific. Do not flash this experimental module until those are validated on the target ROM.
+
+The HAL binary uses the AIDL instance `android.hardware.nfc.INfc/default` and the Android 12 frozen V1 interface.
+
+## Build target
+- Android platform: API 32 (Android 12L)
+- NFC AIDL interface: frozen V1
+- ABI: arm64-v8a
+- NDK: 27.3.13750724
+
+## Transport
+- Android connects to `127.0.0.1:37373`
+- Windows forwards the port with `adb reverse tcp:37373 tcp:37373`
+- Windows host talks to the physical PC/SC reader through `winscard.dll`

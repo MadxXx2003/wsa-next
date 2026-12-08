@@ -7,5 +7,5 @@ cc_binary {
     cpp_std: "c++20",
     cflags: ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"],
     shared_libs: ["libbinder_ndk", "liblog"],
-    static_libs: ["android.hardware.nfc-V2-ndk"],
+    static_libs: ["android.hardware.nfc-V1-ndk"],
 }

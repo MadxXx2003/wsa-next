@@ -1,7 +1,7 @@
 <manifest version="1.0" type="framework">
     <hal format="aidl">
         <name>android.hardware.nfc</name>
-        <version>2</version>
+        <version>1</version>
         <fqname>INfc/default</fqname>
     </hal>
 </manifest>

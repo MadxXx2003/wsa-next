@@ -1,38 +1,42 @@
 #!/usr/bin/env bash
-# Build the standalone Android 15 NFC AIDL HAL for arm64-v8a.
+# Build the Android 12L (API 32) NFC AIDL HAL for arm64-v8a.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 NDK=${ANDROID_NDK_HOME:-}
 OUT=${1:-"$ROOT/out/nfc-hal/arm64"}
+AOSP_TAG=android-12.1.0_r1
 [[ -n "$SDK" && -d "$SDK" ]] || { echo "ANDROID_HOME is required" >&2; exit 2; }
 [[ -n "$NDK" ]] || NDK=$(find "$SDK/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-TOOLS="$SDK/build-tools/35.0.0"; PLATFORM="$SDK/platforms/android-35"
-AIDL="$TOOLS/aidl"; CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+TOOLS="$SDK/build-tools/35.0.0"
+PLATFORM="$SDK/platforms/android-32"
+AIDL="$TOOLS/aidl"
+CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
 SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
 BINDER_LIB=$(find "$SYSROOT/usr/lib/aarch64-linux-android" -name libbinder_ndk.so -type f 2>/dev/null | sort -V | tail -1)
 for f in "$AIDL" "$CLANG" "$PLATFORM/android.jar" "$BINDER_LIB"; do
-  [[ -e "$f" ]] || { echo "Missing $f; install Android build-tools;35.0.0, platforms;android-35 and NDK 27.3.13750724" >&2; exit 2; }
+  [[ -e "$f" ]] || { echo "Missing $f; install build-tools;35.0.0, platforms;android-32 and NDK 27.3.13750724" >&2; exit 2; }
 done
-for t in curl tar; do command -v "$t" >/dev/null || { echo "$t is required" >&2; exit 2; }; done
+for t in curl tar file; do command -v "$t" >/dev/null || { echo "$t is required" >&2; exit 2; }; done
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT" "$WORK/aidl" "$WORK/binder" "$WORK/gen/src" "$WORK/gen/include"
-curl -fsSL "https://android.googlesource.com/platform/frameworks/native/+archive/refs/tags/android-15.0.0_r36/libs/binder/ndk/include_platform.tar.gz" -o "$WORK/binder.tgz"
+curl -fsSL "https://android.googlesource.com/platform/frameworks/native/+archive/refs/tags/$AOSP_TAG/libs/binder/ndk/include_platform.tar.gz" -o "$WORK/binder.tgz"
 tar -xzf "$WORK/binder.tgz" -C "$WORK/binder"
 BINDER_MANAGER=$(find "$WORK/binder" -path '*/android/binder_manager.h' -print -quit)
-[[ -n "$BINDER_MANAGER" ]] || { echo "Platform Binder NDK headers were not found" >&2; exit 1; }
+[[ -n "$BINDER_MANAGER" ]] || { echo "Android 12L platform Binder NDK headers were not found" >&2; exit 1; }
 BINDER_INCLUDE=${BINDER_MANAGER%/android/binder_manager.h}
-curl -fsSL "https://android.googlesource.com/platform/hardware/interfaces/+archive/refs/tags/android-15.0.0_r36/nfc/aidl.tar.gz" -o "$WORK/aidl.tgz"
+curl -fsSL "https://android.googlesource.com/platform/hardware/interfaces/+archive/refs/tags/$AOSP_TAG/nfc/aidl.tar.gz" -o "$WORK/aidl.tgz"
 tar -xzf "$WORK/aidl.tgz" -C "$WORK/aidl"
-AIDL_INFC=$(find "$WORK/aidl" -path '*/aidl_api/android.hardware.nfc/current/android/hardware/nfc/INfc.aidl' -print -quit)
-[[ -n "$AIDL_INFC" ]] || { echo "Android 15 NFC AIDL sources not found" >&2; exit 1; }
+# Use the frozen V1 API shipped with Android 12/12L, not the newer current API.
+AIDL_INFC=$(find "$WORK/aidl" -path '*/aidl_api/android.hardware.nfc/1/android/hardware/nfc/INfc.aidl' -print -quit)
+[[ -n "$AIDL_INFC" ]] || { echo "Android 12L NFC AIDL V1 sources not found in $AOSP_TAG" >&2; exit 1; }
 APIROOT=${AIDL_INFC%/android/hardware/nfc/INfc.aidl}
 mapfile -t AIDL_FILES < <(find "$APIROOT/android/hardware/nfc" -maxdepth 1 -name '*.aidl' -type f | sort)
-"$AIDL" --lang=ndk --structured --stability=vintf --version=2 -I "$APIROOT" -o "$WORK/gen/src" -h "$WORK/gen/include" "${AIDL_FILES[@]}"
+"$AIDL" --lang=ndk --structured --stability=vintf --version=1 -I "$APIROOT" -o "$WORK/gen/src" -h "$WORK/gen/include" "${AIDL_FILES[@]}"
 mapfile -t GENERATED < <(find "$WORK/gen/src" -name '*.cpp' -type f | sort)
-"$CLANG" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIE -pie -Wall -Wextra -Werror -Wno-unused-parameter \
-  -I "$WORK/gen/include" -I "$PLATFORM/optional/libbinder_ndk_cpp" -I "$PLATFORM/optional/libbinder_ndk_cpp/include" -I "$BINDER_INCLUDE" \
-  -I "$ROOT/android/nfc-hal" "${GENERATED[@]}" "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
+"$CLANG" --target=aarch64-linux-android32 -std=c++20 -O2 -fPIE -pie -Wall -Wextra -Werror -Wno-unused-parameter \
+  -I "$WORK/gen/include" -I "$BINDER_INCLUDE" -I "$ROOT/android/nfc-hal" "${GENERATED[@]}" \
+  "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
   -L "$(dirname "$BINDER_LIB")" -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now \
   -lbinder_ndk -llog -ldl -static-libstdc++ -o "$OUT/android.hardware.nfc-service.pcsc"
 file "$OUT/android.hardware.nfc-service.pcsc"
