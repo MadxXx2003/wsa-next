@@ -41,6 +41,10 @@ foreach ($file in @($Hal, $InitRc, $Manifest)) {
 Write-Host "[1/6] Restarting adbd as root..."
 Invoke-Adb @("root") | Write-Host
 Invoke-Adb @("wait-for-device") | Out-Null
+$policyState = Invoke-Adb @("shell", "sh", "-c", "if [ -s '$ModuleDir/sepolicy.rule' ] && [ ! -f '$ModuleDir/disable' ]; then echo READY; else echo MISSING; fi")
+if (($policyState -join "").Trim() -ne "READY") {
+    throw "The nfc-pcsc-adb Magisk policy module is missing or disabled. Install/enable it before installing the vendor service."
+}
 # The current experimental module bind-mounts /vendor after init parsed it.
 # Remove those overlays first, then reboot once so the next run writes to the
 # real vendor mount rather than through a still-mounted Magisk overlay.
