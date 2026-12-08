@@ -92,12 +92,19 @@ mapfile -t UNIQUE_LIB_DIRS < <(printf '%s\n' "${LIB_DIRS[@]}" | sort -u)
 # libraries use std::__1. Reuse the NDK headers but patch only its ABI namespace
 # config, then link the platform libc++.so. This avoids mixing platform libc++
 # headers with NDK bionic headers and keeps the C++ ABI consistent with HIDL.
+NDK_LIBCXX_INCLUDE=$(find "$NDK" -type d -path '*/include/c++/v1' -print -quit)
+CONFIG_SITE_SOURCE=$(find "$NDK" -type f -name __config_site -print -quit)
+[[ -n "$NDK_LIBCXX_INCLUDE" && -d "$NDK_LIBCXX_INCLUDE" ]] || {
+  echo "NDK libc++ headers not found under $NDK" >&2; exit 1;
+}
+[[ -n "$CONFIG_SITE_SOURCE" && -f "$CONFIG_SITE_SOURCE" ]] || {
+  echo "NDK libc++ __config_site not found under $NDK" >&2; exit 1;
+}
 PLATFORM_LIBCXX_HEADERS="$WORK/platform-libcxx-headers"
 mkdir -p "$PLATFORM_LIBCXX_HEADERS"
-cp -a "$NDK/sysroot/usr/include/c++/v1/." "$PLATFORM_LIBCXX_HEADERS/"
-CONFIG_SITE="$PLATFORM_LIBCXX_HEADERS/__config_site"
-[[ -f "$CONFIG_SITE" ]] || { echo "NDK libc++ __config_site not found" >&2; exit 1; }
-sed -i 's/__ndk1/__1/g' "$CONFIG_SITE"
+cp -a "$NDK_LIBCXX_INCLUDE/." "$PLATFORM_LIBCXX_HEADERS/"
+cp -f "$CONFIG_SITE_SOURCE" "$PLATFORM_LIBCXX_HEADERS/__config_site"
+sed -i 's/__ndk1/__1/g' "$PLATFORM_LIBCXX_HEADERS/__config_site"
 
 INCLUDE_FLAGS=(-isystem "$PLATFORM_LIBCXX_HEADERS"
   -isystem "$SYSROOT/usr/include"
