@@ -2,7 +2,7 @@
 
 Standalone extraction of the NFC-A / ISO-DEP virtual controller from WSA-Next.
 
-Android NFC framework -> HIDL `android.hardware.nfc@1.2::INfc/default` -> virtual NCI 1.0 controller -> TCP `127.0.0.1:37373` -> adb reverse -> Windows loopback -> `winscard.dll` / PC/SC reader.
+Android NFC framework -> HIDL `android.hardware.nfc@1.2::INfc/default` -> virtual NCI 1.0 controller -> abstract Unix socket `nfc-pcsc` -> ADB reverse -> Windows loopback TCP `127.0.0.1:37373` -> `winscard.dll` / PC/SC reader.
 
 The Android HAL build targets Android 12L (API 32), arm64-v8a. It uses the frozen NFC HIDL 1.2 interface artifacts and Android 12L VNDK libraries. CI builds only the standalone HAL and Windows PC/SC bridge; it does not require a full Android source tree.
 
@@ -41,12 +41,13 @@ patched and repacked offline instead. Do not force-write a read-only partition.
 After the HAL is confirmed running and registered:
 
 ```powershell
-.\\adb reverse tcp:37373 tcp:37373
+.\\adb reverse localabstract:nfc-pcsc tcp:37373
 .\\adb reverse --list
 ```
 
-The Android HAL connects to `127.0.0.1:37373`. Start the Windows host before
-enabling NFC.
+The Android HAL connects to the abstract Unix socket `nfc-pcsc`; ADB forwards
+that connection to the Windows listener at `127.0.0.1:37373`. Start the Windows
+host before enabling NFC.
 
 ## Test order
 
