@@ -75,12 +75,12 @@ mapfile -t GENERATED_DIRS < <(find "$BASE" "$NFC_HEADERS" -type d -name gen -pri
 
 LIB_DIRS=()
 for lib in android.hardware.nfc@1.0.so android.hardware.nfc@1.1.so android.hardware.nfc@1.2.so; do
-  found=$(find "$NFC_LIBS" -type f -name "$lib" -print -quit)
+  found=$(find "$NFC_LIBS" -type f -path "*/arch-arm64-armv8-a/shared/*" -name "$lib" -print -quit)
   [[ -n "$found" ]] || { echo "Required frozen NFC HIDL library missing: $lib" >&2; exit 1; }
   LIB_DIRS+=("$(dirname "$found")")
 done
 for lib in libhidlbase.so libutils.so liblog.so; do
-  found=$(find "$BASE" -type f -name "$lib" -print -quit)
+  found=$(find "$BASE" -type f -path "*/arch-arm64-armv8-a/shared/*" -name "$lib" -print -quit)
   [[ -n "$found" ]] || { echo "Required Android 12L platform library missing: $lib" >&2; exit 1; }
   LIB_DIRS+=("$(dirname "$found")")
 done
