@@ -1,0 +1,1 @@
+allow hal_nfc_default self:tcp_socket { create connect read write getattr getopt setopt shutdown };

@@ -1,3 +1,0 @@
-# WSA-Next © 2026 Marek Wesołowski
-# Android 15 plat_service_contexts already labels android.hardware.nfc.INfc/default
-# as hal_nfc_service; keep this file free of a duplicate platform-owned service mapping.

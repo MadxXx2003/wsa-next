@@ -1,0 +1,48 @@
+name: NFC PC/SC ADB bridge
+on:
+  push:
+    branches: [nfc-pcsc-adb-magisk]
+  pull_request:
+    branches: [nfc-pcsc-adb-magisk]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-host:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build PC/SC host
+        run: |
+          cmake -S pc-host -B out/pc-host -A x64
+          cmake --build out/pc-host --config Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nfc-pcsc-windows-host
+          path: out/pc-host/Release/nfc-pcsc-bridge.exe
+  android-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y e2fsprogs android-sdk-libsparse-utils zip
+          sdkmanager "build-tools;35.0.0" "platforms;android-35" "ndk;27.3.13750724" "system-images;android-35;google_apis;arm64-v8a"
+      - name: Build Android 15 arm64 AIDL HAL
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          bash android/tools/build-nfc-hal.sh
+      - name: Package Magisk module
+        run: bash scripts/package-magisk-module.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nfc-pcsc-adb-magisk-arm64
+          path: |
+            out/nfc-pcsc-adb-magisk.zip
+            out/nfc-hal/arm64/android.hardware.nfc-service.pcsc

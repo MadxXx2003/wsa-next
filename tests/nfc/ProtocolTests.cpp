@@ -1,7 +1,7 @@
 // WSA-Next © 2026 Marek Wesołowski - wesmar
 // Portable NFC wire-protocol and NCI packet tests. No reader, card, Android image or network is required.
-#include "nfc/Protocol.h"
-#include "nfc/Nci.h"
+#include "Protocol.h"
+#include "Nci.h"
 
 #include <algorithm>
 #include <array>
