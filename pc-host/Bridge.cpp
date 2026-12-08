@@ -341,18 +341,18 @@ std::string QuoteWindowsArg(const std::string& value) {
     std::string out = "\"";
     std::size_t slashes = 0;
     for (char ch : value) {
-        if (ch == '\\\\') { ++slashes; continue; }
+        if (ch == '\\') { ++slashes; continue; }
         if (ch == '\"') {
-            out.append(slashes * 2 + 1, '\\\\');
+            out.append(slashes * 2 + 1, '\\');
             out.push_back('\"');
             slashes = 0;
             continue;
         }
-        out.append(slashes, '\\\\');
+        out.append(slashes, '\\');
         slashes = 0;
         out.push_back(ch);
     }
-    out.append(slashes * 2, '\\\\');
+    out.append(slashes * 2, '\\');
     out.push_back('\"');
     return out;
 }
@@ -548,7 +548,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--serial") == 0 && i + 1 < argc) adbSerial = argv[++i];
         else if (std::strncmp(argv[i], "--serial=", 9) == 0) adbSerial = argv[i] + 9;
     }
-    std::thread adbThread(AdbSupervisor, adbPath, adbSerial);
+    std::thread adbThread;
     WSADATA data{};
     if (WSAStartup(MAKEWORD(2, 2), &data)) {
         std::fprintf(stderr, "WSAStartup failed\n");
@@ -573,6 +573,7 @@ int main(int argc, char** argv) {
     }
     listener = server;
     SetConsoleCtrlHandler(Handler, TRUE);
+    adbThread = std::thread(AdbSupervisor, adbPath, adbSerial);
     Log("INFO", 0, "PC/SC bridge listening on 127.0.0.1:%u log-level=%s", kPort, HostLog::Name());
     Log("INFO", 0, "ADB command: adb reverse localabstract:nfc-pcsc tcp:%u", kPort);
     while (listener.load() != INVALID_SOCKET) {
