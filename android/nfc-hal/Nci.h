@@ -1,7 +1,7 @@
 // WSA-Next © 2026 Marek Wesołowski
 // Portable NCI 1.0 packet helpers for the virtual NFC controller.
 // This header deliberately has no Android dependencies so the packet contract can be tested
-// on the Windows CI runner before it is wired into the AIDL HAL.
+// on the Windows CI runner before it is wired into the Android HIDL HAL.
 #pragma once
 
 #include <algorithm>

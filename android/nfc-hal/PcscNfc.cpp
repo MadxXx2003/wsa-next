@@ -2,9 +2,12 @@
 // A minimal NCI 1.0 controller that exposes the PC/SC contact card as a synthetic NFC-A
 // ISO-DEP target. Card presence is discovered by read-only PC/SC polling; APDUs are sent
 // to Windows only when the Android NFC stack submits an NCI data packet.
-#define LOG_TAG "android.hardware.nfc-service.pcsc"
+#define LOG_TAG "android.hardware.nfc@1.2-service.pcsc"
 
 #include "PcscNfc.h"
+
+#include <android/hardware/nfc/1.0/types.h>
+#include <android/hardware/nfc/1.1/types.h>
 
 #include "Nci.h"
 #include "Wire.h"
@@ -27,7 +30,12 @@
 #include <system_error>
 #include <utility>
 
-namespace aidl::android::hardware::nfc::pcsc {
+namespace android::hardware::nfc::V1_2::implementation {
+using android::hardware::hidl_vec;
+using android::hardware::nfc::V1_0::NfcStatus;
+using android::hardware::nfc::V1_0::INfcClientCallback;
+using INfcClientCallback11 = android::hardware::nfc::V1_1::INfcClientCallback;
+using android::hardware::nfc::V1_1::NfcEvent;
 namespace {
 
 using WN::Nfc::Nci::PacketView;
@@ -121,30 +129,34 @@ std::string FormatBytes(std::span<const std::uint8_t> bytes) {
     return result;
 }
 
-bool SendEventAsync(const std::shared_ptr<INfcClientCallback>& callback,
+bool SendEventAsync(const android::sp<INfcClientCallback>& callback,
+                    const android::sp<INfcClientCallback11>& callback11,
                     NfcEvent event, NfcStatus status) {
+    if (!callback) return false;
     try {
-        // open() is called synchronously by JNI while DownloadFirmware() holds
-        // the callback mutex. Dispatch on another thread so open() can return,
-        // allowing JNI's condition wait to release that mutex.
-        std::thread([callback, event, status] {
+        // HIDL open() is called synchronously by JNI while DownloadFirmware()
+        // holds its callback mutex. Dispatch OPEN_CPLT off-thread to avoid the
+        // same lock inversion that the previous Binder implementation avoided.
+        std::thread([callback, callback11, event, status] {
             const auto eventId = static_cast<int>(event);
             const auto statusId = static_cast<int>(status);
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "sendEvent async BEGIN event=%d status=%d callback=%p",
-                                eventId, statusId, callback.get());
+                                "sendEvent async BEGIN event=%d status=%d callback=%p callback11=%p",
+                                eventId, statusId, callback.get(), callback11.get());
             const auto started = std::chrono::steady_clock::now();
-            const auto result = callback->sendEvent(event, status);
+            android::hardware::Return<void> result = callback11
+                ? callback11->sendEvent_1_1(event, status)
+                : callback->sendEvent(static_cast<android::hardware::nfc::V1_0::NfcEvent>(event), status);
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - started).count();
             if (!result.isOk()) {
                 __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                    "sendEvent async Binder callback FAILED event=%d status=%d elapsed_ms=%lld: %s",
+                                    "sendEvent async HIDL callback FAILED event=%d status=%d elapsed_ms=%lld: %s",
                                     eventId, statusId, static_cast<long long>(elapsed),
-                                    result.getDescription().c_str());
+                                    result.description().c_str());
             } else {
                 __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                    "sendEvent async Binder callback RETURNED OK event=%d status=%d elapsed_ms=%lld",
+                                    "sendEvent async HIDL callback RETURNED OK event=%d status=%d elapsed_ms=%lld",
                                     eventId, statusId, static_cast<long long>(elapsed));
             }
         }).detach();
@@ -220,7 +232,7 @@ void LogNciPacket(const char* direction, std::span<const std::uint8_t> packet) {
 }  // namespace
 
 PcscNfc::~PcscNfc() {
-    (void)close(NfcCloseType::DISABLE);
+    (void)close();
 }
 
 bool PcscNfc::IsOpened() {
@@ -385,80 +397,61 @@ bool PcscNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::
 void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
     if (packet.empty()) return;
     LogNciPacket("TX", packet);
-    std::shared_ptr<INfcClientCallback> callback;
+    android::sp<INfcClientCallback> callback;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         callback = mCallback;
     }
     if (!callback) {
-        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sendData has no registered NFC callback");
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sendData has no registered HIDL NFC callback");
         return;
     }
-    const auto result = callback->sendData(packet);
+    hidl_vec<std::uint8_t> payload(packet.size());
+    std::copy(packet.begin(), packet.end(), payload.begin());
+    const auto result = callback->sendData(payload);
     if (!result.isOk()) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendData callback failed: %s",
-                            result.getDescription().c_str());
-    } 
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "sendData HIDL callback failed: %s",
+                            result.description().c_str());
+    }
 }
 
 void PcscNfc::SendEvent(NfcEvent event, NfcStatus status) {
     const auto eventId = static_cast<int>(event);
     const auto statusId = static_cast<int>(status);
-    const bool isCloseComplete = event == NfcEvent::CLOSE_CPLT;
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "sendEvent BEGIN event=%d status=%d", eventId, statusId);
-    if (isCloseComplete) {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "CLOSE_CPLT dispatch BEGIN status=%d", statusId);
-    }
 
-    std::shared_ptr<INfcClientCallback> callback;
+    android::sp<INfcClientCallback> callback;
+    android::sp<INfcClientCallback11> callback11;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         callback = mCallback;
+        callback11 = mCallback11;
     }
     if (!callback) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "sendEvent ABORT: no registered NFC callback");
-        if (isCloseComplete) {
-            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                "CLOSE_CPLT dispatch ABORT: no registered callback");
-        }
+                            "sendEvent ABORT: no registered HIDL NFC callback");
         return;
     }
 
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "sendEvent invoking Binder callback event=%d status=%d callback=%p",
-                        eventId, statusId, callback.get());
-    if (isCloseComplete) {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "CLOSE_CPLT invoking Binder callback=%p", callback.get());
-    }
+                        "sendEvent invoking HIDL callback event=%d status=%d callback=%p callback11=%p",
+                        eventId, statusId, callback.get(), callback11.get());
     const auto started = std::chrono::steady_clock::now();
-    const auto result = callback->sendEvent(event, status);
+    const auto result = callback11
+        ? callback11->sendEvent_1_1(event, status)
+        : callback->sendEvent(static_cast<android::hardware::nfc::V1_0::NfcEvent>(event), status);
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started).count();
-
     if (!result.isOk()) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "sendEvent Binder callback FAILED event=%d status=%d elapsed_ms=%lld: %s",
+                            "sendEvent HIDL callback FAILED event=%d status=%d elapsed_ms=%lld: %s",
                             eventId, statusId, static_cast<long long>(elapsed),
-                            result.getDescription().c_str());
-        if (isCloseComplete) {
-            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                "CLOSE_CPLT Binder callback FAILED status=%d elapsed_ms=%lld: %s",
-                                statusId, static_cast<long long>(elapsed),
-                                result.getDescription().c_str());
-        }
+                            result.description().c_str());
     } else {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "sendEvent Binder callback RETURNED OK event=%d status=%d elapsed_ms=%lld",
+                            "sendEvent HIDL callback RETURNED OK event=%d status=%d elapsed_ms=%lld",
                             eventId, statusId, static_cast<long long>(elapsed));
-        if (isCloseComplete) {
-            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "CLOSE_CPLT Binder callback RETURNED OK status=%d elapsed_ms=%lld",
-                                statusId, static_cast<long long>(elapsed));
-        }
     }
 }
 
@@ -586,7 +579,8 @@ bool PcscNfc::StopSession(bool notifyClient) {
 
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
-        mCallback.reset();
+        mCallback = nullptr;
+        mCallback11 = nullptr;
         mPendingData.Reset();
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
@@ -594,29 +588,47 @@ bool PcscNfc::StopSession(bool notifyClient) {
     return true;
 }
 
-ndk::ScopedAStatus PcscNfc::open(const std::shared_ptr<INfcClientCallback>& clientCallback) {
+android::hardware::Return<NfcStatus> PcscNfc::open(
+    const android::sp<INfcClientCallback>& clientCallback) {
+    return OpenSession(clientCallback, nullptr);
+}
+
+android::hardware::Return<NfcStatus> PcscNfc::open_1_1(
+    const android::sp<INfcClientCallback11>& clientCallback) {
+    android::sp<INfcClientCallback> baseCallback = clientCallback;
+    return OpenSession(baseCallback, clientCallback);
+}
+
+NfcStatus PcscNfc::OpenSession(
+    const android::sp<INfcClientCallback>& clientCallback,
+    const android::sp<INfcClientCallback11>& clientCallback11) {
     std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL open() called; callback=%s",
-                        clientCallback ? "present" : "null");
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "HIDL open session called; callback=%s callback11=%s",
+                        clientCallback ? "present" : "null",
+                        clientCallback11 ? "present" : "null");
     if (!clientCallback) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() rejected: null callback");
-        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open rejected: null callback");
+        return NfcStatus::FAILED;
     }
 
     bool alreadyOpened = false;
-    std::shared_ptr<INfcClientCallback> previousCallback;
+    android::sp<INfcClientCallback> previousCallback;
+    android::sp<INfcClientCallback11> previousCallback11;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
         alreadyOpened = mOpened;
         if (alreadyOpened) {
             previousCallback = mCallback;
-            // A framework retry can arrive after the previous NFC process died
-            // while the HAL service remained alive. Rebind the live session to
-            // the new callback instead of rejecting open() and stranding JNI.
+            previousCallback11 = mCallback11;
+            // Framework retries can follow NFC process death while the HAL
+            // remains alive. Rebind the callbacks without resetting PC/SC.
             mCallback = clientCallback;
+            mCallback11 = clientCallback11;
             mPendingData.Reset();
         } else {
             mCallback = clientCallback;
+            mCallback11 = clientCallback11;
         }
     }
 
@@ -635,24 +647,28 @@ ndk::ScopedAStatus PcscNfc::open(const std::shared_ptr<INfcClientCallback>& clie
             mApduQueue.clear();
         }
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                            "open() retry on active virtual NFCC; preserving PC/SC bridge and rebinding callback");
-        if (!SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
+                            "open retry on active virtual NFCC; preserving PC/SC bridge and rebinding HIDL callback");
+        if (!SendEventAsync(clientCallback, clientCallback11,
+                            NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
             std::lock_guard<std::mutex> lock(mStateMutex);
-            if (mCallback == clientCallback) mCallback = previousCallback;
-            return ndk::ScopedAStatus::fromServiceSpecificError(
-                static_cast<int>(NfcStatus::ERR_TRANSPORT));
+            if (mCallback == clientCallback) {
+                mCallback = previousCallback;
+                mCallback11 = previousCallback11;
+            }
+            return NfcStatus::FAILED;
         }
-        return ndk::ScopedAStatus::ok();
+        return NfcStatus::OK;
     }
 
     mStopPoll = false;
     mStopNci = false;
     mStopApdu = false;
     if (!StartBridge()) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open() failed: StartBridge() failed");
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "open failed: StartBridge() failed");
         std::lock_guard<std::mutex> lock(mStateMutex);
-        mCallback.reset();
-        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::ERR_TRANSPORT));
+        mCallback = nullptr;
+        mCallback11 = nullptr;
+        return NfcStatus::FAILED;
     }
 
     {
@@ -669,10 +685,11 @@ ndk::ScopedAStatus PcscNfc::open(const std::shared_ptr<INfcClientCallback>& clie
     mNciThread = std::thread(&PcscNfc::NciLoop, this);
     mApduThread = std::thread(&PcscNfc::ApduLoop, this);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "open() initialized; queueing asynchronous OPEN_CPLT");
-    if (!SendEventAsync(clientCallback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
-        // Do not fall back to a synchronous callback: that would recreate the
-        // JNI DownloadFirmware() lock inversion. Roll back the partially opened HAL.
+                        "open initialized; queueing asynchronous HIDL OPEN_CPLT");
+    if (!SendEventAsync(clientCallback, clientCallback11,
+                        NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
+        // Never fall back to a synchronous callback: JNI may hold the same
+        // callback mutex while waiting for OPEN_CPLT. Roll back this session.
         mStopPoll = true;
         mStopNci = true;
         mNciQueueCondition.notify_all();
@@ -685,87 +702,110 @@ ndk::ScopedAStatus PcscNfc::open(const std::shared_ptr<INfcClientCallback>& clie
         {
             std::lock_guard<std::mutex> lock(mStateMutex);
             mOpened = false;
-            mCallback.reset();
+            mCallback = nullptr;
+            mCallback11 = nullptr;
             mPendingData.Reset();
         }
-        return ndk::ScopedAStatus::fromServiceSpecificError(
-            static_cast<int>(NfcStatus::ERR_TRANSPORT));
+        return NfcStatus::FAILED;
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "open() returning AIDL success; OPEN_CPLT callback is asynchronous");
-    return ndk::ScopedAStatus::ok();
+                        "open returning HIDL success; OPEN_CPLT is asynchronous");
+    return NfcStatus::OK;
 }
 
-ndk::ScopedAStatus PcscNfc::close(NfcCloseType type) {
+android::hardware::Return<NfcStatus> PcscNfc::close() {
     std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "AIDL close() BEGIN type=%d", static_cast<int>(type));
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "HIDL close() BEGIN");
     if (!StopSession(true)) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "AIDL close() rejected: HAL is not open");
-        return ndk::ScopedAStatus::fromServiceSpecificError(
-            static_cast<int>(NfcStatus::FAILED));
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "HIDL close() called while HAL is not open");
+        return NfcStatus::FAILED;
     }
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "AIDL close() returning success type=%d", static_cast<int>(type));
-    return ndk::ScopedAStatus::ok();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "HIDL close() completed");
+    return NfcStatus::OK;
 }
 
-ndk::ScopedAStatus PcscNfc::coreInitialized() {
-    // Serialize POST_INIT_CPLT against close(). Android calls coreInitialized()
-    // in both the one-shot firmware check and normal NFC startup. The framework
-    // closes the HAL after the firmware check; normal NFC startup keeps it open.
-    // Do not self-close here: that would also tear down a real NFC enable session.
+android::hardware::Return<NfcStatus> PcscNfc::closeForPowerOffCase() {
+    // This virtual NFCC has no off-host routing or power-off card support.
+    // HIDL requires this method to behave like close() when that feature is absent.
+    return close();
+}
+
+android::hardware::Return<NfcStatus> PcscNfc::coreInitialized(
+    const hidl_vec<std::uint8_t>& data) {
+    (void)data;  // The synthetic NCI controller has no vendor firmware payload.
     std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AIDL coreInitialized() BEGIN");
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "HIDL coreInitialized() BEGIN");
     if (!IsOpened()) {
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "coreInitialized() rejected: HAL is not open");
-        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "coreInitialized rejected: HAL is not open");
+        return NfcStatus::FAILED;
     }
     SendEvent(NfcEvent::POST_INIT_CPLT, NfcStatus::OK);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "AIDL coreInitialized() completed; framework owns any subsequent close()");
-    return ndk::ScopedAStatus::ok();
+                        "coreInitialized completed; framework owns any subsequent close()");
+    return NfcStatus::OK;
 }
 
-ndk::ScopedAStatus PcscNfc::factoryReset() {
-    return ndk::ScopedAStatus::ok();
+android::hardware::Return<void> PcscNfc::factoryReset() {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "factoryReset(): no persistent controller state to clear");
+    return android::hardware::Void();
 }
 
-ndk::ScopedAStatus PcscNfc::getConfig(NfcConfig* config) {
-    if (!config) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    *config = NfcConfig{};
-
-    // This virtual controller exposes only an NFC-A passive-poll ISO-DEP target. These NXP/vendor
-    // protocol and discovery extensions are not implemented by this virtual NFCC.
-    // AIDL requires 0xFF, not zero, for every unsupported proprietary field.
+android::hardware::Return<void> PcscNfc::getConfig(getConfig_cb callback) {
+    NfcConfig config{};
+    // The virtual controller exposes only an NFC-A passive-poll ISO-DEP target.
+    // Match AOSP/NXP HIDL 1.1 config semantics: unsupported proprietary fields
+    // are UNSUPPORTED_CONFIG (0xFF), and host/off-host routing stays at zero.
     constexpr std::uint8_t kUnsupported = 0xFF;
-    config->nfaProprietaryCfg.protocol18092Active = kUnsupported;
-    config->nfaProprietaryCfg.protocolBPrime = kUnsupported;
-    config->nfaProprietaryCfg.protocolDual = kUnsupported;
-    config->nfaProprietaryCfg.protocol15693 = kUnsupported;
-    config->nfaProprietaryCfg.protocolKovio = kUnsupported;
-    config->nfaProprietaryCfg.protocolMifare = kUnsupported;
-    config->nfaProprietaryCfg.discoveryPollKovio = kUnsupported;
-    config->nfaProprietaryCfg.discoveryPollBPrime = kUnsupported;
-    config->nfaProprietaryCfg.discoveryListenBPrime = kUnsupported;
-
-    config->nfaPollBailOutMode = true;  // PA_BAIL_OUT defaults to enabled (NCI 1.0).
-    config->maxIsoDepTransceiveLength = 65535;
-    config->presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
-    return ndk::ScopedAStatus::ok();
+    config.nfaProprietaryCfg.protocol18092Active = kUnsupported;
+    config.nfaProprietaryCfg.protocolBPrime = kUnsupported;
+    config.nfaProprietaryCfg.protocolDual = kUnsupported;
+    config.nfaProprietaryCfg.protocol15693 = kUnsupported;
+    config.nfaProprietaryCfg.protocolKovio = kUnsupported;
+    config.nfaProprietaryCfg.protocolMifare = kUnsupported;
+    config.nfaProprietaryCfg.discoveryPollKovio = kUnsupported;
+    config.nfaProprietaryCfg.discoveryPollBPrime = kUnsupported;
+    config.nfaProprietaryCfg.discoveryListenBPrime = kUnsupported;
+    config.nfaPollBailOutMode = true;
+    config.maxIsoDepTransceiveLength = 65535;
+    config.presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
+    if (callback) callback(config);
+    return android::hardware::Void();
 }
 
-ndk::ScopedAStatus PcscNfc::powerCycle() {
+android::hardware::Return<void> PcscNfc::getConfig_1_2(getConfig_1_2_cb callback) {
+    android::hardware::nfc::V1_2::NfcConfig config{};
+    // HIDL 1.2 embeds the complete 1.1 config and adds explicit UICC/eSE routes.
+    // This software target has no off-host element, so all added route IDs are 0.
+    config.v1_1.nfaProprietaryCfg.protocol18092Active = 0xFF;
+    config.v1_1.nfaProprietaryCfg.protocolBPrime = 0xFF;
+    config.v1_1.nfaProprietaryCfg.protocolDual = 0xFF;
+    config.v1_1.nfaProprietaryCfg.protocol15693 = 0xFF;
+    config.v1_1.nfaProprietaryCfg.protocolKovio = 0xFF;
+    config.v1_1.nfaProprietaryCfg.protocolMifare = 0xFF;
+    config.v1_1.nfaProprietaryCfg.discoveryPollKovio = 0xFF;
+    config.v1_1.nfaProprietaryCfg.discoveryPollBPrime = 0xFF;
+    config.v1_1.nfaProprietaryCfg.discoveryListenBPrime = 0xFF;
+    config.v1_1.nfaPollBailOutMode = true;
+    config.v1_1.maxIsoDepTransceiveLength = 65535;
+    config.v1_1.presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
+    // Empty HIDL vectors represent the absence of off-host routes.
+    config.defaultIsoDepRoute = 0;
+    if (callback) callback(config);
+    return android::hardware::Void();
+}
+
+android::hardware::Return<NfcStatus> PcscNfc::powerCycle() {
     std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
-    std::shared_ptr<INfcClientCallback> callback;
+    android::sp<INfcClientCallback> callback;
+    android::sp<INfcClientCallback11> callback11;
     {
         std::lock_guard<std::mutex> lock(mStateMutex);
-        if (!mOpened || !mCallback) {
-            return ndk::ScopedAStatus::fromServiceSpecificError(
-                static_cast<int>(NfcStatus::FAILED));
-        }
+        if (!mOpened || !mCallback) return NfcStatus::FAILED;
         callback = mCallback;
+        callback11 = mCallback11;
         mPendingData.Reset();
     }
     {
@@ -776,7 +816,6 @@ ndk::ScopedAStatus PcscNfc::powerCycle() {
         std::lock_guard<std::mutex> lock(mApduQueueMutex);
         mApduQueue.clear();
     }
-
     // A virtual power cycle resets NFCC protocol state, not the Windows PC/SC
     // transport. The framework will issue CORE_RESET/CORE_INIT again.
     mDiscoveryActive = false;
@@ -784,42 +823,26 @@ ndk::ScopedAStatus PcscNfc::powerCycle() {
     mTargetAnnounced = false;
     mTargetSleeping = false;
     mActivated = false;
-    if (!SendEventAsync(callback, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
-        return ndk::ScopedAStatus::fromServiceSpecificError(
-            static_cast<int>(NfcStatus::ERR_TRANSPORT));
+    if (!SendEventAsync(callback, callback11, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
+        return NfcStatus::FAILED;
     }
-    return ndk::ScopedAStatus::ok();
+    return NfcStatus::OK;
 }
 
-ndk::ScopedAStatus PcscNfc::preDiscover() {
-    if (!IsOpened()) {
-        return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
-    }
-
-    // No vendor-specific RF setup is required. A successful AIDL return tells
-    // libnfc-nci to wait for PRE_DISCOVER_CPLT; an error means proceed directly
-    // with RF_DISCOVER. Do not manufacture an asynchronous completion event.
+android::hardware::Return<NfcStatus> PcscNfc::prediscover() {
+    if (!IsOpened()) return NfcStatus::FAILED;
+    // HIDL specifies FAILED to tell libnfc-nci to begin RF_DISCOVER immediately.
+    // No vendor setup or asynchronous PRE_DISCOVER_CPLT is needed here.
     __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
-                        "preDiscover(): no vendor setup required; continuing immediately");
-    return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
+                        "prediscover(): no vendor setup required; continue immediately");
+    return NfcStatus::FAILED;
 }
 
-ndk::ScopedAStatus PcscNfc::setEnableVerboseLogging(bool enable) {
-    mVerbose = enable;
-    return ndk::ScopedAStatus::ok();
-}
-
-ndk::ScopedAStatus PcscNfc::isVerboseLoggingEnabled(bool* enabled) {
-    if (!enabled) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    *enabled = mVerbose.load();
-    return ndk::ScopedAStatus::ok();
-}
-
-ndk::ScopedAStatus PcscNfc::controlGranted(NfcStatus* status) {
-    if (!status) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    if (!IsOpened()) return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int>(NfcStatus::FAILED));
-    *status = NfcStatus::OK;
-    return ndk::ScopedAStatus::ok();
+android::hardware::Return<NfcStatus> PcscNfc::controlGranted() {
+    if (!IsOpened()) return NfcStatus::FAILED;
+    __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
+                        "controlGranted(): exclusive NCI control acknowledged");
+    return NfcStatus::OK;
 }
 
 void PcscNfc::HandleCommand(const PacketView& packet) {
@@ -1295,49 +1318,38 @@ void PcscNfc::ApduLoop() {
     }
 }
 
-ndk::ScopedAStatus PcscNfc::write(const std::vector<std::uint8_t>& data, std::int32_t* written) {
-    // Log at the Binder/AIDL entry point, before validation or any early return.
-    // This distinguishes a command not delivered to the HAL from one rejected here.
-    __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                        "WRITE-ENTRY size=%zu written=%p nci=%02X %02X %02X",
-                        data.size(), static_cast<void*>(written),
-                        data.size() > 0 ? data[0] : 0,
+android::hardware::Return<std::uint32_t> PcscNfc::write(
+    const hidl_vec<std::uint8_t>& data) {
+    // HIDL write() returns the number of bytes accepted, or zero on failure.
+    // Log only the NCI header: DATA payloads may contain sensitive APDU material.
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "HIDL WRITE-ENTRY size=%zu nci=%02X %02X %02X",
+                        data.size(), data.size() > 0 ? data[0] : 0,
                         data.size() > 1 ? data[1] : 0,
                         data.size() > 2 ? data[2] : 0);
-    if (!written) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    *written = 0;
-    if (!IsOpened() || mStopNci.load()) {
-        return ndk::ScopedAStatus::fromServiceSpecificError(
-            static_cast<int>(NfcStatus::FAILED));
-    }
+    if (!IsOpened() || mStopNci.load()) return static_cast<std::uint32_t>(0);
 
+    std::vector<std::uint8_t> bytes(data.begin(), data.end());
     PacketView packet;
-    if (!WN::Nfc::Nci::Parse(data, packet)) {
+    if (!WN::Nfc::Nci::Parse(bytes, packet)) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                            "write() rejected malformed NCI packet (%zu bytes)", data.size());
-        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+                            "HIDL write rejected malformed NCI packet (%zu bytes)", bytes.size());
+        return static_cast<std::uint32_t>(0);
     }
-
-    LogNciPacket("RX", data);
+    LogNciPacket("RX", bytes);
     {
         std::lock_guard<std::mutex> lock(mNciQueueMutex);
         constexpr std::size_t kMaxQueuedNciPackets = 64;
         if (mStopNci.load() || mNciQueue.size() >= kMaxQueuedNciPackets) {
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                "write() NCI queue unavailable/full; queued=%zu",
+                                "HIDL write NCI queue unavailable/full; queued=%zu",
                                 mNciQueue.size());
-            return ndk::ScopedAStatus::fromServiceSpecificError(
-                static_cast<int>(NfcStatus::ERR_TRANSPORT));
+            return static_cast<std::uint32_t>(0);
         }
-        mNciQueue.emplace_back(data);
+        mNciQueue.emplace_back(std::move(bytes));
     }
     mNciQueueCondition.notify_one();
-
-    // AIDL write() acknowledges that the packet was accepted in order. The
-    // NCI worker sends responses/notifications independently, like a controller
-    // transport read thread; PC/SC latency never blocks this Binder transaction.
-    *written = static_cast<std::int32_t>(data.size());
-    return ndk::ScopedAStatus::ok();
+    return static_cast<std::uint32_t>(data.size());
 }
 
-}  // namespace aidl::android::hardware::nfc::pcsc
+}  // namespace android::hardware::nfc::V1_2::implementation

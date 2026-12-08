@@ -1,8 +1,8 @@
-// ADB-Next © 2026 Marek Wesołowski
-// Android AIDL NFC HAL backed by the Windows PC/SC bridge.
+// WSA-Next © 2026 Marek Wesołowski
+// Android HIDL 1.2 NFC HAL backed by the Windows PC/SC bridge.
 #pragma once
 
-#include <aidl/android/hardware/nfc/BnNfc.h>
+#include <android/hardware/nfc/1.2/INfc.h>
 
 #include "Nci.h"
 #include "Wire.h"
@@ -18,26 +18,42 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aidl::android::hardware::nfc::pcsc {
+namespace android::hardware::nfc::V1_2::implementation {
 
-class PcscNfc final : public BnNfc {
+using android::hardware::nfc::V1_0::INfcClientCallback;
+using android::hardware::nfc::V1_0::NfcStatus;
+using INfcClientCallback11 = android::hardware::nfc::V1_1::INfcClientCallback;
+using android::hardware::nfc::V1_1::NfcEvent;
+using android::hardware::nfc::V1_1::NfcConfig;
+using android::hardware::nfc::V1_1::PresenceCheckAlgorithm;
+
+class PcscNfc final : public android::hardware::nfc::V1_2::INfc {
 public:
     PcscNfc() = default;
     ~PcscNfc() override;
 
-    ndk::ScopedAStatus open(const std::shared_ptr<INfcClientCallback>& clientCallback) override;
-    ndk::ScopedAStatus close(NfcCloseType type) override;
-    ndk::ScopedAStatus coreInitialized() override;
-    ndk::ScopedAStatus factoryReset() override;
-    ndk::ScopedAStatus getConfig(NfcConfig* config) override;
-    ndk::ScopedAStatus powerCycle() override;
-    ndk::ScopedAStatus preDiscover() override;
-    ndk::ScopedAStatus write(const std::vector<std::uint8_t>& data, std::int32_t* written) override;
-    ndk::ScopedAStatus setEnableVerboseLogging(bool enable) override;
-    ndk::ScopedAStatus isVerboseLoggingEnabled(bool* enabled) override;
-    ndk::ScopedAStatus controlGranted(NfcStatus* status) override;
+    android::hardware::Return<NfcStatus> open(
+        const android::sp<INfcClientCallback>& clientCallback) override;
+    android::hardware::Return<NfcStatus> open_1_1(
+        const android::sp<INfcClientCallback11>& clientCallback) override;
+    android::hardware::Return<NfcStatus> close() override;
+    android::hardware::Return<NfcStatus> closeForPowerOffCase() override;
+    android::hardware::Return<NfcStatus> coreInitialized(
+        const android::hardware::hidl_vec<std::uint8_t>& data) override;
+    android::hardware::Return<void> factoryReset() override;
+    android::hardware::Return<void> getConfig(getConfig_cb callback) override;
+    android::hardware::Return<void> getConfig_1_2(getConfig_1_2_cb callback) override;
+    android::hardware::Return<NfcStatus> powerCycle() override;
+    android::hardware::Return<NfcStatus> prediscover() override;
+    android::hardware::Return<std::uint32_t> write(
+        const android::hardware::hidl_vec<std::uint8_t>& data) override;
+    android::hardware::Return<NfcStatus> controlGranted() override;
 
 private:
+    // The HIDL 1.0 and 1.1 open entry points share one lifecycle implementation.
+    // Keeping the 1.1 callback separately lets us use sendEvent_1_1 when available.
+    NfcStatus OpenSession(const android::sp<INfcClientCallback>& callback,
+                          const android::sp<INfcClientCallback11>& callback11);
     bool IsOpened();
     bool StopSession(bool notifyClient);
     bool StartBridge();
@@ -67,7 +83,8 @@ private:
     std::mutex mApduQueueMutex;
     std::condition_variable mApduQueueCondition;
     std::deque<std::vector<std::uint8_t>> mApduQueue;
-    std::shared_ptr<INfcClientCallback> mCallback;
+    android::sp<INfcClientCallback> mCallback;
+    android::sp<INfcClientCallback11> mCallback11;
     std::vector<std::uint8_t> mCardAtr;  // Protected by mStateMutex; supplied by PC/SC ReaderState.
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
@@ -75,7 +92,6 @@ private:
     std::atomic_bool mStopPoll{false};
     std::atomic_bool mStopNci{false};
     std::atomic_bool mStopApdu{false};
-    std::atomic_bool mVerbose{false};
     std::atomic_bool mCardReady{false};
     std::atomic_bool mDiscoveryActive{false};
     std::atomic_bool mTypeAPollEnabled{false};
@@ -92,4 +108,4 @@ private:
     std::thread mApduThread;
 };
 
-}  // namespace aidl::android::hardware::nfc::pcsc
+}  // namespace android::hardware::nfc::V1_2::implementation

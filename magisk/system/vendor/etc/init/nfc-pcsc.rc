@@ -1,0 +1,6 @@
+service nfc-pcsc /vendor/bin/hw/android.hardware.nfc@1.2-service.pcsc
+    class hal
+    user system
+    group system
+    interface android.hardware.nfc@1.2::INfc default
+    seclabel u:r:hal_nfc_default:s0

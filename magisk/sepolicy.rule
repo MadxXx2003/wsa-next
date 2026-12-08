@@ -1,2 +1,4 @@
 allow hal_nfc_default self:tcp_socket { create connect read write getattr getopt setopt shutdown };
 allow hal_nfc_default port_type:tcp_socket name_connect;
+# Permit the HIDL service manager to publish android.hardware.nfc@1.2::INfc.
+add_hwservice hal_nfc_default hal_nfc_hwservice;

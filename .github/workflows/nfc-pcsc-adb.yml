@@ -23,17 +23,19 @@ jobs:
         with:
           name: nfc-pcsc-windows-host
           path: out/pc-host/Release/nfc-pcsc-bridge.exe
+
   android-arm64:
     runs-on: ubuntu-24.04
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      VNDK_TAG: android-12.1.0_r1
     steps:
       - uses: actions/checkout@v4
-      - name: Install Android build dependencies
+      - name: Install Android NDK
         run: |
           sudo apt-get update
-          sudo apt-get install -y zip unzip
+          sudo apt-get install -y curl unzip zip
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -1 || true)
           if [ -z "$SDKMANAGER" ]; then
             mkdir -p "$ANDROID_HOME/cmdline-tools/16.0"
@@ -43,8 +45,8 @@ jobs:
             SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
           fi
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0" "platforms;android-32" "ndk;27.3.13750724"
-      - name: Build Android 12L API 32 arm64 AIDL V1 HAL
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "ndk;27.3.13750724"
+      - name: Build Android 12L HIDL 1.2 HAL (module only)
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
           bash android/tools/build-nfc-hal.sh
@@ -52,7 +54,7 @@ jobs:
         run: bash scripts/package-magisk-module.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: nfc-pcsc-adb-magisk-android12l-arm64
+          name: nfc-pcsc-adb-magisk-android12l-hidl12-arm64
           path: |
             out/nfc-pcsc-adb-magisk.zip
-            out/nfc-hal/arm64/android.hardware.nfc-service.pcsc
+            out/nfc-hal/arm64/android.hardware.nfc@1.2-service.pcsc

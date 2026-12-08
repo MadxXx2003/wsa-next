@@ -1,62 +1,46 @@
 // WSA-Next © 2026 Marek Wesołowski
-// NFC AIDL HAL service entry point.
-#define LOG_TAG "android.hardware.nfc-service.pcsc"
+// Android HIDL 1.2 NFC HAL service entry point.
+#define LOG_TAG "android.hardware.nfc@1.2-service.pcsc"
 
-#include <android/binder_interface_utils.h>
-#include <android/binder_status.h>
+#include <android/hardware/nfc/1.2/INfc.h>
+#include <hidl/LegacySupport.h>
 #include <android/log.h>
-
-#include <dlfcn.h>
-#include <cstdint>
-#include <string>
 
 #include "PcscNfc.h"
 
-using aidl::android::hardware::nfc::pcsc::PcscNfc;
+#include <memory>
 
-// Service-manager and process-threadpool entry points are Android platform APIs,
-// deliberately omitted from the standalone NDK stub library. Resolve them from
-// the device's platform libbinder_ndk at runtime instead of pretending they are
-// part of the public NDK API.
-template <typename Function>
-Function ResolveBinderApi(const char* name) {
-    auto function = reinterpret_cast<Function>(::dlsym(RTLD_DEFAULT, name));
-    if (function == nullptr) {
-        const char* error = ::dlerror();
-        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "Missing platform Binder NDK symbol %s: %s",
-                            name, error != nullptr ? error : "not exported");
-    }
-    return function;
-}
+using android::OK;
+using android::sp;
+using android::status_t;
+using android::hardware::configureRpcThreadpool;
+using android::hardware::joinRpcThreadpool;
+using android::hardware::nfc::V1_2::INfc;
+using android::hardware::nfc::V1_2::implementation::PcscNfc;
 
 int main() {
-    using SetThreadPoolMaxThreadCount = void (*)(std::uint32_t);
-    using JoinThreadPool = void (*)();
-    using AddService = binder_exception_t (*)(AIBinder*, const char*);
-
-    const auto setThreadPoolMaxThreadCount =
-        ResolveBinderApi<SetThreadPoolMaxThreadCount>("ABinderProcess_setThreadPoolMaxThreadCount");
-    const auto joinThreadPool =
-        ResolveBinderApi<JoinThreadPool>("ABinderProcess_joinThreadPool");
-    const auto addService =
-        ResolveBinderApi<AddService>("AServiceManager_addService");
-    if (setThreadPoolMaxThreadCount == nullptr || joinThreadPool == nullptr ||
-        addService == nullptr) {
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "Starting Android HIDL 1.2 PC/SC NFC HAL");
+    // Match the AOSP/NXP HIDL service pattern: one Binder RPC worker and the
+    // main thread joins the HIDL pool after registering the default instance.
+    configureRpcThreadpool(1, true /* callerWillJoin */);
+    sp<INfc> service = new PcscNfc();
+    if (service == nullptr) {
+        __android_log_print(ANDROID_LOG_FATAL, LOG_TAG,
+                            "Could not allocate HIDL NFC service");
         return 1;
     }
-
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "Starting ADB PC/SC NFC HAL");
-    setThreadPoolMaxThreadCount(0);
-    auto service = ndk::SharedRefBase::make<PcscNfc>();
-    const std::string instance = std::string() + PcscNfc::descriptor + "/default";
-    const binder_exception_t result = addService(service->asBinder().get(), instance.c_str());
-    if (result != EX_NONE) {
+    const status_t status = service->registerAsService("default");
+    if (status != OK) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "Could not register %s (Binder exception %d)",
-                            instance.c_str(), static_cast<int>(result));
+                            "Could not register android.hardware.nfc@1.2::INfc/default: %d",
+                            status);
         return 1;
     }
-    joinThreadPool();
-    return 0;
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "HIDL NFC service registered; joining RPC threadpool");
+    joinRpcThreadpool();
+    __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                        "HIDL RPC threadpool unexpectedly returned");
+    return 1;
 }

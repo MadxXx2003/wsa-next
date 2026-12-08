@@ -2,5 +2,6 @@
 ui_print "- NFC PC/SC over ADB"
 if [ "$ARCH" != "arm64" ]; then abort "Only arm64-v8a is packaged."; fi
 if [ "$API" -lt 32 ]; then abort "Android 12 / API 32 or newer is required."; fi
-ui_print "! Built against Android 12L NFC AIDL interface V1."
-ui_print "! Device-specific service registration and SELinux integration still need validation."
+ui_print "- Android HIDL NFC HAL 1.2"
+ui_print "! The ROM must support android.hardware.nfc@1.2::INfc."
+ui_print "! Verify stock NFC service/VINTF conflicts before enabling this module."
