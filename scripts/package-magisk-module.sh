@@ -3,8 +3,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="${1:-$ROOT/out/nfc-pcsc-adb-magisk.zip}"
 
-# This module is policy/feature-only. The HAL executable, init service, and
-# VINTF manifest are installed into the real /vendor mount by the host script.
+# The module supplies policy, feature declaration, and the NFC framework watchdog.
+# The HAL executable, init service, and VINTF manifest are installed into /vendor.
 [[ -s "$ROOT/magisk/module.prop" ]]
 [[ -s "$ROOT/magisk/sepolicy.rule" ]]
 [[ -s "$ROOT/magisk/system/product/etc/permissions/android.hardware.nfc.xml" ]]
@@ -17,4 +17,4 @@ install -m 0644 "$ROOT/magisk/system/product/etc/permissions/android.hardware.nf
 mkdir -p "$(dirname "$OUT")"
 (cd "$WORK" && zip -qr "$OUT" .)
 unzip -tq "$OUT" >/dev/null
-echo "Created policy-only Magisk module: $OUT"
+echo "Created NFC PC/SC Magisk module: $OUT"
