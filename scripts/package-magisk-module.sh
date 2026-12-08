@@ -10,7 +10,7 @@ OUT="${1:-$ROOT/out/nfc-pcsc-adb-magisk.zip}"
 [[ -s "$ROOT/magisk/system/product/etc/permissions/android.hardware.nfc.xml" ]]
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-cp "$ROOT/magisk/module.prop" "$ROOT/magisk/customize.sh" "$ROOT/magisk/sepolicy.rule" "$WORK/"
+cp "$ROOT/magisk/module.prop" "$ROOT/magisk/customize.sh" "$ROOT/magisk/sepolicy.rule" "$ROOT/magisk/service.sh" "$WORK/"
 mkdir -p "$WORK/system/product/etc/permissions"
 install -m 0644 "$ROOT/magisk/system/product/etc/permissions/android.hardware.nfc.xml" \
   "$WORK/system/product/etc/permissions/android.hardware.nfc.xml"
