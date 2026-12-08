@@ -25,6 +25,9 @@ jobs:
           path: out/pc-host/Release/nfc-pcsc-bridge.exe
   android-arm64:
     runs-on: ubuntu-24.04
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
