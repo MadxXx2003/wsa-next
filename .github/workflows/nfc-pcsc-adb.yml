@@ -61,3 +61,4 @@ jobs:
             out/nfc-pcsc-adb-magisk.zip
             out/nfc-pcsc-vendor-installer.zip
             out/nfc-hal/arm64/android.hardware.nfc@1.2-service.pcsc
+            out/nfc-hal/arm64/pcsc-socket-probe
