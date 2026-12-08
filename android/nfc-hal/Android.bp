@@ -25,3 +25,13 @@ cc_binary {
         "liblog",
     ],
 }
+
+cc_binary {
+    name: "pcsc-socket-probe",
+    srcs: ["socket_probe.cpp"],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
