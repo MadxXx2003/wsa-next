@@ -7,7 +7,7 @@ packages it as a Magisk module. It does not build AOSP.
 
 - HIDL interface: `android.hardware.nfc@1.2::INfc`
 - Instance: `default`
-- Binary: `/system/bin/hw/android.hardware.nfc@1.2-service.pcsc`
+- Binary: `/vendor/bin/hw/android.hardware.nfc@1.2-service.pcsc`
 - Init service: `nfc-pcsc`
 - Device VINTF declaration: `/vendor/etc/vintf/manifest/manifest_nfc_pcsc.xml`
 
@@ -18,8 +18,11 @@ must be resolved for that ROM. This module does not blindly remove a stock servi
 
 ## Build
 
-- Android platform headers and HIDL libraries: Android 12L VNDK v31 snapshot
-- NDK compiler: 27.3.13750724
+- Compiler: Android NDK 27.3.13750724
+- Platform headers and HIDL runtime libraries: Android 12L VNDK v31
+- Frozen NFC HIDL 1.2 generated headers/interface libraries: VNDK v30 snapshots
+  (the HIDL 1.2 interface is frozen; these are used only for the legacy NFC
+  interface artifacts omitted from the v31 VNDK export)
 - Target ABI/API: arm64-v8a / API 32
 - Output: `android.hardware.nfc@1.2-service.pcsc`
 
