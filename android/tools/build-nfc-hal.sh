@@ -79,7 +79,7 @@ for lib in android.hardware.nfc@1.0.so android.hardware.nfc@1.1.so android.hardw
   [[ -n "$found" ]] || { echo "Required frozen NFC HIDL library missing: $lib" >&2; exit 1; }
   LIB_DIRS+=("$(dirname "$found")")
 done
-for lib in libhidlbase.so libutils.so liblog.so; do
+for lib in libhidlbase.so libutils.so liblog.so libc++.so; do
   found=$(find "$BASE" -type f -path "*/arch-arm64-armv8-a/shared/*" -name "$lib" -print -quit)
   [[ -n "$found" ]] || { echo "Required Android 12L platform library missing: $lib" >&2; exit 1; }
   LIB_DIRS+=("$(dirname "$found")")
@@ -88,7 +88,11 @@ mapfile -t UNIQUE_LIB_DIRS < <(printf '%s\n' "${LIB_DIRS[@]}" | sort -u)
 
 # Generated HIDL headers are treated as system headers: their frozen output
 # triggers -Winconsistent-missing-override under modern Clang despite being valid.
-INCLUDE_FLAGS=(-isystem "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
+# Use the platform libc++ headers/ABI: Android HIDL/VNDK libraries are built
+# against std::__1, whereas the NDK runtime intentionally uses std::__ndk1.
+INCLUDE_FLAGS=(-isystem "$BASE/include/external/libcxx/include"
+  -isystem "$BASE/include/external/libcxxabi/include"
+  -isystem "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
 for dir in "${GENERATED_DIRS[@]}"; do INCLUDE_FLAGS+=(-isystem "$dir"); done
 for dir in "${SYSTEM_INCLUDE_DIRS[@]}"; do
   [[ -d "$dir" ]] && INCLUDE_FLAGS+=(-isystem "$dir")
@@ -97,13 +101,13 @@ LIB_FLAGS=()
 for dir in "${UNIQUE_LIB_DIRS[@]}"; do LIB_FLAGS+=(-L "$dir"); done
 
 "$CLANG" --target=aarch64-linux-android32 --sysroot="$SYSROOT" \
-  -std=c++20 -O2 -fPIE -pie -fexceptions -frtti \
+  -std=c++20 -O2 -fPIE -pie -fexceptions -frtti -nostdlib++ \
   -Wall -Wextra -Werror -Wno-unused-parameter -Wno-deprecated-declarations \
   "${INCLUDE_FLAGS[@]}" \
   "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
   "${LIB_FLAGS[@]}" -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now \
   -l:android.hardware.nfc@1.2.so -l:android.hardware.nfc@1.1.so \
-  -l:android.hardware.nfc@1.0.so -lhidlbase -lutils -llog \
+  -l:android.hardware.nfc@1.0.so -lhidlbase -lutils -llog -lc++ \
   -ldl \
   -o "$OUT/android.hardware.nfc@1.2-service.pcsc"
 
