@@ -23,8 +23,11 @@ unsigned long long ElapsedMs(Clock::time_point start) {
 }
 void PcscLog(const char* operation, LONG status, unsigned long long elapsed,
              std::size_t responseBytes = 0) {
-    std::fprintf(stdout, "[PCSC] %s status=0x%08lX elapsed=%llums response=%zu bytes\n",
-                 operation, static_cast<unsigned long>(status), elapsed, responseBytes);
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    std::fprintf(stdout, "%04u-%02u-%02u %02u:%02u:%02u.%03u [PCSC] %s status=0x%08lX elapsed=%llums response=%zu bytes\n",
+                 now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+                 now.wMilliseconds, operation, static_cast<unsigned long>(status), elapsed, responseBytes);
     std::fflush(stdout);
 }
 
