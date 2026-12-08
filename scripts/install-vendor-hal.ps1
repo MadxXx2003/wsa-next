@@ -38,6 +38,16 @@ foreach ($file in @($Hal, $InitRc, $Manifest)) {
     }
 }
 
+# The current experimental module bind-mounts /vendor after init parsed it.
+# Remove those overlays first, then reboot once so the next run writes to the
+# real vendor mount rather than through a still-mounted Magisk overlay.
+$overlayState = Invoke-Adb @("shell", "sh", "-c", "if [ -d '$ModuleDir/system/vendor' ] || [ -f '$ModuleDir/service.sh' ]; then echo PRESENT; else echo ABSENT; fi")
+if (($overlayState -join "").Trim() -eq "PRESENT") {
+    Write-Host "Removing the old Magisk vendor overlay and late-start launcher..."
+    Invoke-Adb @("shell", "sh", "-c", "rm -f '$ModuleDir/service.sh'; rm -rf '$ModuleDir/system/vendor'; rm -f /data/adb/nfc-pcsc-hal.pid") | Out-Null
+    Write-Warning "Reboot once to unmount the old Magisk overlay, then run this script again. The sepolicy.rule and module remain installed."
+    exit 0
+}
 Write-Host "[1/6] Restarting adbd as root..."
 Invoke-Adb @("root") | Write-Host
 Invoke-Adb @("wait-for-device") | Out-Null
