@@ -2,33 +2,60 @@
 
 Standalone extraction of the NFC-A / ISO-DEP virtual controller from WSA-Next.
 
-Android NFC framework -> AIDL INfc/default (frozen V1 API, Android 12+) -> virtual NCI 1.0 controller -> TCP 127.0.0.1:37373 -> adb reverse -> Windows loopback -> winscard.dll / PC/SC reader.
+Android NFC framework -> HIDL `android.hardware.nfc@1.2::INfc/default` -> virtual NCI 1.0 controller -> TCP `127.0.0.1:37373` -> adb reverse -> Windows loopback -> `winscard.dll` / PC/SC reader.
 
-The Android HAL build targets Android 12L (API 32), arm64-v8a. It uses the frozen NFC AIDL V1 interface and Android NDK Binder NDK headers, rather than the Android 15 AIDL V2 interface. The CI build links against the NDK-provided `libbinder_ndk` stub and does not extract runtime libraries from a system image. The NCI controller and WSNF v1 framed APDU protocol are retained. Hyper-V sockets, WSA VM discovery, WSA init integration, and WSA-specific image injection are removed from this branch.
+The Android HAL build targets Android 12L (API 32), arm64-v8a. It uses the frozen NFC HIDL 1.2 interface artifacts and Android 12L VNDK libraries. CI builds only the standalone HAL and Windows PC/SC bridge; it does not require a full Android source tree.
 
 ## Windows host
+
 ```powershell
 cmake -S pc-host -B out/pc-host -A x64
 cmake --build out/pc-host --config Release
-.\out\pc-host\Release\nfc-pcsc-bridge.exe
+.\\out/pc-host/Release/nfc-pcsc-bridge.exe
 ```
+
+## Android installation
+
+The Magisk module cannot provide the init service declaration through a late
+`system/vendor/etc/init` overlay: init has already parsed vendor init files
+by the time Magisk mounts ordinary modules. The HAL must be installed into
+the real writable `/vendor` view before reboot.
+
+GitHub Actions publishes:
+- `nfc-pcsc-adb-magisk.zip`: supplemental SELinux policy and NFC feature declaration only
+- `nfc-pcsc-vendor-installer.zip`: PowerShell installer plus HAL, init RC and VINTF payload
+
+Install the Magisk module first, then extract the vendor installer and run
+`install-vendor-hal.ps1`. On an existing installation, its first run removes
+the old late-start launcher and Magisk vendor overlays and asks for one reboot.
+Run it again after that reboot to install the files using `adb remount`; then
+reboot once more. Full steps and verification commands are in
+[`magisk/INSTALL-NOTES.md`](magisk/INSTALL-NOTES.md).
+
+The installer requires `adb root` and persistent `adb remount` support. If
+the target cannot provide a writable vendor overlay, its vendor image must be
+patched and repacked offline instead. Do not force-write a read-only partition.
 
 ## ADB transport
+
+After the HAL is confirmed running and registered:
+
 ```powershell
-adb reverse tcp:37373 tcp:37373
-adb reverse --list
+.\\adb reverse tcp:37373 tcp:37373
+.\\adb reverse --list
 ```
-The Android HAL connects to 127.0.0.1:37373. ADB reverse carries the connection to the Windows host. Start the host before enabling NFC.
 
-## First test
-1. Build and run the Windows PC/SC bridge.
-2. Run `adb reverse tcp:37373 tcp:37373`.
-3. Install the device-specific HAL module only after resolving the stock NFC HAL conflict.
-4. Enable NFC. Host should print `Android HAL connected`.
-5. Insert a supported contact card; HAL should report ATR and announce the synthetic NFC-A ISO-DEP target.
-6. Test with a harmless ISO-DEP SELECT/APDU test client before My e&.
+The Android HAL connects to `127.0.0.1:37373`. Start the Windows host before
+enabling NFC.
 
-PC/SC presence polling does not send APDUs. An APDU is transmitted only when Android's NFC stack requests an ISO-DEP data exchange. APDU contents are not logged.
+## Test order
 
-## Magisk caveat
-The Magisk layout is experimental. Android 12 supports both legacy HIDL and stable AIDL HALs, but the ROM's NFC framework lookup path and service policy must be confirmed before installation. The module is not considered flash-ready until service registration, VINTF placement, SELinux policy, and stock-service handling are validated on the target ROM.
+1. Confirm `init.svc.nfc-pcsc=running`.
+2. Confirm `android.hardware.nfc@1.2::INfc/default` appears in `lshal`.
+3. Start the Windows bridge and configure `adb reverse`.
+4. Confirm the host reports an Android HAL connection.
+5. Only then run the existing NFC protocol tests and harmless ISO-DEP APDU tests.
+
+PC/SC presence polling does not send APDUs. APDUs are transmitted only when
+Android's NFC stack requests an ISO-DEP data exchange. APDU contents are not
+logged.
