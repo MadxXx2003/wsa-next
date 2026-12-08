@@ -91,7 +91,7 @@ mapfile -t UNIQUE_LIB_DIRS < <(printf '%s\n' "${LIB_DIRS[@]}" | sort -u)
 INCLUDE_FLAGS=(-isystem "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
 for dir in "${GENERATED_DIRS[@]}"; do INCLUDE_FLAGS+=(-isystem "$dir"); done
 for dir in "${SYSTEM_INCLUDE_DIRS[@]}"; do
-  [[ -d "$dir" ]] && INCLUDE_FLAGS+=(-idirafter "$dir")
+  [[ -d "$dir" ]] && INCLUDE_FLAGS+=(-isystem "$dir")
 done
 LIB_FLAGS=()
 for dir in "${UNIQUE_LIB_DIRS[@]}"; do LIB_FLAGS+=(-L "$dir"); done
