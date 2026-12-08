@@ -41,17 +41,17 @@ foreach ($file in @($Hal, $InitRc, $Manifest)) {
 Write-Host "[1/6] Restarting adbd as root..."
 Invoke-Adb @("root") | Write-Host
 Invoke-Adb @("wait-for-device") | Out-Null
-$policyState = Invoke-Adb @("shell", "sh", "-c", "test -s '$ModuleDir/sepolicy.rule' && test ! -f '$ModuleDir/disable' && echo READY || echo MISSING")
+$policyState = Invoke-Adb @("shell", "test -s $ModuleDir/sepolicy.rule && test ! -f $ModuleDir/disable && echo READY || echo MISSING")
 if (($policyState -join "").Trim() -ne "READY") {
     throw "The nfc-pcsc-adb Magisk policy module is missing or disabled. Install/enable it before installing the vendor service."
 }
 # The current experimental module bind-mounts /vendor after init parsed it.
 # Remove those overlays first, then reboot once so the next run writes to the
 # real vendor mount rather than through a still-mounted Magisk overlay.
-$overlayState = Invoke-Adb @("shell", "sh", "-c", "( test -d '$ModuleDir/system/vendor' || test -f '$ModuleDir/service.sh' ) && echo PRESENT || echo ABSENT")
+$overlayState = Invoke-Adb @("shell", "( test -d $ModuleDir/system/vendor || test -f $ModuleDir/service.sh ) && echo PRESENT || echo ABSENT")
 if (($overlayState -join "").Trim() -eq "PRESENT") {
     Write-Host "Removing the old Magisk vendor overlay and late-start launcher..."
-    Invoke-Adb @("shell", "sh", "-c", "rm -f '$ModuleDir/service.sh'; rm -rf '$ModuleDir/system/vendor'; rm -f /data/adb/nfc-pcsc-hal.pid") | Out-Null
+    Invoke-Adb @("shell", "rm -f $ModuleDir/service.sh; rm -rf $ModuleDir/system/vendor; rm -f /data/adb/nfc-pcsc-hal.pid") | Out-Null
     Write-Warning "Reboot once to unmount the old Magisk overlay, then run this script again. The sepolicy.rule and module remain installed."
     exit 0
 }
@@ -83,7 +83,7 @@ Invoke-Adb @("shell", "rm", "-rf", "$ModuleDir/system/vendor") | Out-Null
 Invoke-Adb @("shell", "rm", "-f", "/data/adb/nfc-pcsc-hal.pid") | Out-Null
 
 Write-Host "[5/6] Verifying installed files and labels..."
-$checks = Invoke-Adb @("shell", "sh", "-c", "ls -lZ /vendor/bin/hw/$HalName /vendor/etc/init/nfc-pcsc.rc /vendor/etc/vintf/manifest/manifest_nfc_pcsc.xml; echo '--- init rc ---'; cat /vendor/etc/init/nfc-pcsc.rc")
+$checks = Invoke-Adb @("shell", "ls -lZ /vendor/bin/hw/$HalName /vendor/etc/init/nfc-pcsc.rc /vendor/etc/vintf/manifest/manifest_nfc_pcsc.xml; echo --- init rc ---; cat /vendor/etc/init/nfc-pcsc.rc")
 $checks | Write-Host
 $labelLine = $checks | Where-Object { $_ -match $HalName }
 if (-not ($labelLine -match "u:object_r:hal_nfc_default_exec:s0")) {
