@@ -492,6 +492,7 @@ void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
 
 void PcscNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
     mActivated = false;
+    mActivatedTargetId = 0;
     SendNci(WN::Nfc::Nci::DeactivationNotification(type, reason));
 }
 
@@ -500,27 +501,32 @@ void PcscNfc::PollLoop() {
         if (mDiscoveryActive.load() && mTypeAPollEnabled.load()) {
             const bool ready = PollReaderState();
             const bool announced = mTargetAnnounced.load();
-            if (ready && mDiscoveryActive.load() && !announced && !mTargetSleeping.load()) {
+            if (ready && mDiscoveryActive.load() && !announced) {
                 if (!mTargetAnnounced.exchange(true)) {
-                    // Send two discovery results for the same ISO-DEP target.
-                    // NFA needs MORE to enter W4_ALL_DISCOVERIES before LAST can
-                    // advance it to W4_HOST_SELECT. Never add an NFC-DEP sentinel:
-                    // that can make JNI take the P2P selection path.
+                    // One NCI discovery batch containing two distinct NFC-A
+                    // ISO-DEP endpoints. Android's multiprotocol-tag path
+                    // activates the first, sleeps it, then selects the second.
                     for (auto& notification :
                          WN::Nfc::Nci::TypeADiscoveryNotificationSequence()) {
                         SendNci(std::move(notification));
                     }
+                    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                        "Announced two ISO-DEP endpoints: decoy id=%u, PC/SC id=%u",
+                                        WN::Nfc::Nci::kDecoyDiscoveryId,
+                                        WN::Nfc::Nci::kPcscDiscoveryId);
                 }
             } else if (!ready) {
                 if (announced && mTargetAnnounced.exchange(false) && mActivated.exchange(false)) {
                     // Link loss from an activated target returns the NFCC to Idle;
                     // the host will explicitly start RF_DISCOVER again.
                     mDiscoveryActive = false;
+                    mActivatedTargetId = 0;
                     SendDeactivation(0x00, 0x02);
                 }
-                // A sleeping or merely discovered target becomes eligible again
-                // after removal. No deactivation NTF is sent for an unselected target.
-                mTargetSleeping = false;
+                // A card removal ends the current discovery batch. Both endpoint
+                // sleep flags are cleared so a newly inserted card gets a fresh batch.
+                mTargetSleepingMask = 0;
+                mActivatedTargetId = 0;
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(350));
@@ -578,7 +584,8 @@ bool PcscNfc::StopSession(bool notifyClient) {
     mDiscoveryActive = false;
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
-    mTargetSleeping = false;
+    mTargetSleepingMask = 0;
+    mActivatedTargetId = 0;
     mActivated = false;
 
     // Close/shutdown the transport before joining workers. Bounded receives let
@@ -708,7 +715,8 @@ NfcStatus PcscNfc::OpenSession(
         mDiscoveryActive = false;
         mTypeAPollEnabled = false;
         mTargetAnnounced = false;
-        mTargetSleeping = false;
+        mTargetSleepingMask = 0;
+    mActivatedTargetId = 0;
         mActivated = false;
         {
             std::lock_guard<std::mutex> lock(mNciQueueMutex);
@@ -769,7 +777,8 @@ NfcStatus PcscNfc::OpenSession(
     mDiscoveryActive = false;
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
-    mTargetSleeping = false;
+    mTargetSleepingMask = 0;
+    mActivatedTargetId = 0;
     mActivated = false;
     mPollThread = std::thread(&PcscNfc::PollLoop, this);
     mNciThread = std::thread(&PcscNfc::NciLoop, this);
@@ -971,7 +980,8 @@ android::hardware::Return<NfcStatus> PcscNfc::powerCycle() {
     mDiscoveryActive = false;
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
-    mTargetSleeping = false;
+    mTargetSleepingMask = 0;
+    mActivatedTargetId = 0;
     mActivated = false;
     if (!SendEventAsync(callback, callback11, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
@@ -1012,7 +1022,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             mDiscoveryActive = false;
             mTypeAPollEnabled = false;
             mTargetAnnounced = false;
-            mTargetSleeping = false;
+            mTargetSleepingMask = 0;
+    mActivatedTargetId = 0;
             mActivated = false;
             if (resetConfig) {
                 mConfigParameters = {
@@ -1236,11 +1247,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 }
             }
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF_DISCOVER_CMD: entries=%zu typeA_poll=%u already_active=%u announced=%u sleeping=%u cardReady=%u",
+                                "RF_DISCOVER_CMD: entries=%zu typeA_poll=%u already_active=%u announced=%u sleepMask=0x%02X cardReady=%u",
                                 count, typeAPollRequested ? 1u : 0u,
                                 mDiscoveryActive.load() ? 1u : 0u,
                                 mTargetAnnounced.load() ? 1u : 0u,
-                                mTargetSleeping.load() ? 1u : 0u,
+                                mTargetSleepingMask.load(),
                                 mCardReady.load() ? 1u : 0u);
             if (mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA0)); // already started
@@ -1251,30 +1262,30 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             // RF_DISCOVER_SELECT_CMD will explicitly select the ISO-DEP RF interface.
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
-            mTargetSleeping = false;
+            mTargetSleepingMask = 0;
+    mActivatedTargetId = 0;
             mTypeAPollEnabled = typeAPollRequested;
             mDiscoveryActive = true;
             return;
         }
         case kRfDiscoverSelect: {
+            const std::uint8_t requestedId =
+                packet.payload.empty() ? 0 : packet.payload[0];
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF_DISCOVER_SELECT_CMD: id=%u protocol=0x%02X interface=0x%02X payload=%zu discovery=%u announced=%u sleeping=%u cardReady=%u typeA_poll=%u activated=%u",
-                                packet.payload.size() > 0 ? packet.payload[0] : 0,
+                                "RF_DISCOVER_SELECT_CMD: id=%u protocol=0x%02X interface=0x%02X payload=%zu discovery=%u announced=%u sleepMask=0x%02X cardReady=%u typeA_poll=%u activated=%u activeId=%u",
+                                requestedId,
                                 packet.payload.size() > 1 ? packet.payload[1] : 0,
                                 packet.payload.size() > 2 ? packet.payload[2] : 0,
                                 packet.payload.size(),
                                 mDiscoveryActive.load() ? 1u : 0u,
                                 mTargetAnnounced.load() ? 1u : 0u,
-                                mTargetSleeping.load() ? 1u : 0u,
+                                mTargetSleepingMask.load(),
                                 mCardReady.load() ? 1u : 0u,
                                 mTypeAPollEnabled.load() ? 1u : 0u,
-                                mActivated.load() ? 1u : 0u);
+                                mActivated.load() ? 1u : 0u,
+                                mActivatedTargetId.load());
             if (!mDiscoveryActive.load()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
-                return;
-            }
-            if (!mTargetAnnounced.load() || !mCardReady.load()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1)); // activation failed
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
             }
             if (packet.payload.size() != 3) {
@@ -1285,25 +1296,46 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 return;
             }
+            if (!mTargetAnnounced.load() || !mCardReady.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
+                return;
+            }
+            const std::uint8_t targetBit =
+                static_cast<std::uint8_t>(1u << requestedId);
+            if ((mTargetSleepingMask.load() & targetBit) != 0) {
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "Rejecting already-slept discovery endpoint id=%u",
+                                    requestedId);
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
+                return;
+            }
+            if (mActivated.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
+                return;
+            }
+
             SendNci(StatusResponse(kRfGroup, packet.opcode));
+            // ATR is contact-card metadata, not an ISO-DEP ATS. Keep it for
+            // diagnostics only; never splice ATR historical bytes into ATS.
             std::vector<std::uint8_t> atr;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
                 atr = mCardAtr;
             }
-            std::vector<std::uint8_t> historicalBytes;
-            const bool atrParsed = ExtractAtrHistoricalBytes(atr, historicalBytes);
-            __android_log_print(atrParsed ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, LOG_TAG,
-                                "PC/SC ATR at RF selection: parsed=%u ATR=%zu bytes [%s] historical=%zu bytes [%s]",
-                                atrParsed ? 1u : 0u, atr.size(), FormatBytes(atr).c_str(),
-                                historicalBytes.size(), FormatBytes(historicalBytes).c_str());
-            if (!atrParsed) {
-                // Keep activation possible for diagnostics, but make loss of ATR
-                // metadata explicit instead of silently hiding a bad/missing ATR.
-                historicalBytes.clear();
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                "Activating %s endpoint id=%u; PC/SC ATR=%zu bytes [%s]",
+                                requestedId == kDecoyDiscoveryId ? "decoy" : "PC/SC",
+                                requestedId, atr.size(), FormatBytes(atr).c_str());
+            const auto activation = requestedId == kDecoyDiscoveryId
+                ? TypeAActivatedNotificationForTarget(kDecoyDiscoveryId, kDecoyNfcid1)
+                : TypeAActivatedNotificationForTarget(kPcscDiscoveryId, kPcscNfcid1);
+            if (activation.empty()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
+                return;
             }
+            mActivatedTargetId = requestedId;
             mActivated = true;
-            SendNci(TypeAActivatedNotification(historicalBytes));
+            SendNci(activation);
             return;
         }
         case kRfDeactivate: {
@@ -1312,39 +1344,47 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
             const std::uint8_t type = packet.payload[0];
+            const std::uint8_t activeId = mActivatedTargetId.load();
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF_DEACTIVATE_CMD: type=%u discovery=%u announced=%u sleeping=%u cardReady=%u activated=%u",
+                                "RF_DEACTIVATE_CMD: type=%u discovery=%u announced=%u sleepMask=0x%02X cardReady=%u activated=%u activeId=%u",
                                 type, mDiscoveryActive.load() ? 1u : 0u,
                                 mTargetAnnounced.load() ? 1u : 0u,
-                                mTargetSleeping.load() ? 1u : 0u,
+                                mTargetSleepingMask.load(),
                                 mCardReady.load() ? 1u : 0u,
-                                mActivated.load() ? 1u : 0u);
+                                mActivated.load() ? 1u : 0u, activeId);
             if (type > 0x03) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
                 return;
             }
             if (!mDiscoveryActive.load() || (!mActivated.load() && type != 0x00)) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
             }
 
             const bool wasActivated = mActivated.exchange(false);
+            (void)mActivatedTargetId.exchange(0);
             SendNci(StatusResponse(kRfGroup, packet.opcode));
-            mTargetAnnounced = false;
             if (type == 0x00) {
-                mDiscoveryActive = false;  // Idle, valid from Discovery/WaitForHostSelect too
-                mTargetSleeping = false;
+                // IDLE: discard the discovery batch entirely.
+                mDiscoveryActive = false;
+                mTargetAnnounced = false;
+                mTargetSleepingMask = 0;
             } else if (type == 0x01 || type == 0x02) {
-                // NCI 1.0 Sleep and Sleep_AF: suppress this target until removal.
+                // SLEEP / SLEEP_AF: preserve the batch and mark only the
+                // selected endpoint unavailable. Android can now select the
+                // other discovery ID from the same completed batch.
+                if (activeId == kDecoyDiscoveryId || activeId == kPcscDiscoveryId) {
+                    mTargetSleepingMask.fetch_or(
+                        static_cast<std::uint8_t>(1u << activeId));
+                }
                 mDiscoveryActive = true;
-                mTargetSleeping = true;
             } else {
-                // NCI 1.0 Discovery is type 3 (Sleep_AF is type 2).
+                // DISCOVERY: restart a fresh batch on the next poll iteration.
                 mDiscoveryActive = true;
-                mTargetSleeping = true;
+                mTargetAnnounced = false;
+                mTargetSleepingMask = 0;
             }
             if (wasActivated) SendDeactivation(type, 0x00);
-            if (type == 0x03) mTargetSleeping = false;
             return;
         }
         default:
@@ -1430,6 +1470,18 @@ void PcscNfc::HandleData(const PacketView& packet) {
     // the payload later fails APDU-chain validation.
     SendNci(ConnectionCreditsNotification(packet.groupOrConnection, 1));
 
+    if (mActivatedTargetId.load() != WN::Nfc::Nci::kPcscDiscoveryId) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "Decoy endpoint APDU isolated from PC/SC: %zu bytes",
+                            packet.payload.size());
+        const std::vector<std::uint8_t> failure{0x6F, 0x00};
+        for (auto& fragment : WN::Nfc::Nci::FragmentData(
+                 failure, packet.groupOrConnection)) {
+            SendNci(std::move(fragment));
+        }
+        return;
+    }
+
     std::vector<std::uint8_t> apdu;
     WN::Nfc::Nci::ReassemblyResult result;
     {
@@ -1490,7 +1542,8 @@ void PcscNfc::ApduLoop() {
                                 apdu.size());
             response = {0x6F, 0x00};
         }
-        if (mStopApdu.load() || !mActivated.load()) continue;
+        if (mStopApdu.load() || !mActivated.load() ||
+            mActivatedTargetId.load() != WN::Nfc::Nci::kPcscDiscoveryId) continue;
 
         for (auto& fragment : WN::Nfc::Nci::FragmentData(response, 0)) {
             SendNci(std::move(fragment));
