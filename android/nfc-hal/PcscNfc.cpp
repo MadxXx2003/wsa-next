@@ -502,11 +502,14 @@ void PcscNfc::PollLoop() {
             const bool announced = mTargetAnnounced.load();
             if (ready && mDiscoveryActive.load() && !announced && !mTargetSleeping.load()) {
                 if (!mTargetAnnounced.exchange(true)) {
-                    // Report the PC/SC card as one complete ISO-DEP discovery result.
-                    // Do not synthesize an NFC-DEP entry or rely on AIDL-era multi-NTF
-                    // bookkeeping; this HIDL target receives a single terminal NTF.
-                    SendNci(WN::Nfc::Nci::TypeADiscoveryNotification(
-                        WN::Nfc::Nci::kDiscoverNtfLast));
+                    // Send two discovery results for the same ISO-DEP target.
+                    // NFA needs MORE to enter W4_ALL_DISCOVERIES before LAST can
+                    // advance it to W4_HOST_SELECT. Never add an NFC-DEP sentinel:
+                    // that can make JNI take the P2P selection path.
+                    for (auto& notification :
+                         WN::Nfc::Nci::TypeADiscoveryNotificationSequence()) {
+                        SendNci(std::move(notification));
+                    }
                 }
             } else if (!ready) {
                 if (announced && mTargetAnnounced.exchange(false) && mActivated.exchange(false)) {
