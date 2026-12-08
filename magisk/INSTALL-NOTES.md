@@ -26,6 +26,7 @@ The GitHub Actions artifact contains:
 - `nfc-pcsc-vendor-installer.zip`: host-side PowerShell installer and vendor payload
 - `nfc-pcsc-adb-magisk.zip`: policy-only Magisk module
 - `android.hardware.nfc@1.2-service.pcsc`: standalone HAL binary
+- `pcsc-socket-probe`: standalone AF_UNIX transport probe
 
 ## Install
 
@@ -85,9 +86,11 @@ before changing the HAL or protocol tests.
 Start the Windows `nfc-pcsc-bridge.exe`, then run:
 
 ```powershell
-.\\adb reverse tcp:37373 tcp:37373
+.\\adb reverse localabstract:nfc-pcsc tcp:37373
 ```
 
-The Android HAL connects to `127.0.0.1:37373`; the Windows host accesses the
-physical reader through `winscard.dll`. APDU protocol tests are deliberately
-outside this installation-only change.
+The Android HAL connects to the abstract Unix socket `nfc-pcsc`. ADB reverse
+forwards that connection to the Windows listener at `127.0.0.1:37373`; the
+Windows host accesses the physical reader through `winscard.dll`. The HAL
+does not create an IPv4 socket. APDU protocol tests are deliberately outside
+this installation-only change.
