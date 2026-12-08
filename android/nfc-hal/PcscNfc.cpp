@@ -1298,7 +1298,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
             if (!IsIsoDepPollSelection(packet.payload) || !mTypeAPollEnabled.load() ||
-                (!mDualTargetMode.load() && requestedId != kDecoyDiscoveryId)) {
+                (!mDualTargetMode.load() && requestedId != kPcscDiscoveryId)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 return;
             }
@@ -1331,7 +1331,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             const bool decoySelected =
                 mDualTargetMode.load() && requestedId == kDecoyDiscoveryId;
             const std::uint8_t activatedId = mDualTargetMode.load()
-                ? requestedId : kDecoyDiscoveryId;
+                ? requestedId : kPcscDiscoveryId;
             const auto activatedUid = mDualTargetMode.load() &&
                                       requestedId == kPcscDiscoveryId
                 ? std::span<const std::uint8_t>(kPcscNfcid1)
