@@ -34,11 +34,18 @@ trap 'rm -rf "$WORK"' EXIT
 BASE="$WORK/vndk31"
 NFC_HEADERS="$WORK/nfc-hidl-headers"
 NFC_LIBS="$WORK/nfc-hidl-libs"
-mkdir -p "$BASE" "$NFC_HEADERS" "$NFC_LIBS" "$OUT"
+BIONIC_HEADERS="$WORK/bionic-libc-include"
+mkdir -p "$BASE" "$NFC_HEADERS" "$NFC_LIBS" "$BIONIC_HEADERS" "$OUT"
 
 echo "Downloading Android 12L VNDK v31 snapshot: $VNDK_TAG"
 curl --retry 3 --retry-delay 2 -fsSL "$VNDK_BASE_URL" -o "$WORK/vndk31-arm64.tar.gz"
 tar -xzf "$WORK/vndk31-arm64.tar.gz" -C "$BASE"
+
+echo "Downloading Android 12L Bionic public C headers"
+curl --retry 3 --retry-delay 2 -fsSL \
+  "https://android.googlesource.com/platform/bionic/+archive/refs/tags/android-12.1.0_r1/libc/include.tar.gz" \
+  -o "$WORK/bionic-libc-include.tar.gz"
+tar -xzf "$WORK/bionic-libc-include.tar.gz" -C "$BIONIC_HEADERS"
 
 echo "Downloading frozen NFC HIDL 1.2 generated headers and arm64 interface libraries"
 curl --retry 3 --retry-delay 2 -fsSL "$NFC_HEADERS_URL" -o "$WORK/nfc-hidl-headers.tar.gz"
@@ -102,11 +109,13 @@ PLATFORM_LIBCXXABI_INCLUDE="$BASE/include/external/libcxxabi/include"
   exit 1
 }
 
-# Keep architecture-specific Bionic headers before the generic sysroot headers,
-# matching the normal Android Clang sysroot search order. These follow libc++
-# so its include_next directives resolve to Bionic rather than host headers.
+# Use Android 12L's own Bionic public headers with its platform libc++ headers.
+# A newer NDK's ctype.h adds locale *_l inline functions that conflict with
+# Android 12L libc++'s compatibility fallbacks. Keep NDK headers afterward for
+# newer compiler/runtime support headers not exported by the platform snapshot.
 INCLUDE_FLAGS=(-isystem "$PLATFORM_LIBCXX_INCLUDE"
   -isystem "$PLATFORM_LIBCXXABI_INCLUDE"
+  -isystem "$BIONIC_HEADERS"
   -isystem "$SYSROOT/usr/include/aarch64-linux-android"
   -isystem "$SYSROOT/usr/include"
   -isystem "$HIDL_INCLUDE_ROOT" -I "$ROOT/android/nfc-hal")
@@ -119,7 +128,7 @@ for dir in "${UNIQUE_LIB_DIRS[@]}"; do LIB_FLAGS+=(-L "$dir"); done
 
 "$CLANG" --target=aarch64-linux-android32 --sysroot="$SYSROOT" \
   -std=c++20 -O2 -fPIE -pie -fexceptions -frtti -nostdlib++ \
-  -Wall -Wextra -Werror -Wno-unused-parameter -Wno-deprecated-declarations \
+  -Wall -Wextra -Werror -Wno-unused-parameter -Wno-deprecated-declarations -Wno-sign-compare \
   "${INCLUDE_FLAGS[@]}" \
   "$ROOT/android/nfc-hal/PcscNfc.cpp" "$ROOT/android/nfc-hal/service.cpp" \
   "${LIB_FLAGS[@]}" -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now \
