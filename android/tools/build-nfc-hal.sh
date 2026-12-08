@@ -133,9 +133,9 @@ for dir in "${UNIQUE_LIB_DIRS[@]}"; do LIB_FLAGS+=(-L "$dir"); done
 
 # Build the exact socket()/connect() probe used to diagnose the HAL bridge.
 # Keep it in the same output directory so the workflow can publish it beside the HAL.
-"$CLANG" --target=aarch64-linux-android32 --sysroot="$SYSROOT" \\
-  -std=c++20 -O2 -fPIE -pie -Wall -Wextra -Werror \\
-  "$ROOT/android/nfc-hal/socket_probe.cpp" \\
+"$CLANG" --target=aarch64-linux-android32 --sysroot="$SYSROOT" \
+  -std=c++20 -O2 -fPIE -pie -Wall -Wextra -Werror \
+  "$ROOT/android/nfc-hal/socket_probe.cpp" \
   -o "$OUT/pcsc-socket-probe"
 
 file "$OUT/android.hardware.nfc@1.2-service.pcsc"
