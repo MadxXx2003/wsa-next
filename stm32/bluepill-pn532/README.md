@@ -38,11 +38,11 @@ Replace COM5 with the actual port. The first upload uses the STM32 ROM USART boo
 - HELLO/CAPABILITIES and PING/PONG
 - PN532 I²C initialization, firmware-version query, SAM configuration
 - Repeated NFC-A passive polling (500 ms response window) with target insertion/removal debounce
-- Actual 4- or 7-byte UID, SENS_RES (ATQA), and SEL_RES (SAK) extracted from the PN532 InListPassiveTarget response
+- Actual 4-, 7-, or 10-byte UID, SENS_RES (ATQA), SEL_RES (SAK), and ATS response parameters (when returned by PN532) extracted from the full InListPassiveTarget response
 - Short ISO-DEP APDU exchange using PN532 InDataExchange (Adafruit library buffer currently limits command APDUs to 62 bytes)
 - Automatic PN532 re-probe if initialization fails
 
-The firmware reports NFC-A target metadata and accepts short ISO-DEP APDU requests. The current Adafruit driver does not expose the complete ATS response from the activation response, so ATS is intentionally reported as unavailable rather than fabricated. Long APDUs/chaining and complete ATS extraction remain follow-up work.
+The firmware reports NFC-A target metadata including ATS when the PN532 returns it, and accepts short ISO-DEP APDU requests. The current Adafruit library's public InListPassiveTarget helper uses a generous 30-second response timeout; activation retries are set to zero so an ordinary no-card poll should complete quickly. Long APDUs/chaining remain follow-up work.
 
 ## Serial frame format
 
