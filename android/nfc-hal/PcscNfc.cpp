@@ -72,8 +72,8 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
     const std::size_t base = 4 + atrLength;
     if (base > frame.payload.size()) return false;
     const bool hasError = state == 2 && frame.payload.size() == base + 4;
-    if (state == 2 && hasError) return false;
     uid.clear(); ats.clear(); atqa = {}; sak = 0;
+    if (state == 2 && hasError) { ready = false; atr.clear(); return true; }
     if (frame.payload.size() != base) {
         // Versioned NFC-A extension: version, UID length, UID, ATQA[2], SAK,
         // ATS length, ATS bytes. PC/SC frames remain the original format.
@@ -567,17 +567,31 @@ void PcscNfc::PollLoop() {
                                     "PC/SC bridge lost; returning to reconnect loop");
             } else {
                 const bool announced = mTargetAnnounced.load();
-                if (discovery && ready && !announced) {
+                const bool isoDepReady = ready && mCardIsoDep.load();
+                if (discovery && isoDepReady && !announced) {
                     if (!mTargetAnnounced.exchange(true)) {
-                        auto notifications = mDualTargetMode.load()
-                            ? WN::Nfc::Nci::TypeADiscoveryNotificationSequence()
-                            : WN::Nfc::Nci::TypeASingleDiscoveryNotificationSequence();
-                        for (auto& notification : notifications) SendNci(std::move(notification));
+                        std::vector<std::uint8_t> uid;
+                        std::array<std::uint8_t, 2> atqa{};
+                        std::uint8_t sak = 0;
+                        {
+                            std::lock_guard<std::mutex> stateLock(mStateMutex);
+                            uid = mCardUid; atqa = mCardAtqa; sak = mCardSak;
+                        }
+                        if (!uid.empty()) {
+                            auto notifications = WN::Nfc::Nci::TypeASingleDiscoveryNotificationSequenceForTarget(
+                                kPcscDiscoveryId, uid, atqa, sak);
+                            for (auto& notification : notifications) SendNci(std::move(notification));
+                        } else {
+                            auto notifications = mDualTargetMode.load()
+                                ? WN::Nfc::Nci::TypeADiscoveryNotificationSequence()
+                                : WN::Nfc::Nci::TypeASingleDiscoveryNotificationSequence();
+                            for (auto& notification : notifications) SendNci(std::move(notification));
+                        }
                         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                             "Announced %s ISO-DEP discovery batch",
                                             mDualTargetMode.load() ? "dual-target" : "single-target");
                     }
-                } else if (discovery && !ready) {
+                } else if (discovery && !isoDepReady) {
                     if (announced && mTargetAnnounced.exchange(false) && mActivated.exchange(false)) {
                         mDiscoveryActive = false;
                         mActivatedTargetId = 0;
@@ -1322,7 +1336,12 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
 
             // The two-endpoint experiment is opt-in so existing single-card
             // behavior remains the default. The property is sampled per discovery cycle.
-            mDualTargetMode = android::base::GetBoolProperty(
+            bool nativePn532Target = false;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                nativePn532Target = !mCardUid.empty();
+            }
+            mDualTargetMode = !nativePn532Target && android::base::GetBoolProperty(
                 "persist.vendor.nfc.pcsc.dual_target", false);
             // Poll the PC/SC-backed target whenever Android requests NFC-A passive poll.
             // RF_DISCOVER_SELECT_CMD explicitly selects the ISO-DEP RF interface.
@@ -1384,25 +1403,30 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             // ATR is contact-card metadata, not an ISO-DEP ATS. Keep it for
             // diagnostics only; never splice ATR historical bytes into ATS.
-            std::vector<std::uint8_t> atr;
+            std::vector<std::uint8_t> atr, uid;
+            std::array<std::uint8_t, 2> atqa{};
+            std::uint8_t sak = 0;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
-                atr = mCardAtr;
+                atr = mCardAtr; uid = mCardUid; atqa = mCardAtqa; sak = mCardSak;
             }
-            const bool decoySelected =
+            const bool nativePn532Target = !uid.empty();
+            const bool decoySelected = !nativePn532Target &&
                 mDualTargetMode.load() && requestedId == kDecoyDiscoveryId;
-            const std::uint8_t activatedId = mDualTargetMode.load()
+            const std::uint8_t activatedId = mDualTargetMode.load() && !nativePn532Target
                 ? requestedId : kPcscDiscoveryId;
-            const auto activatedUid = mDualTargetMode.load() &&
-                                      requestedId == kPcscDiscoveryId
-                ? std::span<const std::uint8_t>(kPcscNfcid1)
-                : std::span<const std::uint8_t>(kDecoyNfcid1);
+            const auto activatedUid = nativePn532Target
+                ? std::span<const std::uint8_t>(uid)
+                : (mDualTargetMode.load() && requestedId == kPcscDiscoveryId
+                    ? std::span<const std::uint8_t>(kPcscNfcid1)
+                    : std::span<const std::uint8_t>(kDecoyNfcid1));
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "Activating %s endpoint id=%u; PC/SC ATR=%zu bytes [%s]",
-                                decoySelected ? "decoy" : "PC/SC",
-                                activatedId, atr.size(), FormatBytes(atr).c_str());
-            const auto activation = TypeAActivatedNotificationForTarget(
-                activatedId, activatedUid);
+                                "Activating %s endpoint id=%u; ATR=%zu UID=%zu ATQA=%02X%02X SAK=%02X",
+                                nativePn532Target ? "PN532" : (decoySelected ? "decoy" : "PC/SC"),
+                                activatedId, atr.size(), uid.size(), atqa[0], atqa[1], sak);
+            const auto activation = nativePn532Target
+                ? TypeAActivatedNotificationForTarget(activatedId, activatedUid, atqa, sak)
+                : TypeAActivatedNotificationForTarget(activatedId, activatedUid);
             if (activation.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
                 return;
