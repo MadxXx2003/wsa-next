@@ -38,7 +38,7 @@ bool Pn532Controller::pollTypeA(Pn532Target& target,uint16_t timeoutMs){
  const uint8_t uidLength=pn532_packetbuffer[12];
  if(uidLength!=4 && uidLength!=7 && uidLength!=10) return false;
  const size_t uidEnd=13u+uidLength;
- const size_t dataEnd=static_cast<size_t>(frameLength)+4u;
+ const size_t dataEnd=static_cast<size_t>(frameLength)+5u;
  if(uidEnd>dataEnd) return false;
  target.uidLength=uidLength;
  for(uint8_t i=0;i<uidLength;++i) target.uid[i]=pn532_packetbuffer[13+i];
@@ -57,7 +57,7 @@ bool Pn532Controller::pollTypeA(Pn532Target& target,uint16_t timeoutMs){
 }
 bool Pn532Controller::exchangeApdu(const uint8_t* command,uint8_t commandLength,
                                     uint8_t* response,uint8_t& responseLength){
- responseLength=0;
+ responseLength=255; // maximum capacity of the caller's response buffer
  if(!ready_ || !command || !response || commandLength<4 || commandLength>62) return false;
  return nfc_.inDataExchange(const_cast<uint8_t*>(command),commandLength,response,&responseLength);
 }
