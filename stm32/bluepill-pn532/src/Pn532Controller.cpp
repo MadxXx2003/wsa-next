@@ -20,7 +20,7 @@ bool Pn532Controller::pollTypeA(Pn532Target& target,uint16_t timeoutMs){
  if(!nfc_.readPassiveTargetID(PN532_MIFARE_ISO14443A,uid,&uidLength,timeoutMs)) return false;
  const uint8_t responseUidLength=pn532_packetbuffer[12];
  if(pn532_packetbuffer[7]!=1 || responseUidLength!=uidLength ||
-    (uidLength!=4 && uidLength!=7 && uidLength!=10)) return false;
+    (uidLength!=4 && uidLength!=7)) return false;
  target.uidLength=uidLength;
  for(uint8_t i=0;i<uidLength;++i){
   target.uid[i]=uid[i];
@@ -34,6 +34,6 @@ bool Pn532Controller::pollTypeA(Pn532Target& target,uint16_t timeoutMs){
 bool Pn532Controller::exchangeApdu(const uint8_t* command,uint8_t commandLength,
                                     uint8_t* response,uint8_t& responseLength){
  responseLength=0;
- if(!ready_ || !command || !response || commandLength<4 || commandLength>240) return false;
+ if(!ready_ || !command || !response || commandLength<4 || commandLength>62) return false;
  return nfc_.inDataExchange(const_cast<uint8_t*>(command),commandLength,response,&responseLength);
 }
