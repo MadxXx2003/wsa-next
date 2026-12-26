@@ -19,7 +19,7 @@ uint16_t Crc16(const uint8_t* data, size_t length) {
     return crc;
 }
 
-bool Send(HardwareSerial& serial, Type type, uint16_t sequence,
+bool Send(Print& serial, Type type, uint16_t sequence,
           const uint8_t* payload, uint16_t length) {
     if (length > kMaxPayload || (length && payload == nullptr)) return false;
 
@@ -46,7 +46,7 @@ bool Send(HardwareSerial& serial, Type type, uint16_t sequence,
     return true;
 }
 
-bool Receive(HardwareSerial& serial, Frame& frame) {
+bool Receive(Stream& serial, Frame& frame) {
     static uint8_t buffer[kFrameOverhead + kMaxPayload];
     static size_t used = 0;
     static uint32_t lastByteAt = 0;
@@ -59,7 +59,6 @@ bool Receive(HardwareSerial& serial, Frame& frame) {
         else used = 0;
         lastByteAt = millis();
 
-        // Seek the four-byte magic without allocating memory.
         while (used >= 4 &&
                !(buffer[0] == kMagic[0] && buffer[1] == kMagic[1] &&
                  buffer[2] == kMagic[2] && buffer[3] == kMagic[3])) {
@@ -104,7 +103,6 @@ bool Receive(HardwareSerial& serial, Frame& frame) {
             return true;
         }
 
-        // Bad CRC: discard one byte and rescan for the next frame boundary.
         for (size_t i = 1; i < used; ++i) buffer[i - 1] = buffer[i];
         --used;
     }
