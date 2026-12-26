@@ -13,7 +13,6 @@
 #include "Wire.h"
 
 #include <android/log.h>
-#include <android-base/properties.h>
 #include <errno.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -390,7 +389,7 @@ bool PcscNfc::StartBridge() {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         mCardAtr = std::move(cardAtr);
         mCardUid = std::move(cardUid); mCardAtqa = cardAtqa; mCardSak = cardSak; mCardAts = std::move(cardAts);
-        mCardIsoDep = mCardUid.empty() || ((mCardSak & 0x20) != 0);
+        mCardIsoDep = !mCardUid.empty() && ((mCardSak & 0x20) != 0);
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "BRIDGE[7] handshake complete; card=%s ATR=%zu UID=%zu SAK=0x%02X",
@@ -425,12 +424,14 @@ bool PcscNfc::PollReaderStateLocked(bool& ready) {
         !ReceiveFrameLocked(frame, 2000) || !DecodeReaderState(frame, ready, atr, uid, atqa, sak, ats)) {
         ready = false; DropBridgeLocked(); return false;
     }
-    {
+    if (ready) {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         mCardAtr = std::move(atr); mCardUid = std::move(uid); mCardAtqa = atqa;
         mCardSak = sak; mCardAts = std::move(ats);
-        mCardIsoDep = mCardUid.empty() || ((mCardSak & 0x20) != 0);
+        mCardIsoDep = !mCardUid.empty() && ((mCardSak & 0x20) != 0);
     }
+    // Retain the last valid RF metadata across transient negative polls. The
+    // poll worker clears it only after the target-loss debounce expires.
     return true;
 }
 
@@ -441,14 +442,16 @@ bool PcscNfc::PollReaderState(bool& ready) {
         const bool wasReady = mCardReady.exchange(false);
         if (wasReady) {
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                "PCSC reader state: present -> unavailable (bridge poll failed)");
+                                "Reader transport lost; invalidating the active target");
         }
         return false;
     }
-    const bool previous = mCardReady.exchange(ready);
-    if (previous != ready) {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "PCSC reader state: %s",
-                            ready ? "card present" : "card absent");
+
+    // Positive observations are committed immediately. Negative observations
+    // are debounced by PollLoop so one missed PN532 inventory cycle cannot
+    // withdraw a stable ISO-DEP target.
+    if (ready && !mCardReady.exchange(true)) {
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "Native NFC-A target present");
     }
     return true;
 }
@@ -535,21 +538,22 @@ void PcscNfc::PollLoop() {
     auto nextReaderPoll = Clock::now();
     auto retryDelay = std::chrono::milliseconds(500);
     bool bridgeConnected = false;
+    unsigned consecutiveMisses = 0;
+    constexpr unsigned kMissesBeforeTargetLoss = 3;
 
     while (!mStopPoll.load()) {
         const auto now = Clock::now();
 
-        // The abstract socket exists only while the host has installed the ADB
-        // reverse mapping. A failed connect is therefore our USB/ADB-ready
-        // signal; do not block NFC initialization waiting for the host.
+        // ADB reverse availability is independent of NFC initialization.
         if (!bridgeConnected && now >= nextConnectAttempt) {
             bridgeConnected = StartBridge();
             if (bridgeConnected) {
                 retryDelay = std::chrono::milliseconds(500);
                 nextReaderPoll = Clock::now();
                 nextConnectAttempt = Clock::now() + std::chrono::seconds(1);
+                consecutiveMisses = 0;
                 __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                    "PC/SC bridge connected; background recovery active");
+                                    "Native NFC bridge connected; recovery active");
             } else {
                 nextConnectAttempt = Clock::now() + retryDelay;
                 retryDelay = std::min(retryDelay * 2, std::chrono::milliseconds(5000));
@@ -558,63 +562,85 @@ void PcscNfc::PollLoop() {
 
         const bool discovery = mDiscoveryActive.load() && mTypeAPollEnabled.load();
         if (bridgeConnected && now >= nextReaderPoll) {
-            bool ready = false;
-            if (!PollReaderState(ready)) {
+            bool observedPresent = false;
+            if (!PollReaderState(observedPresent)) {
                 bridgeConnected = false;
+                consecutiveMisses = 0;
                 retryDelay = std::chrono::milliseconds(500);
                 nextConnectAttempt = Clock::now() + retryDelay;
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                    "PC/SC bridge lost; returning to reconnect loop");
+                                    "Native NFC bridge lost; reconnecting");
             } else {
-                const bool announced = mTargetAnnounced.load();
-                const bool isoDepReady = ready && mCardIsoDep.load();
-                if (discovery && isoDepReady && !announced) {
-                    if (!mTargetAnnounced.exchange(true)) {
-                        std::vector<std::uint8_t> uid;
-                        std::array<std::uint8_t, 2> atqa{};
-                        std::uint8_t sak = 0;
-                        {
-                            std::lock_guard<std::mutex> stateLock(mStateMutex);
-                            uid = mCardUid; atqa = mCardAtqa; sak = mCardSak;
-                        }
-                        if (!uid.empty()) {
-                            auto notifications = WN::Nfc::Nci::TypeASingleDiscoveryNotificationSequenceForTarget(
-                                WN::Nfc::Nci::kPcscDiscoveryId, uid, atqa, sak);
-                            for (auto& notification : notifications) SendNci(std::move(notification));
-                        } else {
-                            auto notifications = mDualTargetMode.load()
-                                ? WN::Nfc::Nci::TypeADiscoveryNotificationSequence()
-                                : WN::Nfc::Nci::TypeASingleDiscoveryNotificationSequence();
-                            for (auto& notification : notifications) SendNci(std::move(notification));
-                        }
+                if (observedPresent) {
+                    consecutiveMisses = 0;
+                } else if (mCardReady.load() &&
+                           ++consecutiveMisses >= kMissesBeforeTargetLoss) {
+                    consecutiveMisses = 0;
+                    if (mCardReady.exchange(false)) {
                         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                            "Announced %s ISO-DEP discovery batch",
-                                            mDualTargetMode.load() ? "dual-target" : "single-target");
+                                            "Native NFC target lost after %u consecutive misses",
+                                            kMissesBeforeTargetLoss);
+                    }
+                }
+
+                const bool announced = mTargetAnnounced.load();
+                const bool isoDepReady = mCardReady.load() && mCardIsoDep.load();
+                if (discovery && isoDepReady && !announced) {
+                    std::vector<std::uint8_t> uid, ats;
+                    std::array<std::uint8_t, 2> atqa{};
+                    std::uint8_t sak = 0;
+                    {
+                        std::lock_guard<std::mutex> stateLock(mStateMutex);
+                        uid = mCardUid;
+                        atqa = mCardAtqa;
+                        sak = mCardSak;
+                        ats = mCardAts;
+                    }
+
+                    // Only advertise metadata read from the physical PN532.
+                    // Never fabricate a UID or ATS from a contact-card ATR.
+                    if (uid.empty() || ats.empty() || (sak & 0x20) == 0) {
+                        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                            "Native target metadata incomplete; withholding discovery");
+                    } else if (!mTargetAnnounced.exchange(true)) {
+                        auto notification = WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
+                            WN::Nfc::Nci::kNfcDiscoveryId, uid, atqa, sak,
+                            WN::Nfc::Nci::kDiscoverNtfLast);
+                        if (!notification.empty()) {
+                            SendNci(std::move(notification));
+                            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                                "Announced one native NFC-A ISO-DEP target: UID=%zu ATS=%zu",
+                                                uid.size(), ats.size());
+                        } else {
+                            mTargetAnnounced = false;
+                            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                                "Could not encode native NFC-A discovery notification");
+                        }
                     }
                 } else if (discovery && !isoDepReady) {
-                    if (announced && mTargetAnnounced.exchange(false) && mActivated.exchange(false)) {
-                        mDiscoveryActive = false;
-                        mActivatedTargetId = 0;
-                        SendDeactivation(0x00, 0x02);
-                    }
+                    const bool wasAnnounced = mTargetAnnounced.exchange(false);
+                    const bool wasActivated = mActivated.exchange(false);
                     mTargetSleepingMask = 0;
                     mActivatedTargetId = 0;
+                    if (wasAnnounced && wasActivated) {
+                        // Link loss returns the RF state machine to discovery,
+                        // not IDLE, so a replacement target can be found.
+                        SendDeactivation(0x03, 0x02);
+                    }
                 }
             }
-            // Keep a low-rate health check even outside RF discovery so a dead
-            // host socket is noticed immediately instead of at the next tap.
             nextReaderPoll = Clock::now() +
                 (discovery ? std::chrono::milliseconds(350) : std::chrono::seconds(1));
         } else if (!bridgeConnected && mTargetAnnounced.exchange(false)) {
-            if (mActivated.exchange(false)) SendDeactivation(0x00, 0x02);
+            const bool wasActivated = mActivated.exchange(false);
             mTargetSleepingMask = 0;
             mActivatedTargetId = 0;
+            if (wasActivated) SendDeactivation(0x03, 0x02);
         }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
 }
-
 void PcscNfc::NciLoop() {
     while (true) {
         std::vector<std::uint8_t> data;
@@ -1334,17 +1360,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
 
-            // The two-endpoint experiment is opt-in so existing single-card
-            // behavior remains the default. The property is sampled per discovery cycle.
-            bool nativePn532Target = false;
-            {
-                std::lock_guard<std::mutex> stateLock(mStateMutex);
-                nativePn532Target = !mCardUid.empty();
-            }
-            mDualTargetMode = !nativePn532Target && android::base::GetBoolProperty(
-                "persist.vendor.nfc.pcsc.dual_target", false);
-            // Poll the PC/SC-backed target whenever Android requests NFC-A passive poll.
-            // RF_DISCOVER_SELECT_CMD explicitly selects the ISO-DEP RF interface.
+            // This NFCC exposes only the physical PN532 NFC-A passive-poll
+            // endpoint; no contact-card or decoy target is synthesized.
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
             mTargetSleepingMask = 0;
@@ -1377,8 +1394,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-            if (!IsIsoDepPollSelection(packet.payload) || !mTypeAPollEnabled.load() ||
-                (!mDualTargetMode.load() && requestedId != kPcscDiscoveryId)) {
+            if (!IsIsoDepPollSelection(packet.payload, WN::Nfc::Nci::kNfcDiscoveryId) ||
+                !mTypeAPollEnabled.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 return;
             }
@@ -1401,37 +1418,33 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
 
             SendNci(StatusResponse(kRfGroup, packet.opcode));
-            // ATR is contact-card metadata, not an ISO-DEP ATS. Keep it for
-            // diagnostics only; never splice ATR historical bytes into ATS.
-            std::vector<std::uint8_t> atr, uid, ats;
+            std::vector<std::uint8_t> uid, ats;
             std::array<std::uint8_t, 2> atqa{};
             std::uint8_t sak = 0;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
-                atr = mCardAtr; uid = mCardUid; atqa = mCardAtqa; sak = mCardSak; ats = mCardAts;
+                uid = mCardUid;
+                atqa = mCardAtqa;
+                sak = mCardSak;
+                ats = mCardAts;
             }
-            const bool nativePn532Target = !uid.empty();
-            const bool decoySelected = !nativePn532Target &&
-                mDualTargetMode.load() && requestedId == kDecoyDiscoveryId;
-            const std::uint8_t activatedId = mDualTargetMode.load() && !nativePn532Target
-                ? requestedId : kPcscDiscoveryId;
-            const auto activatedUid = nativePn532Target
-                ? std::span<const std::uint8_t>(uid)
-                : (mDualTargetMode.load() && requestedId == kPcscDiscoveryId
-                    ? std::span<const std::uint8_t>(kPcscNfcid1)
-                    : std::span<const std::uint8_t>(kDecoyNfcid1));
+            if (uid.empty() || ats.empty() || (sak & 0x20) == 0) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "Rejected activation: native NFC-A UID/SAK/ATS metadata is incomplete");
+                return;
+            }
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "Activating %s endpoint id=%u; ATR=%zu UID=%zu ATQA=%02X%02X SAK=%02X",
-                                nativePn532Target ? "PN532" : (decoySelected ? "decoy" : "PC/SC"),
-                                activatedId, atr.size(), uid.size(), atqa[0], atqa[1], sak);
-            const auto activation = nativePn532Target
-                ? TypeAActivatedNotificationForTarget(activatedId, activatedUid, atqa, sak, ats)
-                : TypeAActivatedNotificationForTarget(activatedId, activatedUid);
+                                "Activating native PN532 ISO-DEP target id=%u UID=%zu ATS=%zu ATQA=%02X%02X SAK=%02X",
+                                WN::Nfc::Nci::kNfcDiscoveryId, uid.size(), ats.size(),
+                                atqa[0], atqa[1], sak);
+            const auto activation = TypeAActivatedNotificationForTarget(
+                WN::Nfc::Nci::kNfcDiscoveryId, uid, atqa, sak, ats);
             if (activation.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
                 return;
             }
-            mActivatedTargetId = activatedId;
+            mActivatedTargetId = WN::Nfc::Nci::kNfcDiscoveryId;
             mActivated = true;
             SendNci(activation);
             return;
@@ -1471,7 +1484,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 // SLEEP / SLEEP_AF: preserve the batch and mark only the
                 // selected endpoint unavailable. Android can now select the
                 // other discovery ID from the same completed batch.
-                if (activeId == kDecoyDiscoveryId || activeId == kPcscDiscoveryId) {
+                if (activeId == WN::Nfc::Nci::kNfcDiscoveryId) {
                     mTargetSleepingMask.fetch_or(
                         static_cast<std::uint8_t>(1u << activeId));
                 }
@@ -1568,19 +1581,6 @@ void PcscNfc::HandleData(const PacketView& packet) {
     // the payload later fails APDU-chain validation.
     SendNci(ConnectionCreditsNotification(packet.groupOrConnection, 1));
 
-    if (mDualTargetMode.load() &&
-        mActivatedTargetId.load() == WN::Nfc::Nci::kDecoyDiscoveryId) {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "Decoy endpoint APDU isolated from PC/SC: %zu bytes",
-                            packet.payload.size());
-        const std::vector<std::uint8_t> failure{0x6F, 0x00};
-        for (auto& fragment : WN::Nfc::Nci::FragmentData(
-                 failure, packet.groupOrConnection)) {
-            SendNci(std::move(fragment));
-        }
-        return;
-    }
-
     std::vector<std::uint8_t> apdu;
     WN::Nfc::Nci::ReassemblyResult result;
     {
@@ -1641,9 +1641,7 @@ void PcscNfc::ApduLoop() {
                                 apdu.size());
             response = {0x6F, 0x00};
         }
-        if (mStopApdu.load() || !mActivated.load() ||
-            (mDualTargetMode.load() &&
-             mActivatedTargetId.load() != WN::Nfc::Nci::kPcscDiscoveryId)) continue;
+        if (mStopApdu.load() || !mActivated.load()) continue;
 
         for (auto& fragment : WN::Nfc::Nci::FragmentData(response, 0)) {
             SendNci(std::move(fragment));
