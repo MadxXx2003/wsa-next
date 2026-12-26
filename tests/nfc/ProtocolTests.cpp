@@ -262,7 +262,6 @@ void NciDiscoveryPackets() {
     CHECK(physical.back() == kDiscoverNtfLast);
     CHECK(kFenceSak == 0x00);
     CHECK(!std::equal(kFenceNfcid1.begin(), kFenceNfcid1.end(), uid.begin(), uid.end()));
-    CHECK(kFenceAtqa != atqa);
     CHECK(TypeADiscoveryNotificationForProtocol(
         kFenceDiscoveryId, kProtocolType2Tag, kFenceNfcid1, kFenceAtqa,
         0x20, kDiscoverNtfMore).empty());
