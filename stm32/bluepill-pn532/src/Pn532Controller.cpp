@@ -25,7 +25,7 @@ bool Pn532Controller::pollTypeA(Pn532Target& target,uint16_t timeoutMs){
  // return promptly even though this Adafruit helper has a generous timeout.
  if(!nfc_.inListPassiveTarget(timeoutMs)) return false;
  const uint8_t frameLength=pn532_packetbuffer[3];
- if(pn532_packetbuffer[7]!=1) return false;
+ if(frameLength<10 || frameLength>57 || pn532_packetbuffer[7]!=1) return false;
  const uint8_t uidLength=pn532_packetbuffer[12];
  if(uidLength!=4 && uidLength!=7 && uidLength!=10) return false;
  const size_t uidEnd=13u+uidLength;
