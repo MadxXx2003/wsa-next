@@ -36,7 +36,7 @@ void Probe(){
 }
 void Handle(const Pn532Wire::Frame&f){
  switch(f.type){
- case Pn532Wire::Type::Hello:SendCapabilities(f.sequence);SendDeviceInfo(f.sequence);break;
+ case Pn532Wire::Type::Hello:SendCapabilities(f.sequence);SendDeviceInfo(f.sequence);if(targetPresent)SendTarget(lastTarget);break;
  case Pn532Wire::Type::Ping:Pn532Wire::Send(Serial,Pn532Wire::Type::Pong,f.sequence,f.payload,f.length);break;
  case Pn532Wire::Type::ApduRequest:{
   // One short APDU per PN532 InDataExchange command. Response: status byte,
