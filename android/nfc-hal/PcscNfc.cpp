@@ -710,6 +710,7 @@ bool PcscNfc::StopSession(bool notifyClient) {
     mTargetSleepingMask = 0;
     mActivatedTargetId = 0;
     mActivated = false;
+    InvalidateApduSession();
 
     // Close/shutdown the transport before joining workers. Bounded receives let
     // an in-flight bridge read unwind instead of making close() wait forever.
@@ -841,6 +842,7 @@ NfcStatus PcscNfc::OpenSession(
         mTargetSleepingMask = 0;
         mActivatedTargetId = 0;
         mActivated = false;
+        InvalidateApduSession();
         {
             std::lock_guard<std::mutex> lock(mNciQueueMutex);
             mNciQueue.clear();
@@ -1345,8 +1347,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
         }
         case kRfDiscover: {
             // RF_DISCOVER_CMD: count followed by (technology/mode, frequency)
-            // pairs. We emulate NFC-A passive poll only; PC/SC work is performed
-            // by PollLoop, never on this synchronous Binder write() call.
+            // pairs. This software NFCC exposes native PN532 NFC-A passive poll;
+            // the reader bridge is polled asynchronously outside Binder write().
             if (packet.payload.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
