@@ -20,12 +20,16 @@ CAPABILITIES = 0x02
 PING = 0x03
 PONG = 0x04
 DEVICE_INFO = 0x10
+TARGET_PRESENT = 0x20
+TARGET_LOST = 0x21
 ERROR = 0x7F
 
 NAMES = {
     CAPABILITIES: "CAPABILITIES",
     PONG: "PONG",
     DEVICE_INFO: "DEVICE_INFO",
+    TARGET_PRESENT: "TARGET_PRESENT",
+    TARGET_LOST: "TARGET_LOST",
     ERROR: "ERROR",
 }
 
@@ -95,6 +99,17 @@ def describe(kind: int, sequence: int, payload: bytes) -> str:
             f"status={'ready' if status == 0 else 'not-ready'} "
             f"chip=0x{chip:02X} firmware={major}.{minor} support=0x{flags:02X}"
         )
+    elif kind == TARGET_PRESENT and len(payload) >= 8:
+        uid_length = payload[0]
+        if uid_length not in (4, 7, 10) or len(payload) != uid_length + 4:
+            detail = f"malformed target payload={payload.hex(' ')}"
+        else:
+            uid = payload[1:1 + uid_length]
+            atqa = payload[1 + uid_length:3 + uid_length]
+            sak = payload[3 + uid_length]
+            detail = f"UID={uid.hex(':').upper()} ATQA={atqa.hex().upper()} SAK=0x{sak:02X}"
+    elif kind == TARGET_LOST and not payload:
+        detail = "card removed"
     elif kind == ERROR:
         detail = f"error_payload={payload.hex(' ')}"
     else:
