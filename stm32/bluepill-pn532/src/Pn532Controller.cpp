@@ -4,25 +4,32 @@
 #endif
 extern uint8_t pn532_packetbuffer[64];
 // Adafruit_PN532 calls pinMode(reset, OUTPUT) unconditionally in its
-// constructor, even when reset is the -1 sentinel. PB0 is a spare, unconnected
+// constructor, even when the -1 sentinel is passed. PB0 is a spare, unconnected
 // GPIO used only as a harmless dummy reset output; do not wire it to the PN532.
 Pn532Controller::Pn532Controller():nfc_(PN532_IRQ_PIN,PB0,&Wire){}
 bool Pn532Controller::begin(){
  ready_=false; firmwareVersion_=0;
  Wire.begin(); Wire.setClock(100000);
- nfc_.begin();
+ if(!nfc_.begin()) return false;
  firmwareVersion_=nfc_.getFirmwareVersion();
  if(!firmwareVersion_) return false;
  if(!nfc_.SAMConfig()){firmwareVersion_=0;return false;}
  if(!nfc_.setPassiveActivationRetries(0x00)){firmwareVersion_=0;return false;}
  ready_=true; return true;
 }
+bool Pn532Controller::checkConnection(){
+ if(!ready_) return false;
+ // This is a real PN532 command/response transaction over I2C, not a cached
+ // status bit. A disconnected or unresponsive module returns zero.
+ const uint32_t detected=nfc_.getFirmwareVersion();
+ if(!detected){ready_=false;firmwareVersion_=0;return false;}
+ firmwareVersion_=detected;
+ return true;
+}
 bool Pn532Controller::pollTypeA(Pn532Target& target,uint16_t timeoutMs){
  target={}; if(!ready_) return false;
  // inListPassiveTarget reads the complete PN532 response into the public
  // packet buffer (readPassiveTargetID only reads 20 bytes and truncates ATS).
- // Activation retries are set to zero in begin(), so a no-card result should
- // return promptly even though this Adafruit helper has a generous timeout.
  if(!nfc_.inListPassiveTarget(timeoutMs)) return false;
  const uint8_t frameLength=pn532_packetbuffer[3];
  if(frameLength<10 || frameLength>57 || pn532_packetbuffer[7]!=1) return false;
