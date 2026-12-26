@@ -20,7 +20,7 @@ using android::hardware::nfc::V1_2::implementation::PcscNfc;
 
 int main() {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "Starting Android HIDL 1.2 PC/SC NFC HAL");
+                        "Starting Android HIDL 1.2 native PN532 NFC HAL");
     // Match the AOSP/NXP HIDL service pattern: one Binder RPC worker and the
     // main thread joins the HIDL pool after registering the default instance.
     configureRpcThreadpool(1, true /* callerWillJoin */);
