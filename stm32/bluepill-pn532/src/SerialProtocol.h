@@ -26,8 +26,8 @@ struct Frame {
 };
 
 uint16_t Crc16(const uint8_t* data, size_t length);
-bool Send(HardwareSerial& serial, Type type, uint16_t sequence,
+bool Send(Print& serial, Type type, uint16_t sequence,
           const uint8_t* payload, uint16_t length);
-bool Receive(HardwareSerial& serial, Frame& frame);
+bool Receive(Stream& serial, Frame& frame);
 
 } // namespace Pn532Wire
