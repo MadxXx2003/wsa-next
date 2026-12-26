@@ -47,19 +47,11 @@ struct PacketView {
 
 // RF_DISCOVER_SELECT_CMD explicitly chooses both the discovered endpoint and
 // the RF interface. The host's choice is not constrained by RF_DISCOVER_MAP.
-inline constexpr std::uint8_t kPcscDiscoveryId = 0x01;
-inline constexpr std::uint8_t kDecoyDiscoveryId = 0x02;
-inline constexpr std::array<std::uint8_t, 4> kDecoyNfcid1{0x04, 0x11, 0x22, 0x33};
-inline constexpr std::array<std::uint8_t, 4> kPcscNfcid1{0x04, 0x55, 0x66, 0x77};
+inline constexpr std::uint8_t kNfcDiscoveryId = 0x01;
 
 inline bool IsIsoDepPollSelection(std::span<const std::uint8_t> payload,
-                                  std::uint8_t discoveryId) noexcept {
+                                  std::uint8_t discoveryId = kNfcDiscoveryId) noexcept {
     return payload.size() == 3 && payload[0] == discoveryId &&
-           payload[1] == kProtocolIsoDep && payload[2] == kRfInterfaceIsoDep;
-}
-inline bool IsIsoDepPollSelection(std::span<const std::uint8_t> payload) noexcept {
-    return payload.size() == 3 &&
-           (payload[0] == kDecoyDiscoveryId || payload[0] == kPcscDiscoveryId) &&
            payload[1] == kProtocolIsoDep && payload[2] == kRfInterfaceIsoDep;
 }
 
@@ -198,114 +190,6 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
 }
 
-inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
-    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
-    std::uint8_t notificationType) {
-    constexpr std::array<std::uint8_t, 2> defaultAtqa{0x04, 0x00};
-    return TypeADiscoveryNotificationForTarget(discoveryId, nfcid1, defaultAtqa, 0x20,
-                                                notificationType);
-}
-
-inline std::array<std::vector<std::uint8_t>, 2> TypeASingleDiscoveryNotificationSequenceForTarget(
-    std::uint8_t discoveryId, std::span<const std::uint8_t> uid,
-    std::span<const std::uint8_t, 2> atqa, std::uint8_t sak) {
-    return {
-        TypeADiscoveryNotificationForTarget(discoveryId, uid, atqa, sak, kDiscoverNtfMore),
-        TypeADiscoveryNotificationForTarget(discoveryId, uid, atqa, sak, kDiscoverNtfLast)
-    };
-}
-
-inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
-    std::uint8_t protocol, std::uint8_t notificationType) {
-    if (protocol != kProtocolIsoDep) return {};
-    return TypeADiscoveryNotificationForTarget(
-        kPcscDiscoveryId, kPcscNfcid1, notificationType);
-}
-
-inline std::vector<std::uint8_t> TypeADiscoveryNotification(
-    std::uint8_t notificationType = kDiscoverNtfLast) {
-    return TypeADiscoveryNotificationForTarget(
-        kPcscDiscoveryId, kPcscNfcid1, notificationType);
-}
-
-// Default single-target mode retains the original two-notification NFA
-// discovery handshake (MORE followed by LAST for the same endpoint).
-inline std::array<std::vector<std::uint8_t>, 2> TypeASingleDiscoveryNotificationSequence() {
-    return {
-        TypeADiscoveryNotificationForTarget(
-            kPcscDiscoveryId, kPcscNfcid1, kDiscoverNtfMore),
-        TypeADiscoveryNotificationForTarget(
-            kPcscDiscoveryId, kPcscNfcid1, kDiscoverNtfLast)
-    };
-}
-
-// Opt-in experiment: two distinct NFC-A ISO-DEP endpoints, MORE then LAST.
-inline std::array<std::vector<std::uint8_t>, 2> TypeADiscoveryNotificationSequence() {
-    return {
-        TypeADiscoveryNotificationForTarget(
-            kPcscDiscoveryId, kPcscNfcid1, kDiscoverNtfMore),
-        TypeADiscoveryNotificationForTarget(
-            kDecoyDiscoveryId, kDecoyNfcid1, kDiscoverNtfLast)
-    };
-}
-
-// Extract the historical-byte field from a PC/SC ATR. ATR interface-byte
-// presence is described by the Y bits in T0/TDx; K (the low nibble of T0)
-// gives the historical-byte count. TCK is required when a non-T=0 protocol
-// is announced by a TD byte.
-inline bool ExtractAtrHistoricalBytes(std::span<const std::uint8_t> atr,
-                                     std::vector<std::uint8_t>& historicalBytes) {
-    historicalBytes.clear();
-    if (atr.size() < 2 || (atr[0] != 0x3B && atr[0] != 0x3F)) return false;
-
-    std::size_t offset = 2;
-    std::uint8_t y = static_cast<std::uint8_t>(atr[1] >> 4);
-    const std::size_t historicalLength = atr[1] & 0x0F;
-    bool tckRequired = false;
-    for (std::size_t group = 0; y != 0; ++group) {
-        if (group >= 16) return false;
-        constexpr std::array<std::uint8_t, 3> kInterfaceByteMasks{0x01, 0x02, 0x04};
-        for (const std::uint8_t mask : kInterfaceByteMasks) {
-            if ((y & mask) != 0) {
-                if (offset >= atr.size()) return false;
-                ++offset;
-            }
-        }
-        if ((y & 0x08) != 0) {
-            if (offset >= atr.size()) return false;
-            const std::uint8_t td = atr[offset++];
-            if ((td & 0x0F) != 0) tckRequired = true;
-            y = static_cast<std::uint8_t>(td >> 4);
-        } else {
-            y = 0;
-        }
-    }
-
-    if (historicalLength > atr.size() - offset) return false;
-    historicalBytes.assign(atr.begin() + static_cast<std::ptrdiff_t>(offset),
-                           atr.begin() + static_cast<std::ptrdiff_t>(offset + historicalLength));
-    offset += historicalLength;
-
-    if (tckRequired) {
-        if (offset >= atr.size()) {
-            historicalBytes.clear();
-            return false;
-        }
-        std::uint8_t checksum = 0;
-        for (std::size_t i = 1; i <= offset; ++i) checksum ^= atr[i];
-        if (checksum != 0) {
-            historicalBytes.clear();
-            return false;
-        }
-        ++offset;
-    }
-    if (offset != atr.size()) {
-        historicalBytes.clear();
-        return false;
-    }
-    return true;
-}
-
 inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
@@ -333,25 +217,6 @@ inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
     payload.push_back(atsLength);
     payload.insert(payload.end(), atsResponseParameters.begin(), atsResponseParameters.end());
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
-}
-
-inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
-    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
-    std::span<const std::uint8_t> historicalBytes = {}) {
-    // Legacy PC/SC-only emulation profile. This profile is not used for PN532
-    // native targets because contact-card ATR bytes are not NFC ATS bytes.
-    constexpr std::array<std::uint8_t, 2> defaultAtqa{0x04, 0x00};
-    constexpr std::array<std::uint8_t, 4> defaultAts{0x75, 0x77, 0x81, 0x02};
-    if (historicalBytes.size() > 15) return {};
-    std::vector<std::uint8_t> ats(defaultAts.begin(), defaultAts.end());
-    ats.insert(ats.end(), historicalBytes.begin(), historicalBytes.end());
-    return TypeAActivatedNotificationForTarget(discoveryId, nfcid1, defaultAtqa, 0x20, ats);
-}
-
-inline std::vector<std::uint8_t> TypeAActivatedNotification(
-    std::span<const std::uint8_t> historicalBytes = {}) {
-    return TypeAActivatedNotificationForTarget(
-        kPcscDiscoveryId, kPcscNfcid1, historicalBytes);
 }
 
 inline std::vector<std::uint8_t> DeactivationNotification(std::uint8_t type,
