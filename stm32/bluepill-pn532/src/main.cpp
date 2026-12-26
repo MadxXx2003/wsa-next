@@ -7,11 +7,11 @@ Pn532Controller pn532;
 bool pn532Ready=false,targetPresent=false;
 Pn532Target lastTarget{};
 uint8_t missedPolls=0;
-uint32_t lastProbeAt=0,nextPollAt=0;
+uint32_t lastProbeAt=0,nextPollAt=0,nextHealthCheckAt=0;
 uint16_t txSequence=1;
 void SendCapabilities(uint16_t seq){const uint8_t p[]={1,1,0x07,0x00};Pn532Wire::Send(Serial,Pn532Wire::Type::Capabilities,seq,p,sizeof(p));}
 void SendDeviceInfo(uint16_t seq){
- uint32_t v=pn532.firmwareVersion();
+ const uint32_t v=pn532.firmwareVersion();
  const uint8_t p[]={static_cast<uint8_t>(pn532.ready()?0:1),static_cast<uint8_t>(v>>24),static_cast<uint8_t>(v>>16),static_cast<uint8_t>(v>>8),static_cast<uint8_t>(v)};
  Pn532Wire::Send(Serial,Pn532Wire::Type::DeviceInfo,seq,p,sizeof(p));
 }
@@ -30,7 +30,8 @@ void SendTarget(const Pn532Target&t){
 }
 void SendLost(){Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,nullptr,0);}
 void Probe(){
- pn532Ready=pn532.begin();lastProbeAt=millis();targetPresent=false;missedPolls=0;
+ pn532Ready=pn532.begin();lastProbeAt=millis();nextHealthCheckAt=lastProbeAt+2000;
+ targetPresent=false;lastTarget={};missedPolls=0;
  if(pn532Ready)SendDeviceInfo(txSequence++);
  else {const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,txSequence++,e,1);}
 }
@@ -72,7 +73,18 @@ void setup(){
 void loop(){
  Pn532Wire::Frame f;
  if(Pn532Wire::Receive(Serial,f))Handle(f);
- const uint32_t now=millis();
+ uint32_t now=millis();
+ if(pn532Ready&&static_cast<int32_t>(now-nextHealthCheckAt)>=0){
+  nextHealthCheckAt=now+2000;
+  if(!pn532.checkConnection()){
+   pn532Ready=false;lastProbeAt=now;
+   if(targetPresent)SendLost();
+   targetPresent=false;lastTarget={};missedPolls=0;
+   // Report the loss immediately; subsequent HELLOs also receive not-ready.
+   SendDeviceInfo(txSequence++);
+  }
+ }
+ now=millis();
  if(!pn532Ready&&static_cast<uint32_t>(now-lastProbeAt)>=3000)Probe();
  else if(pn532Ready&&static_cast<int32_t>(now-nextPollAt)>=0){PollCard();nextPollAt=millis()+100;}
 }
