@@ -121,7 +121,7 @@ private:
     std::atomic<std::uint8_t> mActivatedTargetId{0};
     std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
-        {0x01, {0x01}},       // CON_DEVICE_LIMIT: one synthetic target (read-only)
+        {0x01, {0x01}},       // CON_DEVICE_LIMIT: one native target (read-only)
         {0x08, {0x00}},       // PA_BAIL_OUT: NCI 1.0 default
     };
     std::atomic_bool mActivated{false};
