@@ -623,18 +623,35 @@ void PcscNfc::PollLoop() {
                         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                             "Native target metadata incomplete; withholding discovery");
                     } else if (!mTargetAnnounced.exchange(true)) {
-                        auto notification = WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
-                            WN::Nfc::Nci::kNfcDiscoveryId, uid, atqa, sak,
-                            WN::Nfc::Nci::kDiscoverNtfLast);
-                        if (!notification.empty()) {
-                            SendNci(std::move(notification));
+                        // Android NFA's DISCOVERY state first advances to
+                        // W4_ALL_DISCOVERIES on a MORE notification. It only
+                        // accepts host selection after a subsequent LAST.
+                        // Use a valid NFC-DEP/A preamble: Android's tag selector
+                        // skips NFC-DEP while selecting a reader-mode ISO-DEP tag,
+                        // and the manager does not count NFC-DEP in its tag count.
+                        constexpr std::array<std::uint8_t, 4> kFenceUid{
+                            0x08, 0x00, 0x00, 0x00};
+                        constexpr std::array<std::uint8_t, 2> kFenceAtqa{
+                            0x00, 0x04};
+                        auto moreNotification =
+                            WN::Nfc::Nci::TypeADiscoveryNotificationForNfcDepTarget(
+                                WN::Nfc::Nci::kNfcDiscoveryFenceId, kFenceUid,
+                                kFenceAtqa, 0x40,
+                                WN::Nfc::Nci::kDiscoverNtfMore);
+                        auto lastNotification =
+                            WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
+                                WN::Nfc::Nci::kNfcDiscoveryId, uid, atqa, sak,
+                                WN::Nfc::Nci::kDiscoverNtfLast);
+                        if (!moreNotification.empty() && !lastNotification.empty()) {
+                            SendNci(std::move(moreNotification));
+                            SendNci(std::move(lastNotification));
                             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                                "Announced one native NFC-A ISO-DEP target: UID=%zu ATS=%zu",
+                                                "Announced NFC-DEP MORE fence then one real NFC-A ISO-DEP LAST target: UID=%zu ATS=%zu",
                                                 uid.size(), ats.size());
                         } else {
                             mTargetAnnounced = false;
                             __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                                "Could not encode native NFC-A discovery notification");
+                                                "Could not encode NFC discovery preamble/target notifications");
                         }
                     }
                 } else if (discovery && !isoDepReady) {
