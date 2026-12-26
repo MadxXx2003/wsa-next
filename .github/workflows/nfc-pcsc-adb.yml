@@ -1,7 +1,7 @@
 name: NFC PC/SC ADB bridge
 on:
   push:
-    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware]
+    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware, nci-physical-reselect-experiment]
   pull_request:
     branches: [nfc-pcsc-adb-magisk]
   workflow_dispatch:
