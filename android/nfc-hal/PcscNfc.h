@@ -1,5 +1,5 @@
 // WSA-Next © 2026 Marek Wesołowski
-// Android HIDL 1.2 NFC HAL backed by the Windows PC/SC bridge.
+// Android HIDL 1.2 NFC HAL backed by the native PN532 reader bridge.
 #pragma once
 
 #include <android/hardware/nfc/1.2/INfc.h>
