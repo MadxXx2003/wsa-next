@@ -73,7 +73,9 @@ void setup() {
   Serial.println("[PN532] Calling begin()...");
   if (!nfc->begin()) Serial.println("[PN532] begin() FAILED");
   else Serial.println("[PN532] begin() returned; now sending GetFirmwareVersion.");
+#if !PN532_DIAG_UART
   scanI2c();
+#endif
   const uint32_t fw = nfc->getFirmwareVersion();
   printVersion(fw);
   if (!fw) {
