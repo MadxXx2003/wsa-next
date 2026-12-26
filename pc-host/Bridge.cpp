@@ -2,6 +2,7 @@
 #include <winsock2.h>
 #include <Windows.h>
 #include "Pcsc.h"
+#include "Pn532Serial.h"
 #include "Protocol.h"
 #include "Log.h"
 #include <algorithm>
@@ -124,6 +125,24 @@ std::vector<std::uint8_t> State(const Connection* card, LONG error) {
     if (!card && !absent && error != SCARD_S_SUCCESS) U32(payload, static_cast<std::uint32_t>(error));
     return payload;
 }
+std::vector<std::uint8_t> State(Pn532Serial& reader) {
+    reader.Pump();
+    const auto& target = reader.CurrentTarget();
+    const bool isoDep = target.present && (target.sak & 0x20) != 0;
+    std::vector<std::uint8_t> payload{
+        static_cast<std::uint8_t>(target.present ? 1 : 0),
+        static_cast<std::uint8_t>(isoDep ? 2 : 0),
+        0x00, 0x00,             // no PC/SC ATR; this is a native NFC-A target
+        0x01,                   // metadata extension version
+        static_cast<std::uint8_t>(target.uid.size())
+    };
+    payload.insert(payload.end(), target.uid.begin(), target.uid.end());
+    payload.push_back(target.atqa[0]);
+    payload.push_back(target.atqa[1]);
+    payload.push_back(target.sak);
+    payload.push_back(0x00);   // ATS length: not yet supplied by firmware
+    return payload;
+}
 void Refresh(std::unique_ptr<Connection>& card, LONG& error, std::uint64_t id, const char* reason) {
     const auto start = GetTickCount64();
     Log("PCSC", id, "reader scan begin reason=%s", reason);
@@ -162,7 +181,7 @@ void Refresh(std::unique_ptr<Connection>& card, LONG& error, std::uint64_t id, c
         card ? "opened" : "failed", static_cast<unsigned long>(error));
     if (!card && Absent(error)) error = SCARD_E_NO_SMARTCARD;
 }
-void Session(SOCKET socket, std::uint64_t id) {
+void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
     Decoder decoder;
     std::array<std::uint8_t, kBuf> buffer{};
     std::unique_ptr<Connection> card;
@@ -175,7 +194,7 @@ void Session(SOCKET socket, std::uint64_t id) {
     Log("SESSION", id, "started");
     std::vector<std::uint8_t> lastSentState;
     auto sendState = [&]() {
-        const auto payload = State(card.get(), error);
+        const auto payload = pn532Reader ? State(*pn532Reader) : State(card.get(), error);
         const bool changed = payload != lastSentState;
         if (changed) {
             Log("STATE", id, "host -> Android HAL: card=%s protocol=0x%02lX ATR=%zu error=0x%08lX",
@@ -222,9 +241,12 @@ void Session(SOCKET socket, std::uint64_t id) {
                     return;
                 }
                 greeted = true;
-                constexpr std::array<std::uint8_t, 4> hello{'P', 'C', 'S', 'C'};
+                constexpr std::array<std::uint8_t, 4> helloPcsc{'P', 'C', 'S', 'C'};
+                constexpr std::array<std::uint8_t, 4> helloPn532{'P', 'N', '3', '2'};
+                const auto& hello = pn532Reader ? helloPn532 : helloPcsc;
                 if (!SendFrame(socket, Type::Hello, hello, id)) { endReason = "HELLO response send failed"; return; }
-                Refresh(card, error, id, "HELLO");
+                if (pn532Reader) { pn532Reader->Pump(); Log("SERIAL", id, "PN532 serial backend connected"); }
+                else Refresh(card, error, id, "HELLO");
                 if (!sendState()) { endReason = "initial reader state send failed"; return; }
                 break;
             }
@@ -234,7 +256,8 @@ void Session(SOCKET socket, std::uint64_t id) {
                     Log("ERROR", id, "invalid READER_STATE request greeted=%d payload=%zu", greeted, frame->payload.size());
                     return;
                 }
-                Refresh(card, error, id, "reader-state request");
+                if (pn532Reader) pn532Reader->Pump();
+                else Refresh(card, error, id, "reader-state request");
                 if (!sendState()) { endReason = "reader state send failed"; return; }
                 break;
             case Type::ApduRequest: {
@@ -259,10 +282,23 @@ void Session(SOCKET socket, std::uint64_t id) {
                     Log("APDU", id, "#%llu first command hex: %s",
                         static_cast<unsigned long long>(number), commandHex.c_str());
                 }
-                Refresh(card, error, id, "before APDU");
+                if (pn532Reader) pn532Reader->Pump();
+                else Refresh(card, error, id, "before APDU");
                 TransmitResult result;
                 const auto transmitStart = GetTickCount64();
-                if (card) {
+                if (pn532Reader) {
+                    if (pn532Reader->CurrentTarget().present &&
+                        (pn532Reader->CurrentTarget().sak & 0x20) != 0) {
+                        const bool ok = pn532Reader->Exchange(frame->payload, result.response);
+                        result.error = ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED;
+                        Log(ok ? "APDU" : "ERROR", id,
+                            "#%llu PN532 InDataExchange %s response=%zu bytes",
+                            static_cast<unsigned long long>(number), ok ? "completed" : "failed",
+                            result.response.size());
+                    } else {
+                        result.error = SCARD_E_NO_SMARTCARD;
+                    }
+                } else if (card) {
                     std::vector<std::uint8_t> rewrittenCommand;
                     std::span<const std::uint8_t> command = frame->payload;
                     if (NeedsKnownSelectLeWorkaround(command)) {
@@ -564,11 +600,25 @@ int main(int argc, char** argv) {
     HostLog::Initialize(argc, argv);
     std::string adbPath;
     std::string adbSerial;
+    std::string pn532Port;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--adb") == 0 && i + 1 < argc) adbPath = argv[++i];
         else if (std::strncmp(argv[i], "--adb=", 6) == 0) adbPath = argv[i] + 6;
         else if (std::strcmp(argv[i], "--serial") == 0 && i + 1 < argc) adbSerial = argv[++i];
         else if (std::strncmp(argv[i], "--serial=", 9) == 0) adbSerial = argv[i] + 9;
+        else if (std::strcmp(argv[i], "--pn532") == 0 && i + 1 < argc) pn532Port = argv[++i];
+        else if (std::strncmp(argv[i], "--pn532=", 8) == 0) pn532Port = argv[i] + 8;
+    }
+    Pn532Serial pn532Reader;
+    Pn532Serial* activePn532 = nullptr;
+    if (!pn532Port.empty()) {
+        std::string serialError;
+        if (!pn532Reader.Open(pn532Port, serialError)) {
+            std::fprintf(stderr, "PN532 serial open failed (%s): %s\\n", pn532Port.c_str(), serialError.c_str());
+            return 2;
+        }
+        activePn532 = &pn532Reader;
+        std::fprintf(stdout, "PN532 serial backend ready on %s\\n", pn532Port.c_str());
     }
     std::thread adbThread;
     WSADATA data{};
@@ -596,7 +646,7 @@ int main(int argc, char** argv) {
     listener = server;
     SetConsoleCtrlHandler(Handler, TRUE);
     adbThread = std::thread(AdbSupervisor, adbPath, adbSerial);
-    Log("INFO", 0, "PC/SC bridge listening on 127.0.0.1:%u log-level=%s", kPort, HostLog::Name());
+    Log("INFO", 0, "%s bridge listening on 127.0.0.1:%u log-level=%s", activePn532 ? "PN532" : "PC/SC", kPort, HostLog::Name());
     Log("INFO", 0, "ADB command: adb reverse localabstract:nfc-pcsc tcp:%u", kPort);
     while (listener.load() != INVALID_SOCKET) {
         SOCKET client = accept(server, nullptr, nullptr);
@@ -607,7 +657,7 @@ int main(int argc, char** argv) {
         }
         const auto id = nextSession.fetch_add(1);
         Log("SESSION", id, "Android HAL connected");
-        Session(client, id);
+        Session(client, id, activePn532);
         shutdown(client, SD_BOTH);
         closesocket(client);
         Log("SESSION", id, "Android HAL disconnected");
@@ -615,6 +665,7 @@ int main(int argc, char** argv) {
     listener = INVALID_SOCKET;
     closesocket(server);
     WSACleanup();
+    if (activePn532) pn532Reader.Close();
     stopAdbSupervisor = true;
     if (adbThread.joinable()) adbThread.join();
     Log("INFO", 0, "bridge stopped");
