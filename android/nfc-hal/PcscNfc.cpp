@@ -1452,12 +1452,23 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             const std::uint8_t targetBit =
                 static_cast<std::uint8_t>(1u << requestedId);
-            if ((mTargetSleepingMask.load() & targetBit) != 0) {
+            const std::uint8_t sleepingMask = mTargetSleepingMask.load();
+            if (!IsDiscoveryEndpointSelectableAfterSleep(requestedId, sleepingMask)) {
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                    "Rejecting already-slept discovery endpoint id=%u",
-                                    requestedId);
+                                    "Rejecting already-slept synthetic endpoint id=%u mask=0x%02X",
+                                    requestedId, sleepingMask);
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
                 return;
+            }
+            if (physicalSelected && (sleepingMask & targetBit) != 0) {
+                // libnfc-nci can revisit the same live target after it has
+                // selected another discovery result to satisfy a different
+                // technology handle. Treat this explicit host selection as
+                // a new activation opportunity rather than returning 0xA1.
+                mTargetSleepingMask.fetch_and(static_cast<std::uint8_t>(~targetBit));
+                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                    "Re-arming sleeping live PN532 endpoint id=%u after explicit host reselection",
+                                    requestedId);
             }
             if (mActivated.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
