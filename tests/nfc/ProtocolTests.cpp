@@ -229,7 +229,7 @@ void NciNativeAtsValidation() {
 
 void NciDiscoveryPackets() {
     using namespace WN::Nfc::Nci;
-    const std::array<std::uint8_t, 2> atqa{0x00, 0x08};
+    const std::array<std::uint8_t, 2> atqa{0x00, 0x04};
     const std::vector<std::uint8_t> uid{0x4F, 0x80, 0x69, 0x30};
     const std::array<std::uint8_t, 9> ats{
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
@@ -246,6 +246,8 @@ void NciDiscoveryPackets() {
     CHECK(decoy.back() == kDiscoverNtfMore);
     CHECK(physical.back() == kDiscoverNtfLast);
     CHECK(!std::equal(kDecoyNfcid1.begin(), kDecoyNfcid1.end(), uid.begin(), uid.end()));
+    CHECK(kDecoyAtqa != atqa);
+    CHECK(!std::equal(kDecoyAts.begin(), kDecoyAts.end(), ats.begin(), ats.end()));
     CHECK(IsValidAtsResponseParameters(kDecoyAts));
 
     const auto decoyActivation = TypeAActivatedNotificationForTarget(
