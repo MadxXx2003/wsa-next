@@ -18,20 +18,33 @@ bool Pn532Controller::begin(){
  ready_=true; return true;
 }
 bool Pn532Controller::pollTypeA(Pn532Target& target,uint16_t timeoutMs){
+ (void)timeoutMs;
  target={}; if(!ready_) return false;
- uint8_t uid[10]{}; uint8_t uidLength=0;
- if(!nfc_.readPassiveTargetID(PN532_MIFARE_ISO14443A,uid,&uidLength,timeoutMs)) return false;
- const uint8_t responseUidLength=pn532_packetbuffer[12];
- if(pn532_packetbuffer[7]!=1 || responseUidLength!=uidLength ||
-    (uidLength!=4 && uidLength!=7)) return false;
+ // inListPassiveTarget reads the complete PN532 response into the public
+ // packet buffer (readPassiveTargetID only reads 20 bytes and truncates ATS).
+ // Activation retries are set to zero in begin(), so a no-card result should
+ // return promptly even though this Adafruit helper has a generous timeout.
+ if(!nfc_.inListPassiveTarget()) return false;
+ const uint8_t frameLength=pn532_packetbuffer[3];
+ if(pn532_packetbuffer[7]!=1) return false;
+ const uint8_t uidLength=pn532_packetbuffer[12];
+ if(uidLength!=4 && uidLength!=7 && uidLength!=10) return false;
+ const size_t uidEnd=13u+uidLength;
+ const size_t dataEnd=static_cast<size_t>(frameLength)+4u;
+ if(uidEnd>dataEnd) return false;
  target.uidLength=uidLength;
- for(uint8_t i=0;i<uidLength;++i){
-  target.uid[i]=uid[i];
-  if(pn532_packetbuffer[13+i]!=uid[i]){target={};return false;}
- }
- target.atqa[0]=pn532_packetbuffer[9];
- target.atqa[1]=pn532_packetbuffer[10];
+ for(uint8_t i=0;i<uidLength;++i) target.uid[i]=pn532_packetbuffer[13+i];
+ target.atqa[0]=pn532_packetbuffer[9]; target.atqa[1]=pn532_packetbuffer[10];
  target.sak=pn532_packetbuffer[11];
+ // For ISO-DEP cards the optional trailing field is TL followed by ATS bytes.
+ // NCI wants the ATS response parameters beginning at T0, without TL.
+ if((target.sak&0x20)!=0 && uidEnd<dataEnd){
+  const uint8_t tl=pn532_packetbuffer[uidEnd];
+  if(tl>=2 && tl<=21 && uidEnd+tl<=dataEnd){
+   target.atsLength=static_cast<uint8_t>(tl-1);
+   for(uint8_t i=0;i<target.atsLength;++i) target.ats[i]=pn532_packetbuffer[uidEnd+1+i];
+  }
+ }
  return true;
 }
 bool Pn532Controller::exchangeApdu(const uint8_t* command,uint8_t commandLength,
