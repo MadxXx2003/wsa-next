@@ -14,7 +14,9 @@ bool Pn532Controller::begin(){
  firmwareVersion_=nfc_.getFirmwareVersion();
  if(!firmwareVersion_) return false;
  if(!nfc_.SAMConfig()){firmwareVersion_=0;return false;}
- if(!nfc_.setPassiveActivationRetries(0x00)){firmwareVersion_=0;return false;}
+ // Keep initialization identical to the known-good hardware diagnostic.
+ // The optional RFConfiguration retry setting is deliberately omitted:
+ // failure of that extra command must not mark a responding PN532 offline.
  ready_=true; return true;
 }
 bool Pn532Controller::checkConnection(){
