@@ -183,14 +183,6 @@ inline std::vector<std::uint8_t> ConnectionCreditsNotification(
 
 inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
-    std::uint8_t notificationType) {
-    constexpr std::array<std::uint8_t, 2> defaultAtqa{0x04, 0x00};
-    return TypeADiscoveryNotificationForTarget(discoveryId, nfcid1, defaultAtqa, 0x20,
-                                                notificationType);
-}
-
-inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
-    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
     std::uint8_t notificationType) {
     if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10 || (sak & 0x20) == 0) return {};
@@ -204,6 +196,14 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     payload.push_back(sak);
     payload.push_back(notificationType);
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+}
+
+inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+    std::uint8_t notificationType) {
+    constexpr std::array<std::uint8_t, 2> defaultAtqa{0x04, 0x00};
+    return TypeADiscoveryNotificationForTarget(discoveryId, nfcid1, defaultAtqa, 0x20,
+                                                notificationType);
 }
 
 inline std::array<std::vector<std::uint8_t>, 2> TypeASingleDiscoveryNotificationSequenceForTarget(
@@ -308,6 +308,7 @@ inline bool ExtractAtrHistoricalBytes(std::span<const std::uint8_t> atr,
 
 inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+    std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
     std::span<const std::uint8_t> historicalBytes = {}) {
     // NCI carries the RATS response parameters starting at T0; ATS TL is not
     // included. These fixed ATS bytes describe FSCI=5, all three interface
@@ -328,12 +329,12 @@ inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
         kMaxDataPacketPayload,
         0x01,                         // initial credits
         static_cast<std::uint8_t>(5 + nfcid1.size()),
-        0x04, 0x00,                   // SENS_RES
+        atqa[0], atqa[1],             // actual SENS_RES (ATQA)
         static_cast<std::uint8_t>(nfcid1.size())
     };
     payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
     payload.push_back(0x01);         // SEL_RES length
-    payload.push_back(0x20);         // SEL_RES: ISO-DEP capable
+    payload.push_back(sak);          // actual SEL_RES (SAK)
     payload.push_back(0x00);         // data exchange RF technology/mode: NFC-A poll
     payload.push_back(0x00);         // TX bit rate: 106 kbit/s
     payload.push_back(0x00);         // RX bit rate: 106 kbit/s
@@ -345,6 +346,14 @@ inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
     payload.push_back(0x02);         // TC(1): CID supported, NAD not supported
     payload.insert(payload.end(), historicalBytes.begin(), historicalBytes.end());
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
+}
+
+inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+    std::span<const std::uint8_t> historicalBytes = {}) {
+    constexpr std::array<std::uint8_t, 2> defaultAtqa{0x04, 0x00};
+    return TypeAActivatedNotificationForTarget(discoveryId, nfcid1, defaultAtqa, 0x20,
+                                                historicalBytes);
 }
 
 inline std::vector<std::uint8_t> TypeAActivatedNotification(
