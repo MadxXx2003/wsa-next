@@ -59,21 +59,45 @@ constexpr std::uint8_t kAndroidOid = 0x0C;
 constexpr std::uint8_t kAndroidGetCaps = 0x00;
 
 bool DecodeReaderState(const Frame& frame, bool& ready,
-                       std::vector<std::uint8_t>& atr) {
+                       std::vector<std::uint8_t>& atr,
+                       std::vector<std::uint8_t>& uid,
+                       std::array<std::uint8_t, 2>& atqa,
+                       std::uint8_t& sak,
+                       std::vector<std::uint8_t>& ats) {
     if (frame.type != Type::ReaderState || frame.payload.size() < 4) return false;
     const std::uint8_t state = frame.payload[0];
     if (state > 2) return false;
     const std::size_t atrLength =
         (static_cast<std::size_t>(frame.payload[2]) << 8) | frame.payload[3];
-    const std::size_t expected = 4 + atrLength + (state == 2 ? 4 : 0);
-    if (frame.payload.size() != expected) return false;
-
+    const std::size_t base = 4 + atrLength;
+    if (base > frame.payload.size()) return false;
+    const bool hasError = state == 2 && frame.payload.size() == base + 4;
+    if (state == 2 && hasError) return false;
+    uid.clear(); ats.clear(); atqa = {}; sak = 0;
+    if (frame.payload.size() != base) {
+        // Versioned NFC-A extension: version, UID length, UID, ATQA[2], SAK,
+        // ATS length, ATS bytes. PC/SC frames remain the original format.
+        if (frame.payload.size() < base + 7 || frame.payload[base] != 1) return false;
+        const std::size_t uidLength = frame.payload[base + 1];
+        if ((uidLength != 0 && uidLength != 4 && uidLength != 7 && uidLength != 10) ||
+            frame.payload.size() < base + 2 + uidLength + 4) return false;
+        std::size_t off = base + 2;
+        uid.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
+                   frame.payload.begin() + static_cast<std::ptrdiff_t>(off + uidLength));
+        off += uidLength;
+        atqa[0] = frame.payload[off++];
+        atqa[1] = frame.payload[off++];
+        sak = frame.payload[off++];
+        const std::size_t atsLength = frame.payload[off++];
+        if (frame.payload.size() != off + atsLength) return false;
+        ats.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off), frame.payload.end());
+    } else if (state == 2) {
+        return false;
+    }
     ready = state == 1;
     atr.clear();
-    if (ready) {
-        atr.assign(frame.payload.begin() + 4,
-                   frame.payload.begin() + static_cast<std::ptrdiff_t>(4 + atrLength));
-    }
+    if (ready && atrLength) atr.assign(frame.payload.begin() + 4,
+        frame.payload.begin() + static_cast<std::ptrdiff_t>(base));
     return true;
 }
 
@@ -310,9 +334,12 @@ bool PcscNfc::StartBridge() {
 
     const std::array<std::uint8_t, 0> empty{};
     Frame frame;
-    constexpr std::array<std::uint8_t, 4> expectedHello{'P','C','S','C'};
+    constexpr std::array<std::uint8_t, 4> expectedHelloPcsc{'P','C','S','C'};
+    constexpr std::array<std::uint8_t, 4> expectedHelloPn532{'P','N','3','2'};
     bool cardReady = false;
-    std::vector<std::uint8_t> cardAtr;
+    std::vector<std::uint8_t> cardAtr, cardUid, cardAts;
+    std::array<std::uint8_t, 2> cardAtqa{};
+    std::uint8_t cardSak = 0;
 
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "BRIDGE[4] sending HELLO");
     if (!SendFrameLocked(Type::Hello, empty)) {
@@ -332,8 +359,9 @@ bool PcscNfc::StartBridge() {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "BRIDGE[5] received frame type=%u payload=%zu",
                         static_cast<unsigned>(frame.type), frame.payload.size());
-    if (frame.type != Type::Hello || frame.payload.size() != expectedHello.size() ||
-        !std::equal(frame.payload.begin(), frame.payload.end(), expectedHello.begin())) {
+    if (frame.type != Type::Hello || frame.payload.size() != expectedHelloPcsc.size() ||
+        (!std::equal(frame.payload.begin(), frame.payload.end(), expectedHelloPcsc.begin()) &&
+         !std::equal(frame.payload.begin(), frame.payload.end(), expectedHelloPn532.begin()))) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                             "BRIDGE[5] invalid host HELLO: type=%u payload=%zu",
                             static_cast<unsigned>(frame.type), frame.payload.size());
@@ -348,7 +376,7 @@ bool PcscNfc::StartBridge() {
         DropBridgeLocked();
         return false;
     }
-    if (!DecodeReaderState(frame, cardReady, cardAtr)) {
+    if (!DecodeReaderState(frame, cardReady, cardAtr, cardUid, cardAtqa, cardSak, cardAts)) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                             "BRIDGE[6] invalid reader-state frame: type=%u payload=%zu",
                             static_cast<unsigned>(frame.type), frame.payload.size());
@@ -361,10 +389,12 @@ bool PcscNfc::StartBridge() {
     {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         mCardAtr = std::move(cardAtr);
+        mCardUid = std::move(cardUid); mCardAtqa = cardAtqa; mCardSak = cardSak; mCardAts = std::move(cardAts);
+        mCardIsoDep = mCardUid.empty() || ((mCardSak & 0x20) != 0);
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "BRIDGE[7] handshake complete; card=%s ATR=%zu bytes",
-                        mCardReady ? "present" : "absent", atrSize);
+                        "BRIDGE[7] handshake complete; card=%s ATR=%zu UID=%zu SAK=0x%02X",
+                        mCardReady ? "present" : "absent", atrSize, mCardUid.size(), mCardSak);
     return true;
 }
 void PcscNfc::DropBridgeLocked() {
@@ -376,7 +406,7 @@ void PcscNfc::DropBridgeLocked() {
     mCardReady = false;
     {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
-        mCardAtr.clear();
+        mCardAtr.clear(); mCardUid.clear(); mCardAtqa = {}; mCardSak = 0; mCardAts.clear(); mCardIsoDep = false;
     }
 }
 
@@ -388,16 +418,18 @@ void PcscNfc::StopBridge() {
 bool PcscNfc::PollReaderStateLocked(bool& ready) {
     const std::array<std::uint8_t, 0> empty{};
     Frame frame;
-    std::vector<std::uint8_t> atr;
+    std::vector<std::uint8_t> atr, uid, ats;
+    std::array<std::uint8_t, 2> atqa{};
+    std::uint8_t sak = 0;
     if (!SendFrameLocked(Type::ReaderState, empty) ||
-        !ReceiveFrameLocked(frame, 2000) || !DecodeReaderState(frame, ready, atr)) {
-        ready = false;
-        DropBridgeLocked();
-        return false;
+        !ReceiveFrameLocked(frame, 2000) || !DecodeReaderState(frame, ready, atr, uid, atqa, sak, ats)) {
+        ready = false; DropBridgeLocked(); return false;
     }
     {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
-        mCardAtr = std::move(atr);
+        mCardAtr = std::move(atr); mCardUid = std::move(uid); mCardAtqa = atqa;
+        mCardSak = sak; mCardAts = std::move(ats);
+        mCardIsoDep = mCardUid.empty() || ((mCardSak & 0x20) != 0);
     }
     return true;
 }
