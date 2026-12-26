@@ -526,9 +526,24 @@ void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
     }
 }
 
+void PcscNfc::InvalidateApduSession() {
+    // Bump first: an APDU already in ExchangeApdu() will be discarded when it
+    // returns, even if Android has activated another target in the meantime.
+    mActivationEpoch.fetch_add(1);
+    {
+        std::lock_guard<std::mutex> stateLock(mStateMutex);
+        mPendingData.Reset();
+    }
+    {
+        std::lock_guard<std::mutex> queueLock(mApduQueueMutex);
+        mApduQueue.clear();
+    }
+}
+
 void PcscNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
     mActivated = false;
     mActivatedTargetId = 0;
+    InvalidateApduSession();
     SendNci(WN::Nfc::Nci::DeactivationNotification(type, reason));
 }
 
@@ -1417,7 +1432,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
 
-            SendNci(StatusResponse(kRfGroup, packet.opcode));
             std::vector<std::uint8_t> uid, ats;
             std::array<std::uint8_t, 2> atqa{};
             std::uint8_t sak = 0;
@@ -1444,6 +1458,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
                 return;
             }
+            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            InvalidateApduSession();
             mActivatedTargetId = WN::Nfc::Nci::kNfcDiscoveryId;
             mActivated = true;
             SendNci(activation);
@@ -1495,7 +1511,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 mTargetAnnounced = false;
                 mTargetSleepingMask = 0;
             }
-            if (wasActivated) SendDeactivation(type, 0x00);
+            if (wasActivated) {
+                SendDeactivation(type, 0x00);
+            } else if (type == 0x00) {
+                InvalidateApduSession();
+            }
             return;
         }
         default:
@@ -1562,7 +1582,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
 
 void PcscNfc::HandleData(const PacketView& packet) {
     using namespace WN::Nfc::Nci;
-    if (!mActivated.load() || packet.groupOrConnection != 0) {
+    const auto activationEpoch = mActivationEpoch.load();
+    if (!mActivated.load() || packet.groupOrConnection != 0 ||
+        activationEpoch != mActivationEpoch.load()) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                             "NCI DATA ignored: activated=%u conn=%u payload=%zu",
                             mActivated.load() ? 1u : 0u,
@@ -1607,7 +1629,7 @@ void PcscNfc::HandleData(const PacketView& packet) {
         std::lock_guard<std::mutex> lock(mApduQueueMutex);
         constexpr std::size_t kMaxQueuedApdus = 32;
         if (!mStopApdu.load() && mApduQueue.size() < kMaxQueuedApdus) {
-            mApduQueue.emplace_back(std::move(apdu));
+            mApduQueue.emplace_back(ApduWorkItem{std::move(apdu), activationEpoch});
             queued = true;
         }
     }
@@ -1623,25 +1645,29 @@ void PcscNfc::HandleData(const PacketView& packet) {
 
 void PcscNfc::ApduLoop() {
     while (true) {
-        std::vector<std::uint8_t> apdu;
+        ApduWorkItem work;
         {
             std::unique_lock<std::mutex> lock(mApduQueueMutex);
             mApduQueueCondition.wait(lock, [this] {
                 return mStopApdu.load() || !mApduQueue.empty();
             });
             if (mStopApdu.load()) return;
-            apdu = std::move(mApduQueue.front());
+            work = std::move(mApduQueue.front());
             mApduQueue.pop_front();
         }
 
         std::vector<std::uint8_t> response;
-        if (!ExchangeApdu(apdu, response)) {
+        if (!ExchangeApdu(work.command, response)) {
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                 "APDU worker returning 6F00: command=%zu bytes",
-                                apdu.size());
+                                work.command.size());
             response = {0x6F, 0x00};
         }
-        if (mStopApdu.load() || !mActivated.load()) continue;
+
+        // Never deliver a response from a previous RF activation into a new
+        // connection that happens to reuse NCI connection ID zero.
+        if (mStopApdu.load() || !mActivated.load() ||
+            work.activationEpoch != mActivationEpoch.load()) continue;
 
         for (auto& fragment : WN::Nfc::Nci::FragmentData(response, 0)) {
             SendNci(std::move(fragment));
