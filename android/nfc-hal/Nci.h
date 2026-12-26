@@ -184,21 +184,35 @@ inline std::vector<std::uint8_t> ConnectionCreditsNotification(
 inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
     std::uint8_t notificationType) {
-    if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10) return {};
+    constexpr std::array<std::uint8_t, 2> defaultAtqa{0x04, 0x00};
+    return TypeADiscoveryNotificationForTarget(discoveryId, nfcid1, defaultAtqa, 0x20,
+                                                notificationType);
+}
+
+inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+    std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
+    std::uint8_t notificationType) {
+    if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10 || (sak & 0x20) == 0) return {};
     const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
     std::vector<std::uint8_t> payload{
-        discoveryId,                  // RF discovery ID
-        kProtocolIsoDep,              // RF protocol
-        kRfTechModePollA,             // NFC-A passive poll technology/mode
-        techParamsLength,
-        0x04, 0x00,                   // SENS_RES
-        static_cast<std::uint8_t>(nfcid1.size())
+        discoveryId, kProtocolIsoDep, kRfTechModePollA, techParamsLength,
+        atqa[0], atqa[1], static_cast<std::uint8_t>(nfcid1.size())
     };
     payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
-    payload.push_back(0x01);         // SEL_RES length
-    payload.push_back(0x20);         // SAK: ISO-DEP capable
+    payload.push_back(0x01);
+    payload.push_back(sak);
     payload.push_back(notificationType);
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+}
+
+inline std::array<std::vector<std::uint8_t>, 2> TypeASingleDiscoveryNotificationSequenceForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> uid,
+    std::span<const std::uint8_t, 2> atqa, std::uint8_t sak) {
+    return {
+        TypeADiscoveryNotificationForTarget(discoveryId, uid, atqa, sak, kDiscoverNtfMore),
+        TypeADiscoveryNotificationForTarget(discoveryId, uid, atqa, sak, kDiscoverNtfLast)
+    };
 }
 
 inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
