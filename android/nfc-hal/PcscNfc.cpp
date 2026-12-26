@@ -461,7 +461,7 @@ bool PcscNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::
     std::lock_guard<std::mutex> lock(mBridgeMutex);
     if (!SendFrameLocked(Type::ApduRequest, apdu)) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "PC/SC APDU request could not be sent: command=%zu bytes",
+                            "Reader bridge APDU request could not be sent: command=%zu bytes",
                             apdu.size());
         DropBridgeLocked();
         return false;
@@ -470,34 +470,34 @@ bool PcscNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::
     Frame frame;
     if (!ReceiveFrameLocked(frame, 2000)) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "PC/SC APDU response timed out or bridge disconnected");
+                            "Reader bridge APDU response timed out or disconnected");
         DropBridgeLocked();
         return false;
     }
     if (frame.type != Type::ApduResponse || frame.payload.size() < 4) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "Invalid PC/SC APDU response: frame_type=%u payload=%zu bytes",
+                            "Invalid reader bridge APDU response: frame_type=%u payload=%zu bytes",
                             static_cast<unsigned>(frame.type), frame.payload.size());
         DropBridgeLocked();
         return false;
     }
-    const std::uint32_t pcscStatus = ReadU32(frame.payload);
-    if (pcscStatus != 0) {
+    const std::uint32_t bridgeStatus = ReadU32(frame.payload);
+    if (bridgeStatus != 0) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                            "PC/SC APDU exchange failed: status=0x%08X response=%zu bytes",
-                            pcscStatus, frame.payload.size() - 4);
+                            "Reader bridge APDU exchange failed: status=0x%08X response=%zu bytes",
+                            bridgeStatus, frame.payload.size() - 4);
         return false;
     }
     response.assign(frame.payload.begin() + 4, frame.payload.end());
     if (response.size() >= 2) {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "PC/SC APDU exchange completed: command=%zu bytes response=%zu bytes SW=%02X%02X",
+                            "Reader bridge APDU exchange completed: command=%zu bytes response=%zu bytes SW=%02X%02X",
                             apdu.size(), response.size(),
                             static_cast<unsigned>(response[response.size() - 2]),
                             static_cast<unsigned>(response.back()));
     } else {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                            "PC/SC APDU exchange returned a short response: command=%zu bytes response=%zu bytes",
+                            "Reader bridge APDU exchange returned a short response: command=%zu bytes response=%zu bytes",
                             apdu.size(), response.size());
     }
     return !response.empty();
@@ -715,10 +715,10 @@ bool PcscNfc::StopSession(bool notifyClient) {
     // Close/shutdown the transport before joining workers. Bounded receives let
     // an in-flight bridge read unwind instead of making close() wait forever.
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "session cleanup: stopping PC/SC bridge");
+                        "session cleanup: stopping reader bridge");
     StopBridge();
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "session cleanup: PC/SC bridge stopped");
+                        "session cleanup: reader bridge stopped");
 
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "session cleanup: waiting for poll thread");
@@ -852,7 +852,7 @@ NfcStatus PcscNfc::OpenSession(
             mApduQueue.clear();
         }
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                            "open retry on active virtual NFCC; preserving PC/SC bridge and rebinding HIDL callback");
+                            "open retry on active virtual NFCC; preserving reader bridge and rebinding HIDL callback");
         if (!SendEventAsync(clientCallback, clientCallback11,
                             NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
             {
@@ -973,7 +973,7 @@ android::hardware::Return<NfcStatus> PcscNfc::closeForPowerOffCase() {
 
 android::hardware::Return<NfcStatus> PcscNfc::coreInitialized(
     const hidl_vec<std::uint8_t>& data) {
-    (void)data;  // The synthetic NCI controller has no vendor firmware payload.
+    (void)data;  // The software NCI controller has no vendor firmware payload.
     std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "HIDL coreInitialized() BEGIN");
     if (!IsOpened()) {
@@ -1094,8 +1094,8 @@ android::hardware::Return<NfcStatus> PcscNfc::powerCycle() {
         std::lock_guard<std::mutex> lock(mApduQueueMutex);
         mApduQueue.clear();
     }
-    // A virtual power cycle resets NFCC protocol state, not the Windows PC/SC
-    // transport. The framework will issue CORE_RESET/CORE_INIT again.
+    // A virtual power cycle resets NFCC protocol state, not the physical PN532.
+    // The framework will issue CORE_RESET/CORE_INIT again.
     mDiscoveryActive = false;
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
