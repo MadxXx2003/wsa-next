@@ -24,7 +24,7 @@ Without `--pn532 COMx`, the bridge retains its PC/SC behavior.
 - Android NCI discovery/activation uses those physical values rather than the old fixed synthetic UID/ATQA/SAK.
 - NCI DATA APDUs are sent to the Blue Pill and exchanged with PN532 `InDataExchange`.
 - Current Adafruit PN532 library buffer limits one command APDU to 62 bytes. The HAL advertises that limit.
-- Complete ATS extraction is not yet implemented. The PN532 backend reports no ATS, and the HAL does not substitute PC/SC ATR historical bytes or invent an ATS for native PN532 cards.
+- ATS response parameters are forwarded when the PN532 includes them in InListPassiveTarget. The HAL does not substitute PC/SC ATR historical bytes or invent an ATS for native PN532 cards.
 - Extended/large APDU chaining and full ATS extraction remain follow-up work.
 
 The `tools/pn532/monitor.py` diagnostic tool and the bridge must not be open on the COM port at the same time.
