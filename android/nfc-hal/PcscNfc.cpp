@@ -1643,21 +1643,12 @@ void PcscNfc::HandleData(const PacketView& packet) {
     // this packet has been received and the receive buffer is reusable.
     SendNci(ConnectionCreditsNotification(packet.groupOrConnection, 1));
 
-    // The decoy is selectable but never forwards APDUs to the physical card.
-    if (mActivatedTargetId.load() == WN::Nfc::Nci::kDecoyDiscoveryId) {
-        const std::vector<std::uint8_t> failure{0x6F, 0x00};
-        for (auto& fragment : WN::Nfc::Nci::FragmentData(
-                 failure, packet.groupOrConnection)) {
-            SendNci(std::move(fragment));
-        }
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "Decoy endpoint returned 6F00; APDU was not forwarded to the physical card");
-        return;
-    }
-    if (mActivatedTargetId.load() != WN::Nfc::Nci::kPhysicalDiscoveryId) {
+    const std::uint8_t activeId = mActivatedTargetId.load();
+    if (activeId != WN::Nfc::Nci::kDecoyDiscoveryId &&
+        activeId != WN::Nfc::Nci::kPhysicalDiscoveryId) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                             "NCI DATA ignored for unknown discovery endpoint id=%u",
-                            mActivatedTargetId.load());
+                            activeId);
         return;
     }
 
@@ -1681,6 +1672,19 @@ void PcscNfc::HandleData(const PacketView& packet) {
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "NCI DATA APDU reassembled: bytes=%zu", apdu.size());
+
+    // The decoy is selectable but never forwards APDUs to the physical card.
+    // Reply only after a complete chained APDU has been reassembled.
+    if (activeId == WN::Nfc::Nci::kDecoyDiscoveryId) {
+        const std::vector<std::uint8_t> failure{0x6F, 0x00};
+        for (auto& fragment : WN::Nfc::Nci::FragmentData(
+                 failure, packet.groupOrConnection)) {
+            SendNci(std::move(fragment));
+        }
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                            "Decoy endpoint returned 6F00; APDU was not forwarded to the physical card");
+        return;
+    }
 
     bool queued = false;
     {
