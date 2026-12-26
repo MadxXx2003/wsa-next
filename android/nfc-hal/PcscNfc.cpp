@@ -579,7 +579,7 @@ void PcscNfc::PollLoop() {
                         }
                         if (!uid.empty()) {
                             auto notifications = WN::Nfc::Nci::TypeASingleDiscoveryNotificationSequenceForTarget(
-                                kPcscDiscoveryId, uid, atqa, sak);
+                                WN::Nfc::Nci::kPcscDiscoveryId, uid, atqa, sak);
                             for (auto& notification : notifications) SendNci(std::move(notification));
                         } else {
                             auto notifications = mDualTargetMode.load()
