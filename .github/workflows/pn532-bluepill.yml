@@ -1,0 +1,39 @@
+name: Blue Pill PN532 firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - pn532-bluepill-firmware
+    paths:
+      - "stm32/bluepill-pn532/**"
+      - ".github/workflows/pn532-bluepill.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+
+      - name: Build firmware
+        working-directory: stm32/bluepill-pn532
+        run: pio run
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluepill-pn532-firmware
+          path: stm32/bluepill-pn532/.pio/build/bluepill_f103c8/firmware.bin
+          if-no-files-found: error
