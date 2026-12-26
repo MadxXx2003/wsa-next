@@ -18,13 +18,12 @@ bool Pn532Controller::begin(){
  ready_=true; return true;
 }
 bool Pn532Controller::pollTypeA(Pn532Target& target,uint16_t timeoutMs){
- (void)timeoutMs;
  target={}; if(!ready_) return false;
  // inListPassiveTarget reads the complete PN532 response into the public
  // packet buffer (readPassiveTargetID only reads 20 bytes and truncates ATS).
  // Activation retries are set to zero in begin(), so a no-card result should
  // return promptly even though this Adafruit helper has a generous timeout.
- if(!nfc_.inListPassiveTarget()) return false;
+ if(!nfc_.inListPassiveTarget(timeoutMs)) return false;
  const uint8_t frameLength=pn532_packetbuffer[3];
  if(pn532_packetbuffer[7]!=1) return false;
  const uint8_t uidLength=pn532_packetbuffer[12];
