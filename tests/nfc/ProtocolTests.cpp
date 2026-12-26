@@ -175,25 +175,25 @@ void NciInitializationPackets() {
 
 void NciIsoDepHostSelection() {
     using namespace WN::Nfc::Nci;
-    const std::vector<std::uint8_t> nativeTarget{
-        kNfcDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep
-    };
-    CHECK(IsIsoDepPollSelection(nativeTarget));
-    CHECK(IsIsoDepPollSelection(nativeTarget, kNfcDiscoveryId));
-
-    const std::vector<std::uint8_t> wrongId{0x02, kProtocolIsoDep, kRfInterfaceIsoDep};
-    CHECK(!IsIsoDepPollSelection(wrongId));
-    CHECK(!IsIsoDepPollSelection(nativeTarget, 0x02));
-    const std::vector<std::uint8_t> wrongInterface{kNfcDiscoveryId, kProtocolIsoDep, 0x01};
-    CHECK(!IsIsoDepPollSelection(wrongInterface));
-    const std::vector<std::uint8_t> wrongProtocol{kNfcDiscoveryId, 0x01, kRfInterfaceIsoDep};
-    CHECK(!IsIsoDepPollSelection(wrongProtocol));
-    const std::vector<std::uint8_t> shortPayload{kNfcDiscoveryId, kProtocolIsoDep};
-    CHECK(!IsIsoDepPollSelection(shortPayload));
+    const std::vector<std::uint8_t> decoy{
+        kDecoyDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep};
+    const std::vector<std::uint8_t> physical{
+        kPhysicalDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep};
+    CHECK(IsIsoDepPollSelection(decoy, kDecoyDiscoveryId));
+    CHECK(IsIsoDepPollSelection(physical, kPhysicalDiscoveryId));
+    CHECK(!IsIsoDepPollSelection(decoy, kPhysicalDiscoveryId));
+    CHECK(!IsIsoDepPollSelection(physical, kDecoyDiscoveryId));
+    const std::vector<std::uint8_t> wrongId{0x03, kProtocolIsoDep, kRfInterfaceIsoDep};
+    CHECK(!IsIsoDepPollSelection(wrongId, kDecoyDiscoveryId));
+    const std::vector<std::uint8_t> wrongInterface{kPhysicalDiscoveryId, kProtocolIsoDep, 0x01};
+    CHECK(!IsIsoDepPollSelection(wrongInterface, kPhysicalDiscoveryId));
+    const std::vector<std::uint8_t> wrongProtocol{kPhysicalDiscoveryId, 0x01, kRfInterfaceIsoDep};
+    CHECK(!IsIsoDepPollSelection(wrongProtocol, kPhysicalDiscoveryId));
+    const std::vector<std::uint8_t> shortPayload{kPhysicalDiscoveryId, kProtocolIsoDep};
+    CHECK(!IsIsoDepPollSelection(shortPayload, kPhysicalDiscoveryId));
     const std::vector<std::uint8_t> longPayload{
-        kNfcDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep, 0x00
-    };
-    CHECK(!IsIsoDepPollSelection(longPayload));
+        kPhysicalDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep, 0x00};
+    CHECK(!IsIsoDepPollSelection(longPayload, kPhysicalDiscoveryId));
 }
 
 void NciNativeAtsValidation() {
@@ -219,64 +219,48 @@ void NciNativeAtsValidation() {
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44
     };
     CHECK(TypeAActivatedNotificationForTarget(
-        kNfcDiscoveryId, uid, atqa, 0x20, ats) == activated);
+        kPhysicalDiscoveryId, uid, atqa, 0x20, ats) == activated);
     CHECK(TypeAActivatedNotificationForTarget(
-        kNfcDiscoveryId, uid, atqa, 0x20, truncated).empty());
+        kPhysicalDiscoveryId, uid, atqa, 0x20, truncated).empty());
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeAActivatedNotificationForTarget(
-        kNfcDiscoveryId, invalidUid, atqa, 0x20, ats).empty());
+        kPhysicalDiscoveryId, invalidUid, atqa, 0x20, ats).empty());
 }
 
 void NciDiscoveryPackets() {
     using namespace WN::Nfc::Nci;
     const std::array<std::uint8_t, 2> atqa{0x00, 0x08};
     const std::vector<std::uint8_t> uid{0x4F, 0x80, 0x69, 0x30};
-    const std::vector<std::uint8_t> oneNativeTarget{
-        0x61, 0x03, 0x0E,
-        0x01, 0x04, 0x00, 0x09, 0x00, 0x08, 0x04,
-        0x4F, 0x80, 0x69, 0x30, 0x01, 0x20, 0x00
-    };
-    const auto notification = TypeADiscoveryNotificationForTarget(
-        kNfcDiscoveryId, uid, atqa, 0x20, kDiscoverNtfLast);
-    CHECK(notification == oneNativeTarget);
-    CHECK(notification[3] == kNfcDiscoveryId);
-    CHECK(notification[4] == kProtocolIsoDep);
-    CHECK(notification.back() == kDiscoverNtfLast);
+    const std::array<std::uint8_t, 9> ats{
+        0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
 
-    // Android's NFA needs an initial MORE result to enter W4_ALL_DISCOVERIES,
-    // then the real ISO-DEP target as LAST to enter W4_HOST_SELECT. The
-    // NFC-DEP fence is skipped by Android's first-tag selector and is not
-    // counted as a selectable tag by the Android 12 manager.
-    constexpr std::array<std::uint8_t, 4> fenceUid{0x08, 0x00, 0x00, 0x00};
-    constexpr std::array<std::uint8_t, 2> fenceAtqa{0x00, 0x04};
-    const std::vector<std::uint8_t> expectedFence{
-        0x61, 0x03, 0x0E,
-        0x02, 0x05, 0x00, 0x09, 0x00, 0x04, 0x04,
-        0x08, 0x00, 0x00, 0x00, 0x01, 0x40, 0x02
-    };
-    const auto fence = TypeADiscoveryNotificationForNfcDepTarget(
-        kNfcDiscoveryFenceId, fenceUid, fenceAtqa, 0x40, kDiscoverNtfMore);
-    CHECK(fence == expectedFence);
-    CHECK(fence.back() == kDiscoverNtfMore);
-    CHECK(fence[3] == kNfcDiscoveryFenceId);
-    CHECK(fence[4] == kProtocolNfcDep);
-    CHECK(notification[3] == kNfcDiscoveryId);
-    CHECK(notification[4] == kProtocolIsoDep);
-    CHECK(notification.back() == kDiscoverNtfLast);
-    // The Android 12 manager increments its selectable-notification count
-    // only for non-NFC-DEP protocols: fence + real target therefore counts 1.
-    const std::array<std::uint8_t, 2> sequenceProtocols{
-        fence[4], notification[4]};
-    const auto selectableCount = std::count_if(
-        sequenceProtocols.begin(), sequenceProtocols.end(),
-        [](std::uint8_t protocol) { return protocol != kProtocolNfcDep; });
-    CHECK(selectableCount == 1);
+    const auto decoy = TypeADiscoveryNotificationForTarget(
+        kDecoyDiscoveryId, kDecoyNfcid1, kDecoyAtqa, kDecoySak,
+        kDiscoverNtfMore);
+    const auto physical = TypeADiscoveryNotificationForTarget(
+        kPhysicalDiscoveryId, uid, atqa, 0x20, kDiscoverNtfLast);
+    CHECK(!decoy.empty() && !physical.empty());
+    CHECK(decoy[3] == kDecoyDiscoveryId && decoy[4] == kProtocolIsoDep);
+    CHECK(physical[3] == kPhysicalDiscoveryId &&
+          physical[4] == kProtocolIsoDep);
+    CHECK(decoy.back() == kDiscoverNtfMore);
+    CHECK(physical.back() == kDiscoverNtfLast);
+    CHECK(!std::equal(kDecoyNfcid1.begin(), kDecoyNfcid1.end(), uid.begin(), uid.end()));
+    CHECK(IsValidAtsResponseParameters(kDecoyAts));
+
+    const auto decoyActivation = TypeAActivatedNotificationForTarget(
+        kDecoyDiscoveryId, kDecoyNfcid1, kDecoyAtqa, kDecoySak, kDecoyAts);
+    const auto physicalActivation = TypeAActivatedNotificationForTarget(
+        kPhysicalDiscoveryId, uid, atqa, 0x20, ats);
+    CHECK(!decoyActivation.empty() && !physicalActivation.empty());
+    CHECK(decoyActivation[3] == kDecoyDiscoveryId);
+    CHECK(physicalActivation[3] == kPhysicalDiscoveryId);
 
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeADiscoveryNotificationForTarget(
-        kNfcDiscoveryId, invalidUid, atqa, 0x20, kDiscoverNtfLast).empty());
+        kPhysicalDiscoveryId, invalidUid, atqa, 0x20, kDiscoverNtfLast).empty());
     CHECK(TypeADiscoveryNotificationForTarget(
-        kNfcDiscoveryId, uid, atqa, 0x00, kDiscoverNtfLast).empty());
+        kPhysicalDiscoveryId, uid, atqa, 0x00, kDiscoverNtfLast).empty());
 
     const std::vector<std::uint8_t> deactivated{0x61, 0x06, 0x02, 0x00, 0x02};
     CHECK(DeactivationNotification(0x00, 0x02) == deactivated);
