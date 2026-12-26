@@ -4,10 +4,10 @@
 #define PN532_IRQ_PIN PB5
 #endif
 
-// Pass reset=0 to leave the breakout's reset pin under its onboard pull-up.
-// Connect the PN532 IRQ output to PB5.
+// Adafruit_PN532 uses -1 as the sentinel for an unused reset pin.
+// Passing 0 would actively toggle MCU pin 0 during begin().
 Pn532Controller::Pn532Controller()
-    : nfc_(PN532_IRQ_PIN, 0, &Wire) {}
+    : nfc_(PN532_IRQ_PIN, 0xFF, &Wire) {}
 
 bool Pn532Controller::begin() {
     ready_ = false;
