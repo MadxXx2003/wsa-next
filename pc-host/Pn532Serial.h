@@ -64,10 +64,11 @@ private:
   DWORD done=0;return WriteFile(handle_,b.data(),static_cast<DWORD>(b.size()),&done,nullptr)&&done==b.size();
  }
  bool ReadFrame(Frame& out,DWORD timeout){
+  static constexpr std::array<uint8_t,4> magic{'P','N','3','2'};
   const ULONGLONG deadline=GetTickCount64()+timeout;
   for(;;){
    for(;;){
-    auto it=std::search(buffer_.begin(),buffer_.end(),std::array<uint8_t,4>{'P','N','3','2'}.begin(),std::array<uint8_t,4>{'P','N','3','2'}.end());
+    auto it=std::search(buffer_.begin(),buffer_.end(),magic.begin(),magic.end());
     if(it==buffer_.end()){if(buffer_.size()>3)buffer_.erase(buffer_.begin(),buffer_.end()-3);break;}
     if(it!=buffer_.begin())buffer_.erase(buffer_.begin(),it);
     if(buffer_.size()<10)break;
