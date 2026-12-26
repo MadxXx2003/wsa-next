@@ -68,12 +68,12 @@ void setup() {
   Wire.setSCL(PB6);
   Wire.begin();
   Wire.setClock(100000);
-  scanI2c();
   nfc = new Adafruit_PN532(IRQ_UNUSED, RESET_DUMMY, &Wire);
 #endif
   Serial.println("[PN532] Calling begin()...");
   if (!nfc->begin()) Serial.println("[PN532] begin() FAILED");
   else Serial.println("[PN532] begin() returned; now sending GetFirmwareVersion.");
+  scanI2c();
   const uint32_t fw = nfc->getFirmwareVersion();
   printVersion(fw);
   if (!fw) {
