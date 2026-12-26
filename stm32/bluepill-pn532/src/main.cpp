@@ -30,7 +30,7 @@ void SendTarget(const Pn532Target&t){
 }
 void SendLost(){Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,nullptr,0);}
 void Probe(){
- pn532Ready=pn532.begin();lastProbeAt=millis();nextHealthCheckAt=lastProbeAt+2000;
+ pn532Ready=pn532.begin();lastProbeAt=millis();nextHealthCheckAt=lastProbeAt+3000;
  targetPresent=false;lastTarget={};missedPolls=0;
  if(pn532Ready)SendDeviceInfo(txSequence++);
  else {const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,txSequence++,e,1);}
@@ -86,5 +86,5 @@ void loop(){
  }
  now=millis();
  if(!pn532Ready&&static_cast<uint32_t>(now-lastProbeAt)>=3000)Probe();
- else if(pn532Ready&&static_cast<int32_t>(now-nextPollAt)>=0){PollCard();nextPollAt=millis()+100;}
+ else if(pn532Ready&&static_cast<int32_t>(now-nextPollAt)>=0){PollCard();nextPollAt=millis()+200;}
 }
