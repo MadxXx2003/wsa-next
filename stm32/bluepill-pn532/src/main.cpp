@@ -16,15 +16,17 @@ void SendDeviceInfo(uint16_t seq){
  Pn532Wire::Send(Serial,Pn532Wire::Type::DeviceInfo,seq,p,sizeof(p));
 }
 bool SameTarget(const Pn532Target&a,const Pn532Target&b){
- if(a.uidLength!=b.uidLength||a.sak!=b.sak||a.atqa[0]!=b.atqa[0]||a.atqa[1]!=b.atqa[1])return false;
+ if(a.uidLength!=b.uidLength||a.sak!=b.sak||a.atqa[0]!=b.atqa[0]||a.atqa[1]!=b.atqa[1]||a.atsLength!=b.atsLength)return false;
  for(uint8_t i=0;i<a.uidLength;++i)if(a.uid[i]!=b.uid[i])return false;
+ for(uint8_t i=0;i<a.atsLength;++i)if(a.ats[i]!=b.ats[i])return false;
  return true;
 }
 void SendTarget(const Pn532Target&t){
- uint8_t p[14]{};p[0]=t.uidLength;
+ uint8_t p[40]{};p[0]=t.uidLength;
  for(uint8_t i=0;i<t.uidLength;++i)p[1+i]=t.uid[i];
- p[1+t.uidLength]=t.atqa[0];p[2+t.uidLength]=t.atqa[1];p[3+t.uidLength]=t.sak;
- Pn532Wire::Send(Serial,Pn532Wire::Type::TargetPresent,txSequence++,p,4+t.uidLength);
+ p[1+t.uidLength]=t.atqa[0];p[2+t.uidLength]=t.atqa[1];p[3+t.uidLength]=t.sak;p[4+t.uidLength]=t.atsLength;
+ for(uint8_t i=0;i<t.atsLength;++i)p[5+t.uidLength+i]=t.ats[i];
+ Pn532Wire::Send(Serial,Pn532Wire::Type::TargetPresent,txSequence++,p,static_cast<uint16_t>(5+t.uidLength+t.atsLength));
 }
 void SendLost(){Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,nullptr,0);}
 void Probe(){
