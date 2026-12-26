@@ -47,8 +47,8 @@ struct PacketView {
 
 // Two distinct ISO-DEP endpoints are announced in one discovery batch.
 // ID 1 is a fixed synthetic decoy; ID 2 is the live PN532 card.
-inline constexpr std::uint8_t kDecoyDiscoveryId = 0x01;
-inline constexpr std::uint8_t kPhysicalDiscoveryId = 0x02;
+inline constexpr std::uint8_t kDecoyDiscoveryId = 0x02;
+inline constexpr std::uint8_t kPhysicalDiscoveryId = 0x01;
 inline constexpr std::array<std::uint8_t, 4> kDecoyNfcid1{
     0xD3, 0x6A, 0x91, 0xC7};
 inline constexpr std::array<std::uint8_t, 2> kDecoyAtqa{0x00, 0x08};
