@@ -56,6 +56,14 @@ public:
                      const android::wp<android::hidl::base::V1_0::IBase>& who) override;
 
 private:
+    struct ApduWorkItem {
+        std::vector<std::uint8_t> command;
+        std::uint64_t activationEpoch = 0;
+    };
+
+    // Invalidate queued/in-flight APDUs whenever an RF activation ends or is replaced.
+    void InvalidateApduSession();
+
     // The HIDL 1.0 and 1.1 open entry points share one lifecycle implementation.
     // Keeping the 1.1 callback separately lets us use sendEvent_1_1 when available.
     NfcStatus OpenSession(const android::sp<INfcClientCallback>& callback,
@@ -87,7 +95,7 @@ private:
     std::deque<std::vector<std::uint8_t>> mNciQueue;
     std::mutex mApduQueueMutex;
     std::condition_variable mApduQueueCondition;
-    std::deque<std::vector<std::uint8_t>> mApduQueue;
+    std::deque<ApduWorkItem> mApduQueue;
     android::sp<INfcClientCallback> mCallback;
     android::sp<INfcClientCallback11> mCallback11;
     // Incremented whenever the active framework callback changes. The cookie
@@ -117,6 +125,7 @@ private:
         {0x08, {0x00}},       // PA_BAIL_OUT: NCI 1.0 default
     };
     std::atomic_bool mActivated{false};
+    std::atomic<std::uint64_t> mActivationEpoch{0};
     std::thread mPollThread;
     std::thread mNciThread;
     std::thread mApduThread;
