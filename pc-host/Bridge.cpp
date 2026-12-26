@@ -197,10 +197,17 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
         const auto payload = pn532Reader ? State(*pn532Reader) : State(card.get(), error);
         const bool changed = payload != lastSentState;
         if (changed) {
-            Log("STATE", id, "host -> Android HAL: card=%s protocol=0x%02lX ATR=%zu error=0x%08lX",
-                card ? "present" : Absent(error) ? "absent" : "unknown",
-                static_cast<unsigned long>(card ? card->protocol() : 0),
-                card ? card->atr().size() : 0, static_cast<unsigned long>(error));
+            if (pn532Reader) {
+                const auto& target = pn532Reader->CurrentTarget();
+                Log("STATE", id, "PN532 -> Android HAL: card=%s UID=%zu ATQA=%02X%02X SAK=%02X",
+                    target.present ? "present" : "absent", target.uid.size(),
+                    target.atqa[0], target.atqa[1], target.sak);
+            } else {
+                Log("STATE", id, "PC/SC -> Android HAL: card=%s protocol=0x%02lX ATR=%zu error=0x%08lX",
+                    card ? "present" : Absent(error) ? "absent" : "unknown",
+                    static_cast<unsigned long>(card ? card->protocol() : 0),
+                    card ? card->atr().size() : 0, static_cast<unsigned long>(error));
+            }
             lastSentState = payload;
         }
         return SendFrame(socket, Type::ReaderState, payload, id, changed);
