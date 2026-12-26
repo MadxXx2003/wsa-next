@@ -1421,12 +1421,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 // restarted discovery instead of selecting the next handle.
                 mTargetAnnounced = false;
                 mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
                 mUnsupportedSelectionPending = false;
+                mSelectionFallbackWindow = false;
             }
 
-            // Announce a fixed synthetic ISO-DEP decoy followed by the live
+            // Announce a synthetic NFC-A Type-2 fence followed by the live
             // PN532 NFC-A/ISO-DEP endpoint.
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
@@ -1591,15 +1590,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 mDiscoveryActive = false;
                 mTargetAnnounced = false;
                 mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
+                mUnsupportedSelectionPending = false;
                 mSelectionFallbackWindow = false;
             } else if (type == 0x01 || type == 0x02) {
                 // SLEEP / SLEEP_AF: preserve the batch and mark only the
                 // selected endpoint unavailable. Android can now select the
                 // other discovery ID from the same completed batch.
-                if (activeId == WN::Nfc::Nci::kDecoyDiscoveryId ||
-                    activeId == WN::Nfc::Nci::kPhysicalDiscoveryId) {
+                if (activeId == WN::Nfc::Nci::kPhysicalDiscoveryId) {
                     mTargetSleepingMask.fetch_or(
                         static_cast<std::uint8_t>(1u << activeId));
                 }
