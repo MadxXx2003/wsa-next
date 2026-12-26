@@ -14,11 +14,11 @@ STM32duino firmware for the WSA-Next physical NFC-A reader backend.
 |---|---|
 | SDA | PB7 |
 | SCL | PB6 |
-| IRQ | PB5 |
+| IRQ | PB5 (optional; I²C mode polls the PN532 RDY status byte instead) |
 | GND | GND |
 | VCC | Use the voltage supported by your breakout |
 
-The firmware leaves the PN532 reset pin unused. Check the breakout's I/O voltage and I²C pull-ups before connecting it. Do not assume every PN532 module is 5 V tolerant.
+The PN532 reset input is not wired. PB0 is used only as an unconnected dummy GPIO because Adafruit_PN532 calls pinMode() on its reset argument unconditionally. IRQ on PB5 is optional in I²C mode; the library checks the PN532 I²C RDY status byte. Check the breakout's I/O voltage and I²C pull-ups before connecting it. Do not assume every PN532 module is 5 V tolerant.
 
 ## Build and upload
 
