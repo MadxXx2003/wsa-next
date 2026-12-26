@@ -623,33 +623,33 @@ void PcscNfc::PollLoop() {
                         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                             "Native target metadata incomplete; withholding discovery");
                     } else if (!mTargetAnnounced.exchange(true)) {
-                        // Announce two genuinely selectable ISO-DEP entries.
-                        // ID 1 is a fixed synthetic decoy; ID 2 is always the
-                        // live PN532 card. The decoy is never derived from it.
+                        // Reverse the endpoint positions for the selection experiment:
+                        // live PN532 card is ID 1 / MORE; fixed decoy is ID 2 / LAST.
+                        // The decoy identity remains independent of the physical card.
                         const bool decoyCollision =
                             uid.size() == WN::Nfc::Nci::kDecoyNfcid1.size() &&
                             std::equal(uid.begin(), uid.end(),
                                        WN::Nfc::Nci::kDecoyNfcid1.begin());
-                        auto decoyMore =
+                        auto physicalMore =
+                            WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
+                                WN::Nfc::Nci::kPhysicalDiscoveryId, uid, atqa, sak,
+                                WN::Nfc::Nci::kDiscoverNtfMore);
+                        auto decoyLast =
                             WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
                                 WN::Nfc::Nci::kDecoyDiscoveryId,
                                 WN::Nfc::Nci::kDecoyNfcid1,
                                 WN::Nfc::Nci::kDecoyAtqa,
                                 WN::Nfc::Nci::kDecoySak,
-                                WN::Nfc::Nci::kDiscoverNtfMore);
-                        auto physicalLast =
-                            WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
-                                WN::Nfc::Nci::kPhysicalDiscoveryId, uid, atqa, sak,
                                 WN::Nfc::Nci::kDiscoverNtfLast);
-                        if (!decoyCollision && !decoyMore.empty() &&
-                            !physicalLast.empty()) {
-                            SendNci(std::move(decoyMore));
-                            SendNci(std::move(physicalLast));
+                        if (!decoyCollision && !physicalMore.empty() &&
+                            !decoyLast.empty()) {
+                            SendNci(std::move(physicalMore));
+                            SendNci(std::move(decoyLast));
                             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                                "Announced two ISO-DEP targets: fixed decoy id=%u UID=D3:6A:91:C7 (MORE); live PN532 id=%u UID=%s ATS=%zu (LAST)",
-                                                WN::Nfc::Nci::kDecoyDiscoveryId,
+                                                "Announced two ISO-DEP targets: live PN532 id=%u UID=%s ATS=%zu (MORE); fixed decoy id=%u UID=D3:6A:91:C7 (LAST)",
                                                 WN::Nfc::Nci::kPhysicalDiscoveryId,
-                                                FormatBytes(uid).c_str(), ats.size());
+                                                FormatBytes(uid).c_str(), ats.size(),
+                                                WN::Nfc::Nci::kDecoyDiscoveryId);
                         } else {
                             mTargetAnnounced = false;
                             __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
