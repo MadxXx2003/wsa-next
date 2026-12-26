@@ -57,6 +57,19 @@ inline constexpr std::uint8_t kDecoySak = 0x20;
 inline constexpr std::array<std::uint8_t, 6> kDecoyAts{
     0x08, 0x44, 0x45, 0x43, 0x4F, 0x59};
 
+ // Android may revisit the live target while walking multiple discovered
+ // technology handles. The physical endpoint is therefore reselectable after
+ // SLEEP/SLEEP_AF; the synthetic decoy remains one-shot within a batch.
+inline bool IsDiscoveryEndpointSelectableAfterSleep(
+    std::uint8_t discoveryId, std::uint8_t sleepingMask) noexcept {
+    if (discoveryId == kPhysicalDiscoveryId) return true;
+    if (discoveryId == kDecoyDiscoveryId) {
+        const auto bit = static_cast<std::uint8_t>(1u << discoveryId);
+        return (sleepingMask & bit) == 0;
+    }
+    return false;
+}
+
 inline bool IsIsoDepPollSelection(std::span<const std::uint8_t> payload,
                                   std::uint8_t discoveryId = kPhysicalDiscoveryId) noexcept {
     return payload.size() == 3 && payload[0] == discoveryId &&
