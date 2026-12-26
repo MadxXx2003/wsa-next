@@ -309,51 +309,43 @@ inline bool ExtractAtrHistoricalBytes(std::span<const std::uint8_t> atr,
 inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
-    std::span<const std::uint8_t> historicalBytes = {}) {
-    // NCI carries the RATS response parameters starting at T0; ATS TL is not
-    // included. These fixed ATS bytes describe FSCI=5, all three interface
-    // bytes, 106..848 kbit/s capability, FWI=8/SFGI=1, and CID support.
-    constexpr std::size_t kAtsResponseFixedLength = 4;  // T0, TA, TB, TC
+    std::span<const std::uint8_t> atsResponseParameters) {
+    // atsResponseParameters contains the ATS bytes beginning at T0 (TL omitted),
+    // exactly as required by NCI RF_INTF_ACTIVATED_NTF. An empty span means
+    // ATS was not supplied by the physical reader; do not synthesize one.
     if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10 ||
-        historicalBytes.size() > 15) return {};
-    const auto atsResponseLength =
-        static_cast<std::uint8_t>(kAtsResponseFixedLength + historicalBytes.size());
-    const auto activationParametersLength =
-        static_cast<std::uint8_t>(1 + atsResponseLength);
-
+        (sak & 0x20) == 0 || atsResponseParameters.size() > 20) return {};
+    const auto atsLength = static_cast<std::uint8_t>(atsResponseParameters.size());
+    const auto activationParametersLength = static_cast<std::uint8_t>(1 + atsLength);
     std::vector<std::uint8_t> payload{
-        discoveryId,
-        kRfInterfaceIsoDep,
-        kProtocolIsoDep,
-        kRfTechModePollA,
-        kMaxDataPacketPayload,
-        0x01,                         // initial credits
+        discoveryId, kRfInterfaceIsoDep, kProtocolIsoDep,
+        kRfTechModePollA, kMaxDataPacketPayload, 0x01,
         static_cast<std::uint8_t>(5 + nfcid1.size()),
-        atqa[0], atqa[1],             // actual SENS_RES (ATQA)
-        static_cast<std::uint8_t>(nfcid1.size())
+        atqa[0], atqa[1], static_cast<std::uint8_t>(nfcid1.size())
     };
     payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
-    payload.push_back(0x01);         // SEL_RES length
-    payload.push_back(sak);          // actual SEL_RES (SAK)
-    payload.push_back(0x00);         // data exchange RF technology/mode: NFC-A poll
-    payload.push_back(0x00);         // TX bit rate: 106 kbit/s
-    payload.push_back(0x00);         // RX bit rate: 106 kbit/s
+    payload.push_back(0x01);
+    payload.push_back(sak);
+    payload.push_back(0x00); // NFC-A poll
+    payload.push_back(0x00); // TX 106 kbit/s
+    payload.push_back(0x00); // RX 106 kbit/s
     payload.push_back(activationParametersLength);
-    payload.push_back(atsResponseLength);
-    payload.push_back(0x75);         // T0: FSCI=5, TA/TB/TC present
-    payload.push_back(0x77);         // TA(1)
-    payload.push_back(0x81);         // TB(1): FWI=8, SFGI=1
-    payload.push_back(0x02);         // TC(1): CID supported, NAD not supported
-    payload.insert(payload.end(), historicalBytes.begin(), historicalBytes.end());
+    payload.push_back(atsLength);
+    payload.insert(payload.end(), atsResponseParameters.begin(), atsResponseParameters.end());
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
 }
 
 inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t> historicalBytes = {}) {
+    // Legacy PC/SC-only emulation profile. This profile is not used for PN532
+    // native targets because contact-card ATR bytes are not NFC ATS bytes.
     constexpr std::array<std::uint8_t, 2> defaultAtqa{0x04, 0x00};
-    return TypeAActivatedNotificationForTarget(discoveryId, nfcid1, defaultAtqa, 0x20,
-                                                historicalBytes);
+    constexpr std::array<std::uint8_t, 4> defaultAts{0x75, 0x77, 0x81, 0x02};
+    if (historicalBytes.size() > 15) return {};
+    std::vector<std::uint8_t> ats(defaultAts.begin(), defaultAts.end());
+    ats.insert(ats.end(), historicalBytes.begin(), historicalBytes.end());
+    return TypeAActivatedNotificationForTarget(discoveryId, nfcid1, defaultAtqa, 0x20, ats);
 }
 
 inline std::vector<std::uint8_t> TypeAActivatedNotification(
