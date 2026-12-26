@@ -213,7 +213,7 @@ void NciNativeAtsValidation() {
     const std::vector<std::uint8_t> uid{0x4F, 0x80, 0x69, 0x30};
     const std::vector<std::uint8_t> activated{
         0x61, 0x05, 0x1E,
-        0x02, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
+        0x01, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
         0x00, 0x08, 0x04, 0x4F, 0x80, 0x69, 0x30, 0x01, 0x20,
         0x00, 0x00, 0x00, 0x0A, 0x09,
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44
@@ -234,17 +234,17 @@ void NciDiscoveryPackets() {
     const std::array<std::uint8_t, 9> ats{
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
 
+    const auto physical = TypeADiscoveryNotificationForTarget(
+        kPhysicalDiscoveryId, uid, atqa, 0x20, kDiscoverNtfMore);
     const auto decoy = TypeADiscoveryNotificationForTarget(
         kDecoyDiscoveryId, kDecoyNfcid1, kDecoyAtqa, kDecoySak,
-        kDiscoverNtfMore);
-    const auto physical = TypeADiscoveryNotificationForTarget(
-        kPhysicalDiscoveryId, uid, atqa, 0x20, kDiscoverNtfLast);
+        kDiscoverNtfLast);
     CHECK(!decoy.empty() && !physical.empty());
     CHECK(decoy[3] == kDecoyDiscoveryId && decoy[4] == kProtocolIsoDep);
     CHECK(physical[3] == kPhysicalDiscoveryId &&
           physical[4] == kProtocolIsoDep);
-    CHECK(decoy.back() == kDiscoverNtfMore);
-    CHECK(physical.back() == kDiscoverNtfLast);
+    CHECK(physical.back() == kDiscoverNtfMore);
+    CHECK(decoy.back() == kDiscoverNtfLast);
     CHECK(!std::equal(kDecoyNfcid1.begin(), kDecoyNfcid1.end(), uid.begin(), uid.end()));
     CHECK(kDecoyAtqa != atqa);
     CHECK(!std::equal(kDecoyAts.begin(), kDecoyAts.end(), ats.begin(), ats.end()));
