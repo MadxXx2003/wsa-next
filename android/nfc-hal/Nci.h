@@ -173,11 +173,34 @@ inline std::vector<std::uint8_t> ConnectionCreditsNotification(
     return Control(kMessageNotification, kCoreGroup, kCoreConnCredits, payload);
 }
 
+inline bool IsValidNfcId1Length(std::size_t length) noexcept {
+    return length == 4 || length == 7 || length == 10;
+}
+
+inline bool IsValidAtsResponseParameters(
+    std::span<const std::uint8_t> atsResponseParameters) noexcept {
+    if (atsResponseParameters.empty() || atsResponseParameters.size() > 20) return false;
+
+    // NCI carries the RATS response starting at T0 (the ISO 14443-4 TL byte
+    // is represented by the NCI length octet). T0's high bits announce TA/TB/TC.
+    const std::uint8_t t0 = atsResponseParameters[0];
+    if ((t0 & 0x0F) > 8) return false; // FSCI is 0..8.
+    std::size_t offset = 1;
+    for (const std::uint8_t mask : {0x10, 0x20, 0x40}) {
+        if ((t0 & mask) != 0) {
+            if (offset >= atsResponseParameters.size()) return false;
+            ++offset;
+        }
+    }
+    return offset <= atsResponseParameters.size();
+}
+
 inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
     std::uint8_t notificationType) {
-    if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10 || (sak & 0x20) == 0) return {};
+    if (discoveryId == 0 || !IsValidNfcId1Length(nfcid1.size()) ||
+        (sak & 0x20) == 0 || notificationType > kDiscoverNtfMore) return {};
     const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
     std::vector<std::uint8_t> payload{
         discoveryId, kProtocolIsoDep, kRfTechModePollA, techParamsLength,
@@ -197,8 +220,8 @@ inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
     // atsResponseParameters contains the ATS bytes beginning at T0 (TL omitted),
     // exactly as required by NCI RF_INTF_ACTIVATED_NTF. An empty span means
     // ATS was not supplied by the physical reader; do not synthesize one.
-    if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10 ||
-        (sak & 0x20) == 0 || atsResponseParameters.size() > 20) return {};
+    if (discoveryId == 0 || !IsValidNfcId1Length(nfcid1.size()) ||
+        (sak & 0x20) == 0 || !IsValidAtsResponseParameters(atsResponseParameters)) return {};
     const auto atsLength = static_cast<std::uint8_t>(atsResponseParameters.size());
     const auto activationParametersLength = static_cast<std::uint8_t>(1 + atsLength);
     std::vector<std::uint8_t> payload{
