@@ -719,6 +719,13 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
 
       length -= 3;
 
+      // readdata() fills the fixed 64-byte packet buffer. Never copy a
+      // response beyond the bytes available after the 8-byte frame prefix.
+      const uint8_t maxResponseLength = sizeof(pn532_packetbuffer) - 8;
+      if (length > maxResponseLength) {
+        return false;
+      }
+
       if (length > *responseLength) {
         length = *responseLength; // silent truncation...
       }
