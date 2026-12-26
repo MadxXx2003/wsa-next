@@ -95,10 +95,13 @@ def describe(kind: int, sequence: int, payload: bytes) -> str:
         detail = f"protocol={version} board={board} features=0x{features:04X}"
     elif kind == DEVICE_INFO and len(payload) == 5:
         status, chip, major, minor, flags = payload
-        detail = (
-            f"status={'ready' if status == 0 else 'not-ready'} "
-            f"chip=0x{chip:02X} firmware={major}.{minor} support=0x{flags:02X}"
-        )
+        if status == 0:
+            detail = (
+                f"PN532 I2C probe=PASS chip=0x{chip:02X} "
+                f"firmware={major}.{minor} support=0x{flags:02X}"
+            )
+        else:
+            detail = "PN532 I2C probe=FAIL (module absent, unpowered, wrong mode, or not responding)"
     elif kind == TARGET_PRESENT and len(payload) >= 8:
         uid_length = payload[0]
         if uid_length not in (4, 7, 10) or len(payload) < uid_length + 5:
@@ -114,7 +117,7 @@ def describe(kind: int, sequence: int, payload: bytes) -> str:
                 ats = payload[5 + uid_length:]
                 detail = f"UID={uid.hex(':').upper()} ATQA={atqa.hex().upper()} SAK=0x{sak:02X} ATS={ats.hex().upper() or 'unavailable'}"
     elif kind == TARGET_LOST and not payload:
-        detail = "card removed"
+        detail = "card removed or PN532 connection lost"
     elif kind == ERROR:
         detail = f"error_payload={payload.hex(' ')}"
     else:
@@ -138,7 +141,7 @@ def main() -> int:
     if not args.port:
         parser.error("specify a serial port or use --list")
 
-    print(f"Opening {args.port} at {args.baud} baud; binary protocol only.")
+    print(f"Opening {args.port} at {args.baud} baud; STM32 USB serial + live PN532 I2C status.")
     try:
         with serial.Serial(args.port, args.baud, timeout=0.1, write_timeout=1) as port:
             time.sleep(1.5)
