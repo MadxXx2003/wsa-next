@@ -6,6 +6,8 @@ class Pn532Controller {
 public:
  Pn532Controller();
  bool begin();
+ // Issue a fresh GetFirmwareVersion command; do not trust the cached startup state.
+ bool checkConnection();
  bool ready() const{return ready_;}
  uint32_t firmwareVersion() const{return firmwareVersion_;}
  uint8_t chipVersion() const{return static_cast<uint8_t>(firmwareVersion_>>24);}
