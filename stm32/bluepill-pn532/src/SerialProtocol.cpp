@@ -1,0 +1,117 @@
+#include "SerialProtocol.h"
+
+namespace Pn532Wire {
+namespace {
+constexpr size_t kHeaderSize = 10;
+constexpr size_t kFrameOverhead = kHeaderSize + 2;
+constexpr uint32_t kFrameTimeoutMs = 100;
+}
+
+uint16_t Crc16(const uint8_t* data, size_t length) {
+    uint16_t crc = 0xFFFF;
+    for (size_t i = 0; i < length; ++i) {
+        crc ^= static_cast<uint16_t>(data[i]) << 8;
+        for (uint8_t bit = 0; bit < 8; ++bit) {
+            crc = (crc & 0x8000) ? static_cast<uint16_t>((crc << 1) ^ 0x1021)
+                                 : static_cast<uint16_t>(crc << 1);
+        }
+    }
+    return crc;
+}
+
+bool Send(HardwareSerial& serial, Type type, uint16_t sequence,
+          const uint8_t* payload, uint16_t length) {
+    if (length > kMaxPayload || (length && payload == nullptr)) return false;
+
+    uint8_t header[kHeaderSize] = {
+        kMagic[0], kMagic[1], kMagic[2], kMagic[3],
+        kVersion, static_cast<uint8_t>(type),
+        static_cast<uint8_t>(sequence),
+        static_cast<uint8_t>(sequence >> 8),
+        static_cast<uint8_t>(length),
+        static_cast<uint8_t>(length >> 8)
+    };
+
+    uint8_t crcInput[6 + kMaxPayload];
+    for (size_t i = 0; i < 6; ++i) crcInput[i] = header[4 + i];
+    for (uint16_t i = 0; i < length; ++i) crcInput[6 + i] = payload[i];
+    const uint16_t crc = Crc16(crcInput, 6 + length);
+
+    serial.write(header, sizeof(header));
+    if (length) serial.write(payload, length);
+    const uint8_t crcBytes[2] = {
+        static_cast<uint8_t>(crc), static_cast<uint8_t>(crc >> 8)
+    };
+    serial.write(crcBytes, sizeof(crcBytes));
+    return true;
+}
+
+bool Receive(HardwareSerial& serial, Frame& frame) {
+    static uint8_t buffer[kFrameOverhead + kMaxPayload];
+    static size_t used = 0;
+    static uint32_t lastByteAt = 0;
+
+    while (serial.available() > 0) {
+        const int value = serial.read();
+        if (value < 0) break;
+        if (used == 0) lastByteAt = millis();
+        if (used < sizeof(buffer)) buffer[used++] = static_cast<uint8_t>(value);
+        else used = 0;
+        lastByteAt = millis();
+
+        // Seek the four-byte magic without allocating memory.
+        while (used >= 4 &&
+               !(buffer[0] == kMagic[0] && buffer[1] == kMagic[1] &&
+                 buffer[2] == kMagic[2] && buffer[3] == kMagic[3])) {
+            for (size_t i = 1; i < used; ++i) buffer[i - 1] = buffer[i];
+            --used;
+        }
+
+        if (used < kHeaderSize) continue;
+        if (buffer[4] != kVersion) {
+            for (size_t i = 1; i < used; ++i) buffer[i - 1] = buffer[i];
+            --used;
+            continue;
+        }
+
+        const uint16_t length = static_cast<uint16_t>(buffer[8]) |
+                                (static_cast<uint16_t>(buffer[9]) << 8);
+        if (length > kMaxPayload) {
+            used = 0;
+            continue;
+        }
+        const size_t total = kHeaderSize + length + 2;
+        if (used < total) continue;
+
+        uint8_t crcInput[6 + kMaxPayload];
+        for (size_t i = 0; i < 6; ++i) crcInput[i] = buffer[4 + i];
+        for (uint16_t i = 0; i < length; ++i) crcInput[6 + i] = buffer[kHeaderSize + i];
+        const uint16_t expected = Crc16(crcInput, 6 + length);
+        const uint16_t received = static_cast<uint16_t>(buffer[total - 2]) |
+                                  (static_cast<uint16_t>(buffer[total - 1]) << 8);
+
+        if (expected == received) {
+            frame.type = static_cast<Type>(buffer[5]);
+            frame.sequence = static_cast<uint16_t>(buffer[6]) |
+                             (static_cast<uint16_t>(buffer[7]) << 8);
+            frame.length = length;
+            for (uint16_t i = 0; i < length; ++i)
+                frame.payload[i] = buffer[kHeaderSize + i];
+
+            const size_t remaining = used - total;
+            for (size_t i = 0; i < remaining; ++i) buffer[i] = buffer[total + i];
+            used = remaining;
+            return true;
+        }
+
+        // Bad CRC: discard one byte and rescan for the next frame boundary.
+        for (size_t i = 1; i < used; ++i) buffer[i - 1] = buffer[i];
+        --used;
+    }
+
+    if (used && static_cast<uint32_t>(millis() - lastByteAt) > kFrameTimeoutMs)
+        used = 0;
+    return false;
+}
+
+} // namespace Pn532Wire
