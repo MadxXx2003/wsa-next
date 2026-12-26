@@ -7,6 +7,7 @@
 #include "Nci.h"
 #include "Wire.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <condition_variable>
