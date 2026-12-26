@@ -15,6 +15,8 @@ enum class Type : uint8_t {
     Ping = 0x03,
     Pong = 0x04,
     DeviceInfo = 0x10,
+    TargetPresent = 0x20,
+    TargetLost = 0x21,
     Error = 0x7F
 };
 
