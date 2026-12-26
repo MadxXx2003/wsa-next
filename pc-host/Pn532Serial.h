@@ -9,7 +9,7 @@
 
 class Pn532Serial {
 public:
- struct Target { bool present=false; std::vector<uint8_t> uid; uint8_t atqa[2]{}; uint8_t sak=0; };
+ struct Target { bool present=false; std::vector<uint8_t> uid; uint8_t atqa[2]{}; uint8_t sak=0; std::vector<uint8_t> ats; };
  bool Open(const std::string& port,std::string& error){
   std::string path=port.rfind("\\\\.\\",0)==0?port:"\\\\.\\"+port;
   handle_=CreateFileA(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,0,nullptr);
@@ -87,10 +87,11 @@ private:
   }
  }
  void Process(const Frame& f){
-  if(f.type==0x20&&f.payload.size()>=8){
-   const size_t n=f.payload[0];if((n==4||n==7||n==10)&&f.payload.size()==n+4){
+  if(f.type==0x20&&f.payload.size()>=9){
+   const size_t n=f.payload[0];if((n==4||n==7||n==10)&&f.payload.size()>=n+5){
     target_.present=true;target_.uid.assign(f.payload.begin()+1,f.payload.begin()+1+n);
     target_.atqa[0]=f.payload[1+n];target_.atqa[1]=f.payload[2+n];target_.sak=f.payload[3+n];
+    const size_t atsLen=f.payload[4+n];if(atsLen<=20&&f.payload.size()==n+5+atsLen)target_.ats.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(n+5),f.payload.end());else target_={};
    }
   }else if(f.type==0x21){target_={};}
  }
