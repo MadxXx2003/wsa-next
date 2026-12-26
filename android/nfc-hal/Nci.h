@@ -186,7 +186,8 @@ inline bool IsValidAtsResponseParameters(
     const std::uint8_t t0 = atsResponseParameters[0];
     if ((t0 & 0x0F) > 8) return false; // FSCI is 0..8.
     std::size_t offset = 1;
-    for (const std::uint8_t mask : {0x10, 0x20, 0x40}) {
+    constexpr std::array<std::uint8_t, 3> kOptionalInterfaceByteMasks{0x10, 0x20, 0x40};
+    for (const std::uint8_t mask : kOptionalInterfaceByteMasks) {
         if ((t0 & mask) != 0) {
             if (offset >= atsResponseParameters.size()) return false;
             ++offset;
