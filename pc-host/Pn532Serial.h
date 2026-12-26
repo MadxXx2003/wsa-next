@@ -39,7 +39,7 @@ public:
  const Target& CurrentTarget()const{return target_;}
  void Pump(){Frame f{};while(ReadFrame(f,2))Process(f);}
  bool Exchange(const std::vector<uint8_t>& apdu,std::vector<uint8_t>& response){
-  response.clear();if(!IsOpen()||apdu.size()<4||apdu.size()>240)return false;
+  response.clear();if(!IsOpen()||apdu.size()<4||apdu.size()>62)return false;
   const uint16_t seq=++sequence_;
   if(!Send(0x30,seq,apdu))return false;
   const ULONGLONG deadline=GetTickCount64()+3000;
