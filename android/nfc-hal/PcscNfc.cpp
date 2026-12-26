@@ -77,7 +77,7 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
     if (frame.payload.size() != base) {
         // Versioned NFC-A extension: version, UID length, UID, ATQA[2], SAK,
         // ATS length, ATS bytes. PC/SC frames remain the original format.
-        if (frame.payload.size() < base + 7 || frame.payload[base] != 1) return false;
+        if (frame.payload.size() < base + 6 || frame.payload[base] != 1) return false;
         const std::size_t uidLength = frame.payload[base + 1];
         if ((uidLength != 0 && uidLength != 4 && uidLength != 7 && uidLength != 10) ||
             frame.payload.size() < base + 2 + uidLength + 4) return false;
@@ -1403,12 +1403,12 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             // ATR is contact-card metadata, not an ISO-DEP ATS. Keep it for
             // diagnostics only; never splice ATR historical bytes into ATS.
-            std::vector<std::uint8_t> atr, uid;
+            std::vector<std::uint8_t> atr, uid, ats;
             std::array<std::uint8_t, 2> atqa{};
             std::uint8_t sak = 0;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
-                atr = mCardAtr; uid = mCardUid; atqa = mCardAtqa; sak = mCardSak;
+                atr = mCardAtr; uid = mCardUid; atqa = mCardAtqa; sak = mCardSak; ats = mCardAts;
             }
             const bool nativePn532Target = !uid.empty();
             const bool decoySelected = !nativePn532Target &&
@@ -1425,7 +1425,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                 nativePn532Target ? "PN532" : (decoySelected ? "decoy" : "PC/SC"),
                                 activatedId, atr.size(), uid.size(), atqa[0], atqa[1], sak);
             const auto activation = nativePn532Target
-                ? TypeAActivatedNotificationForTarget(activatedId, activatedUid, atqa, sak)
+                ? TypeAActivatedNotificationForTarget(activatedId, activatedUid, atqa, sak, ats)
                 : TypeAActivatedNotificationForTarget(activatedId, activatedUid);
             if (activation.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
