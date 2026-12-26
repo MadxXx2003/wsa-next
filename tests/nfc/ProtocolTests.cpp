@@ -173,6 +173,20 @@ void NciInitializationPackets() {
     CHECK(ConnectionCreditsNotification(0x10, 1).empty());
 }
 
+void NciDiscoveryReselectionPolicy() {
+    using namespace WN::Nfc::Nci;
+    const std::uint8_t physicalSleeping = static_cast<std::uint8_t>(1u << kPhysicalDiscoveryId);
+    const std::uint8_t decoySleeping = static_cast<std::uint8_t>(1u << kDecoyDiscoveryId);
+    const std::uint8_t bothSleeping =
+        static_cast<std::uint8_t>(physicalSleeping | decoySleeping);
+
+    CHECK(IsDiscoveryEndpointSelectableAfterSleep(kPhysicalDiscoveryId, physicalSleeping));
+    CHECK(IsDiscoveryEndpointSelectableAfterSleep(kPhysicalDiscoveryId, bothSleeping));
+    CHECK(!IsDiscoveryEndpointSelectableAfterSleep(kDecoyDiscoveryId, decoySleeping));
+    CHECK(IsDiscoveryEndpointSelectableAfterSleep(kDecoyDiscoveryId, physicalSleeping));
+    CHECK(!IsDiscoveryEndpointSelectableAfterSleep(0x03, 0x00));
+}
+
 void NciIsoDepHostSelection() {
     using namespace WN::Nfc::Nci;
     const std::vector<std::uint8_t> decoy{
@@ -392,6 +406,7 @@ int main() {
     NciNativeAtsValidation();
     NciDiscoveryPackets();
     NciIsoDepHostSelection();
+    NciDiscoveryReselectionPolicy();
     NciDataPacketFragmentation();
     NciApduReassembly();
     NciApduResponseFragmentation();
