@@ -37,11 +37,12 @@ Replace COM5 with the actual port. The first upload uses the STM32 ROM USART boo
 - PN32 frame header, sequence number, payload length, and CRC-16/CCITT-FALSE
 - HELLO/CAPABILITIES and PING/PONG
 - PN532 I²C initialization, firmware-version query, SAM configuration
-- Repeated NFC-A passive polling with target insertion/removal debounce
-- Actual UID, SENS_RES (ATQA), and SEL_RES (SAK) extracted from the PN532 InListPassiveTarget response
+- Repeated NFC-A passive polling (500 ms response window) with target insertion/removal debounce
+- Actual 4- or 7-byte UID, SENS_RES (ATQA), and SEL_RES (SAK) extracted from the PN532 InListPassiveTarget response
+- Short ISO-DEP APDU exchange using PN532 InDataExchange (Adafruit library buffer currently limits command APDUs to 62 bytes)
 - Automatic PN532 re-probe if initialization fails
 
-The current firmware reports NFC-A target metadata only. ISO-DEP APDU exchange and ATS forwarding are not implemented in this milestone.
+The firmware reports NFC-A target metadata and accepts short ISO-DEP APDU requests. The current Adafruit driver does not expose the complete ATS response from the activation response, so ATS is intentionally reported as unavailable rather than fabricated. Long APDUs/chaining and complete ATS extraction remain follow-up work.
 
 ## Serial frame format
 
@@ -68,6 +69,8 @@ CRC covers version through the end of the payload.
 | DEVICE_INFO | 0x10 | status, chip, firmware major, minor, support flags |
 | TARGET_PRESENT | 0x20 | UID length, UID, ATQA[0], ATQA[1], SAK |
 | TARGET_LOST | 0x21 | empty |
+| APDU_REQUEST | 0x30 | raw short C-APDU (4–62 bytes) |
+| APDU_RESPONSE | 0x31 | status byte (0=success), then R-APDU bytes |
 | ERROR | 0x7F | error code |
 
 TARGET_PRESENT is emitted only when a new target or changed target metadata is detected. TARGET_LOST is emitted after three consecutive unsuccessful polls to debounce brief RF misses.
