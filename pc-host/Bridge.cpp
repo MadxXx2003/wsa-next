@@ -297,7 +297,18 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 if (pn532Reader) {
                     if (pn532Reader->CurrentTarget().present &&
                         (pn532Reader->CurrentTarget().sak & 0x20) != 0) {
-                        const bool ok = pn532Reader->Exchange(frame->payload, result.response);
+                        // Apply the same narrowly scoped SELECT-by-name Le
+                        // workaround used by the PC/SC reader path. This exact
+                        // command is known to fail with trailing Le on this
+                        // card/reader combination and succeed without it.
+                        std::vector<std::uint8_t> pn532Command(frame->payload);
+                        if (NeedsKnownSelectLeWorkaround(pn532Command)) {
+                            pn532Command.pop_back();
+                            Log("APDU", id,
+                                "#%llu applied known SELECT compatibility workaround to PN532 path: omitted trailing Le (13 -> 12 bytes)",
+                                static_cast<unsigned long long>(number));
+                        }
+                        const bool ok = pn532Reader->Exchange(pn532Command, result.response);
                         result.error = ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED;
                         Log(ok ? "APDU" : "ERROR", id,
                             "#%llu PN532 InDataExchange %s response=%zu bytes",
