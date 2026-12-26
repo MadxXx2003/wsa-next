@@ -42,7 +42,7 @@ Replace COM5 with the actual port. The first upload uses the STM32 ROM USART boo
 - Short ISO-DEP APDU exchange using PN532 InDataExchange (Adafruit library buffer currently limits command APDUs to 62 bytes)
 - Automatic PN532 re-probe if initialization fails
 
-The firmware reports NFC-A target metadata including ATS when the PN532 returns it, and accepts short ISO-DEP APDU requests. The current Adafruit library's public InListPassiveTarget helper uses a generous 30-second response timeout; activation retries are set to zero so an ordinary no-card poll should complete quickly. Long APDUs/chaining remain follow-up work.
+The firmware reports NFC-A target metadata including ATS when the PN532 returns it, and accepts short ISO-DEP APDU requests. Health probes and RF polling use the same cadence as the standalone hardware diagnostic (3-second firmware probe; 700-ms poll start interval) so production exercises the same stable PN532 command sequence. The vendored Adafruit driver bounds APDU response copies to its 64-byte packet buffer. Long APDUs/chaining remain follow-up work.
 
 ## Serial frame format
 
