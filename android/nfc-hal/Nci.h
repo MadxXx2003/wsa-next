@@ -27,7 +27,9 @@ inline constexpr std::uint8_t kRfDiscover = 0x03;
 inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
 inline constexpr std::uint8_t kRfIntfActivated = 0x05;
 inline constexpr std::uint8_t kRfDeactivate = 0x06;
+inline constexpr std::uint8_t kProtocolType2Tag = 0x02;
 inline constexpr std::uint8_t kProtocolIsoDep = 0x04;
+inline constexpr std::uint8_t kRfInterfaceFrame = 0x01;
 inline constexpr std::uint8_t kRfInterfaceIsoDep = 0x02;
 inline constexpr std::uint8_t kRfTechModePollA = 0x00;
 inline constexpr std::uint8_t kDiscoverNtfLast = 0x00;
@@ -45,29 +47,29 @@ struct PacketView {
     std::span<const std::uint8_t> payload;
 };
 
-// Two distinct ISO-DEP endpoints are announced in one discovery batch.
-// ID 1 is a fixed synthetic decoy; ID 2 is the live PN532 card.
-inline constexpr std::uint8_t kDecoyDiscoveryId = 0x02;
+// Two discovery results are emitted in one batch so NCI 1.0's host-selection
+// state machine receives a MORE result followed by LAST. The first is a
+// synthetic NFC-A Type 2 Tag (not NFC-DEP/P2P); the second is the live card.
+inline constexpr std::uint8_t kFenceDiscoveryId = 0x02;
 inline constexpr std::uint8_t kPhysicalDiscoveryId = 0x01;
-inline constexpr std::array<std::uint8_t, 4> kDecoyNfcid1{
+inline constexpr std::array<std::uint8_t, 4> kFenceNfcid1{
     0xD3, 0x6A, 0x91, 0xC7};
-inline constexpr std::array<std::uint8_t, 2> kDecoyAtqa{0x00, 0x08};
-inline constexpr std::uint8_t kDecoySak = 0x20;
-// ATS starts at T0 (TL omitted); historical bytes spell "DECOY".
-inline constexpr std::array<std::uint8_t, 6> kDecoyAts{
-    0x08, 0x44, 0x45, 0x43, 0x4F, 0x59};
+inline constexpr std::array<std::uint8_t, 2> kFenceAtqa{0x00, 0x04};
+inline constexpr std::uint8_t kFenceSak = 0x00;
 
- // Android may revisit the live target while walking multiple discovered
- // technology handles. The physical endpoint is therefore reselectable after
- // SLEEP/SLEEP_AF; the synthetic decoy remains one-shot within a batch.
 inline bool IsDiscoveryEndpointSelectableAfterSleep(
     std::uint8_t discoveryId, std::uint8_t sleepingMask) noexcept {
     if (discoveryId == kPhysicalDiscoveryId) return true;
-    if (discoveryId == kDecoyDiscoveryId) {
+    if (discoveryId == kFenceDiscoveryId) {
         const auto bit = static_cast<std::uint8_t>(1u << discoveryId);
         return (sleepingMask & bit) == 0;
     }
     return false;
+}
+
+inline bool IsType2FenceSelection(std::span<const std::uint8_t> payload) noexcept {
+    return payload.size() == 3 && payload[0] == kFenceDiscoveryId &&
+           payload[1] == kProtocolType2Tag && payload[2] == kRfInterfaceFrame;
 }
 
 inline bool IsIsoDepPollSelection(std::span<const std::uint8_t> payload,
@@ -217,15 +219,19 @@ inline bool IsValidAtsResponseParameters(
     return offset <= atsResponseParameters.size();
 }
 
-inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
-    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
+    std::uint8_t discoveryId, std::uint8_t protocol,
+    std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
     std::uint8_t notificationType) {
     if (discoveryId == 0 || !IsValidNfcId1Length(nfcid1.size()) ||
-        (sak & 0x20) == 0 || notificationType > kDiscoverNtfMore) return {};
+        notificationType > kDiscoverNtfMore) return {};
+    if (protocol == kProtocolIsoDep && (sak & 0x20) == 0) return {};
+    if (protocol == kProtocolType2Tag && (sak & 0x20) != 0) return {};
+    if (protocol != kProtocolIsoDep && protocol != kProtocolType2Tag) return {};
     const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
     std::vector<std::uint8_t> payload{
-        discoveryId, kProtocolIsoDep, kRfTechModePollA, techParamsLength,
+        discoveryId, protocol, kRfTechModePollA, techParamsLength,
         atqa[0], atqa[1], static_cast<std::uint8_t>(nfcid1.size())
     };
     payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
@@ -233,6 +239,14 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     payload.push_back(sak);
     payload.push_back(notificationType);
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+}
+
+inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+    std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
+    std::uint8_t notificationType) {
+    return TypeADiscoveryNotificationForProtocol(
+        discoveryId, kProtocolIsoDep, nfcid1, atqa, sak, notificationType);
 }
 
 inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
