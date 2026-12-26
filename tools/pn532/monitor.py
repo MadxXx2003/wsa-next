@@ -101,13 +101,18 @@ def describe(kind: int, sequence: int, payload: bytes) -> str:
         )
     elif kind == TARGET_PRESENT and len(payload) >= 8:
         uid_length = payload[0]
-        if uid_length not in (4, 7, 10) or len(payload) != uid_length + 4:
+        if uid_length not in (4, 7, 10) or len(payload) < uid_length + 5:
             detail = f"malformed target payload={payload.hex(' ')}"
         else:
             uid = payload[1:1 + uid_length]
             atqa = payload[1 + uid_length:3 + uid_length]
             sak = payload[3 + uid_length]
-            detail = f"UID={uid.hex(':').upper()} ATQA={atqa.hex().upper()} SAK=0x{sak:02X}"
+            ats_length = payload[4 + uid_length]
+            if len(payload) != uid_length + 5 + ats_length:
+                detail = f"malformed target payload={payload.hex(' ')}"
+            else:
+                ats = payload[5 + uid_length:]
+                detail = f"UID={uid.hex(':').upper()} ATQA={atqa.hex().upper()} SAK=0x{sak:02X} ATS={ats.hex().upper() or 'unavailable'}"
     elif kind == TARGET_LOST and not payload:
         detail = "card removed"
     elif kind == ERROR:
