@@ -140,7 +140,8 @@ std::vector<std::uint8_t> State(Pn532Serial& reader) {
     payload.push_back(target.atqa[0]);
     payload.push_back(target.atqa[1]);
     payload.push_back(target.sak);
-    payload.push_back(0x00);   // ATS length: not yet supplied by firmware
+    payload.push_back(static_cast<std::uint8_t>(target.ats.size()));
+    payload.insert(payload.end(), target.ats.begin(), target.ats.end());
     return payload;
 }
 void Refresh(std::unique_ptr<Connection>& card, LONG& error, std::uint64_t id, const char* reason) {
