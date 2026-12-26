@@ -175,129 +175,79 @@ void NciInitializationPackets() {
 
 void NciIsoDepHostSelection() {
     using namespace WN::Nfc::Nci;
-    const std::vector<std::uint8_t> decoy{kDecoyDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep};
-    const std::vector<std::uint8_t> pcsc{kPcscDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep};
-    CHECK(IsIsoDepPollSelection(decoy));
-    CHECK(IsIsoDepPollSelection(pcsc));
-    CHECK(IsIsoDepPollSelection(pcsc, kPcscDiscoveryId));
+    const std::vector<std::uint8_t> nativeTarget{
+        kNfcDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep
+    };
+    CHECK(IsIsoDepPollSelection(nativeTarget));
+    CHECK(IsIsoDepPollSelection(nativeTarget, kNfcDiscoveryId));
 
-    const std::vector<std::uint8_t> wrongId{0x03, kProtocolIsoDep, kRfInterfaceIsoDep};
+    const std::vector<std::uint8_t> wrongId{0x02, kProtocolIsoDep, kRfInterfaceIsoDep};
     CHECK(!IsIsoDepPollSelection(wrongId));
-    CHECK(!IsIsoDepPollSelection(pcsc, kDecoyDiscoveryId));
-    const std::vector<std::uint8_t> wrongInterface{kPcscDiscoveryId, kProtocolIsoDep, 0x01};
+    CHECK(!IsIsoDepPollSelection(nativeTarget, 0x02));
+    const std::vector<std::uint8_t> wrongInterface{kNfcDiscoveryId, kProtocolIsoDep, 0x01};
     CHECK(!IsIsoDepPollSelection(wrongInterface));
-    const std::vector<std::uint8_t> wrongProtocol{kPcscDiscoveryId, 0x01, kRfInterfaceIsoDep};
+    const std::vector<std::uint8_t> wrongProtocol{kNfcDiscoveryId, 0x01, kRfInterfaceIsoDep};
     CHECK(!IsIsoDepPollSelection(wrongProtocol));
-    const std::vector<std::uint8_t> shortPayload{kPcscDiscoveryId, kProtocolIsoDep};
+    const std::vector<std::uint8_t> shortPayload{kNfcDiscoveryId, kProtocolIsoDep};
     CHECK(!IsIsoDepPollSelection(shortPayload));
-    const std::vector<std::uint8_t> longPayload{kPcscDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep, 0x00};
+    const std::vector<std::uint8_t> longPayload{
+        kNfcDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep, 0x00
+    };
     CHECK(!IsIsoDepPollSelection(longPayload));
 }
 
-void AtrHistoricalBytes() {
+void NciNativeAtsValidation() {
     using namespace WN::Nfc::Nci;
-    const std::vector<std::uint8_t> atr{
-        0x3B, 0x78, 0x96, 0x00, 0x00, 0x43, 0x59, 0x53, 0x48, 0x49, 0x45, 0x4C, 0x44
+    // PN532 InListPassiveTarget returns ATS beginning at T0; TL is not stored.
+    const std::vector<std::uint8_t> ats{
+        0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44
     };
-    const std::vector<std::uint8_t> expected{0x43, 0x59, 0x53, 0x48, 0x49, 0x45, 0x4C, 0x44};
-    std::vector<std::uint8_t> historical;
-    CHECK(ExtractAtrHistoricalBytes(atr, historical));
-    CHECK(historical == expected);
+    CHECK(IsValidAtsResponseParameters(ats));
+    CHECK(!IsValidAtsResponseParameters({}));
+    const std::vector<std::uint8_t> truncated{0x78, 0xF7, 0x91};
+    CHECK(!IsValidAtsResponseParameters(truncated));
+    const std::vector<std::uint8_t> invalidFsci{0x79, 0xF7, 0x91, 0x02};
+    CHECK(!IsValidAtsResponseParameters(invalidFsci));
 
-    // A valid ATR with no historical bytes must clear previous output.
-    const std::vector<std::uint8_t> noHistorical{0x3B, 0x00};
-    CHECK(ExtractAtrHistoricalBytes(noHistorical, historical));
-    CHECK(historical.empty());
-    CHECK(ExtractAtrHistoricalBytes(atr, historical));
-    CHECK(historical == expected);
-
-    // Direct convention uses the same T0/TA/TB/TC layout.
-    const std::vector<std::uint8_t> directConvention{
-        0x3F, 0x78, 0x96, 0x00, 0x00,
-        0x43, 0x59, 0x53, 0x48, 0x49, 0x45, 0x4C, 0x44
-    };
-    CHECK(ExtractAtrHistoricalBytes(directConvention, historical));
-    CHECK(historical == expected);
-    CHECK(ExtractAtrHistoricalBytes(atr, historical));
-
-    auto truncated = atr;
-    truncated.pop_back();
-    CHECK(!ExtractAtrHistoricalBytes(truncated, historical));
-    CHECK(historical.empty());
-
-    // Negative parsing tests intentionally clear the output. Restore the
-    // valid ATR before using its historical bytes in the activation test.
-    CHECK(ExtractAtrHistoricalBytes(atr, historical));
-    CHECK(historical == expected);
-
-    // NCI's RATS response field starts at T0 (ATS TL is omitted). Its
-    // inner length counts T0, TA, TB, TC and the eight historical bytes.
+    const std::array<std::uint8_t, 2> atqa{0x00, 0x08};
+    const std::vector<std::uint8_t> uid{0x4F, 0x80, 0x69, 0x30};
     const std::vector<std::uint8_t> activated{
-        0x61, 0x05, 0x21,
+        0x61, 0x05, 0x1E,
         0x01, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
-        0x04, 0x00, 0x04, 0x04, 0x55, 0x66, 0x77, 0x01, 0x20,
-        0x00, 0x00, 0x00, 0x0D,
-        0x0C, 0x75, 0x77, 0x81, 0x02,
-        0x43, 0x59, 0x53, 0x48, 0x49, 0x45, 0x4C, 0x44
+        0x00, 0x08, 0x04, 0x4F, 0x80, 0x69, 0x30, 0x01, 0x20,
+        0x00, 0x00, 0x00, 0x0A, 0x09,
+        0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44
     };
-    const auto actual = TypeAActivatedNotification(historical);
-    if (actual != activated) {
-        std::cerr << "Expected activation packet (" << activated.size() << " bytes):";
-        for (const auto byte : activated) std::cerr << ' ' << static_cast<unsigned>(byte);
-        std::cerr << "\\nActual activation packet (" << actual.size() << " bytes):";
-        for (const auto byte : actual) std::cerr << ' ' << static_cast<unsigned>(byte);
-        std::cerr << '\\n';
-    }
-    CHECK(actual == activated);
+    CHECK(TypeAActivatedNotificationForTarget(
+        kNfcDiscoveryId, uid, atqa, 0x20, ats) == activated);
+    CHECK(TypeAActivatedNotificationForTarget(
+        kNfcDiscoveryId, uid, atqa, 0x20, truncated).empty());
+    const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
+    CHECK(TypeAActivatedNotificationForTarget(
+        kNfcDiscoveryId, invalidUid, atqa, 0x20, ats).empty());
 }
 
 void NciDiscoveryPackets() {
     using namespace WN::Nfc::Nci;
-    const std::vector<std::uint8_t> pcscMore{
+    const std::array<std::uint8_t, 2> atqa{0x00, 0x08};
+    const std::vector<std::uint8_t> uid{0x4F, 0x80, 0x69, 0x30};
+    const std::vector<std::uint8_t> oneNativeTarget{
         0x61, 0x03, 0x0E,
-        0x01, 0x04, 0x00, 0x09, 0x04, 0x00, 0x04,
-        0x04, 0x55, 0x66, 0x77, 0x01, 0x20, 0x02
+        0x01, 0x04, 0x00, 0x09, 0x00, 0x08, 0x04,
+        0x4F, 0x80, 0x69, 0x30, 0x01, 0x20, 0x00
     };
-    const std::vector<std::uint8_t> decoyLast{
-        0x61, 0x03, 0x0E,
-        0x02, 0x04, 0x00, 0x09, 0x04, 0x00, 0x04,
-        0x04, 0x11, 0x22, 0x33, 0x01, 0x20, 0x00
-    };
-    CHECK(TypeADiscoveryNotification(kDiscoverNtfLast) ==
-          TypeADiscoveryNotificationForTarget(kPcscDiscoveryId, kPcscNfcid1, kDiscoverNtfLast));
-    CHECK(TypeADiscoveryNotification(kDiscoverNtfMore) == pcscMore);
-    const auto singleSequence = TypeASingleDiscoveryNotificationSequence();
-    CHECK(singleSequence[0] == pcscMore);
-    CHECK(singleSequence[1] == TypeADiscoveryNotification(kDiscoverNtfLast));
-    CHECK(singleSequence[0][3] == singleSequence[1][3]);
+    const auto notification = TypeADiscoveryNotificationForTarget(
+        kNfcDiscoveryId, uid, atqa, 0x20, kDiscoverNtfLast);
+    CHECK(notification == oneNativeTarget);
+    CHECK(notification[3] == kNfcDiscoveryId);
+    CHECK(notification[4] == kProtocolIsoDep);
+    CHECK(notification.back() == kDiscoverNtfLast);
 
-    const auto sequence = TypeADiscoveryNotificationSequence();
-    CHECK(sequence[0] == pcscMore);
-    CHECK(sequence[1] == decoyLast);
-    CHECK(sequence[0][3] == kPcscDiscoveryId);
-    CHECK(sequence[1][3] == kDecoyDiscoveryId);
-    CHECK(sequence[0][4] == kProtocolIsoDep);
-    CHECK(sequence[1][4] == kProtocolIsoDep);
-    CHECK(sequence[0][3] != sequence[1][3]);
-    CHECK(sequence[0][11] != sequence[1][11]);
-
-    const std::vector<std::uint8_t> activatedDecoy{
-        0x61, 0x05, 0x19,
-        0x02, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
-        0x04, 0x00, 0x04, 0x04, 0x11, 0x22, 0x33, 0x01, 0x20,
-        0x00, 0x00, 0x00, 0x05, 0x04, 0x75, 0x77, 0x81, 0x02
-    };
-    CHECK(TypeAActivatedNotificationForTarget(
-        kDecoyDiscoveryId, kDecoyNfcid1) == activatedDecoy);
-
-    const std::vector<std::uint8_t> activatedPcsc{
-        0x61, 0x05, 0x19,
-        0x01, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
-        0x04, 0x00, 0x04, 0x04, 0x55, 0x66, 0x77, 0x01, 0x20,
-        0x00, 0x00, 0x00, 0x05, 0x04, 0x75, 0x77, 0x81, 0x02
-    };
-    CHECK(TypeAActivatedNotificationForTarget(
-        kPcscDiscoveryId, kPcscNfcid1) == activatedPcsc);
+    const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
+    CHECK(TypeADiscoveryNotificationForTarget(
+        kNfcDiscoveryId, invalidUid, atqa, 0x20, kDiscoverNtfLast).empty());
+    CHECK(TypeADiscoveryNotificationForTarget(
+        kNfcDiscoveryId, uid, atqa, 0x00, kDiscoverNtfLast).empty());
 
     const std::vector<std::uint8_t> deactivated{0x61, 0x06, 0x02, 0x00, 0x02};
     CHECK(DeactivationNotification(0x00, 0x02) == deactivated);
@@ -424,7 +374,7 @@ int main() {
     RejectInvalidEncode();
     NciCommandParsing();
     NciInitializationPackets();
-    AtrHistoricalBytes();
+    NciNativeAtsValidation();
     NciDiscoveryPackets();
     NciIsoDepHostSelection();
     NciDataPacketFragmentation();
