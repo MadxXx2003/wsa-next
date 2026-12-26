@@ -3,7 +3,10 @@
 #define PN532_IRQ_PIN PB5
 #endif
 extern uint8_t pn532_packetbuffer[64];
-Pn532Controller::Pn532Controller():nfc_(PN532_IRQ_PIN,0xFF,&Wire){}
+// Adafruit_PN532 calls pinMode(reset, OUTPUT) unconditionally in its
+// constructor, even when reset is the -1 sentinel. PB0 is a spare, unconnected
+// GPIO used only as a harmless dummy reset output; do not wire it to the PN532.
+Pn532Controller::Pn532Controller():nfc_(PN532_IRQ_PIN,PB0,&Wire){}
 bool Pn532Controller::begin(){
  ready_=false; firmwareVersion_=0;
  Wire.begin(); Wire.setClock(100000);
