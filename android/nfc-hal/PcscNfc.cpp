@@ -389,7 +389,9 @@ bool PcscNfc::StartBridge() {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         mCardAtr = std::move(cardAtr);
         mCardUid = std::move(cardUid); mCardAtqa = cardAtqa; mCardSak = cardSak; mCardAts = std::move(cardAts);
-        mCardIsoDep = !mCardUid.empty() && ((mCardSak & 0x20) != 0) && !mCardAts.empty();
+        mCardIsoDep = WN::Nfc::Nci::IsValidNfcId1Length(mCardUid.size()) &&
+                        ((mCardSak & 0x20) != 0) &&
+                        WN::Nfc::Nci::IsValidAtsResponseParameters(mCardAts);
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "BRIDGE[7] handshake complete; card=%s ATR=%zu UID=%zu SAK=0x%02X",
@@ -428,7 +430,9 @@ bool PcscNfc::PollReaderStateLocked(bool& ready) {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         mCardAtr = std::move(atr); mCardUid = std::move(uid); mCardAtqa = atqa;
         mCardSak = sak; mCardAts = std::move(ats);
-        mCardIsoDep = !mCardUid.empty() && ((mCardSak & 0x20) != 0);
+        mCardIsoDep = WN::Nfc::Nci::IsValidNfcId1Length(mCardUid.size()) &&
+                        ((mCardSak & 0x20) != 0) &&
+                        WN::Nfc::Nci::IsValidAtsResponseParameters(mCardAts);
     }
     // Retain the last valid RF metadata across transient negative polls. The
     // poll worker clears it only after the target-loss debounce expires.
@@ -614,7 +618,8 @@ void PcscNfc::PollLoop() {
 
                     // Only advertise metadata read from the physical PN532.
                     // Never fabricate a UID or ATS from a contact-card ATR.
-                    if (uid.empty() || ats.empty() || (sak & 0x20) == 0) {
+                    if (!WN::Nfc::Nci::IsValidNfcId1Length(uid.size()) ||
+                        !WN::Nfc::Nci::IsValidAtsResponseParameters(ats) || (sak & 0x20) == 0) {
                         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                             "Native target metadata incomplete; withholding discovery");
                     } else if (!mTargetAnnounced.exchange(true)) {
