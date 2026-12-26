@@ -243,6 +243,35 @@ void NciDiscoveryPackets() {
     CHECK(notification[4] == kProtocolIsoDep);
     CHECK(notification.back() == kDiscoverNtfLast);
 
+    // Android's NFA needs an initial MORE result to enter W4_ALL_DISCOVERIES,
+    // then the real ISO-DEP target as LAST to enter W4_HOST_SELECT. The
+    // NFC-DEP fence is skipped by Android's first-tag selector and is not
+    // counted as a selectable tag by the Android 12 manager.
+    constexpr std::array<std::uint8_t, 4> fenceUid{0x08, 0x00, 0x00, 0x00};
+    constexpr std::array<std::uint8_t, 2> fenceAtqa{0x00, 0x04};
+    const std::vector<std::uint8_t> expectedFence{
+        0x61, 0x03, 0x0E,
+        0x02, 0x05, 0x00, 0x09, 0x00, 0x04, 0x04,
+        0x08, 0x00, 0x00, 0x00, 0x01, 0x40, 0x02
+    };
+    const auto fence = TypeADiscoveryNotificationForNfcDepTarget(
+        kNfcDiscoveryFenceId, fenceUid, fenceAtqa, 0x40, kDiscoverNtfMore);
+    CHECK(fence == expectedFence);
+    CHECK(fence.back() == kDiscoverNtfMore);
+    CHECK(fence[3] == kNfcDiscoveryFenceId);
+    CHECK(fence[4] == kProtocolNfcDep);
+    CHECK(notification[3] == kNfcDiscoveryId);
+    CHECK(notification[4] == kProtocolIsoDep);
+    CHECK(notification.back() == kDiscoverNtfLast);
+    // The Android 12 manager increments its selectable-notification count
+    // only for non-NFC-DEP protocols: fence + real target therefore counts 1.
+    const std::array<std::uint8_t, 2> sequenceProtocols{
+        fence[4], notification[4]};
+    const auto selectableCount = std::count_if(
+        sequenceProtocols.begin(), sequenceProtocols.end(),
+        [](std::uint8_t protocol) { return protocol != kProtocolNfcDep; });
+    CHECK(selectableCount == 1);
+
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeADiscoveryNotificationForTarget(
         kNfcDiscoveryId, invalidUid, atqa, 0x20, kDiscoverNtfLast).empty());
