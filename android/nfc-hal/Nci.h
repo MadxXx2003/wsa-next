@@ -28,7 +28,6 @@ inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
 inline constexpr std::uint8_t kRfIntfActivated = 0x05;
 inline constexpr std::uint8_t kRfDeactivate = 0x06;
 inline constexpr std::uint8_t kProtocolIsoDep = 0x04;
-inline constexpr std::uint8_t kProtocolNfcDep = 0x05;
 inline constexpr std::uint8_t kRfInterfaceIsoDep = 0x02;
 inline constexpr std::uint8_t kRfTechModePollA = 0x00;
 inline constexpr std::uint8_t kDiscoverNtfLast = 0x00;
@@ -46,15 +45,20 @@ struct PacketView {
     std::span<const std::uint8_t> payload;
 };
 
-// RF_DISCOVER_SELECT_CMD explicitly chooses both the discovered endpoint and
-// the RF interface. The host's choice is not constrained by RF_DISCOVER_MAP.
-inline constexpr std::uint8_t kNfcDiscoveryId = 0x01;
-// A protocol-only NFC-DEP discovery fence precedes the real ISO-DEP target.
-// Android's discovery collector ignores NFC-DEP when counting selectable tags.
-inline constexpr std::uint8_t kNfcDiscoveryFenceId = 0x02;
+// Two distinct ISO-DEP endpoints are announced in one discovery batch.
+// ID 1 is a fixed synthetic decoy; ID 2 is the live PN532 card.
+inline constexpr std::uint8_t kDecoyDiscoveryId = 0x01;
+inline constexpr std::uint8_t kPhysicalDiscoveryId = 0x02;
+inline constexpr std::array<std::uint8_t, 4> kDecoyNfcid1{
+    0xD3, 0x6A, 0x91, 0xC7};
+inline constexpr std::array<std::uint8_t, 2> kDecoyAtqa{0x00, 0x04};
+inline constexpr std::uint8_t kDecoySak = 0x20;
+// ATS starts at T0 (TL omitted); historical bytes spell "DECOY".
+inline constexpr std::array<std::uint8_t, 6> kDecoyAts{
+    0x08, 0x44, 0x45, 0x43, 0x4F, 0x59};
 
 inline bool IsIsoDepPollSelection(std::span<const std::uint8_t> payload,
-                                  std::uint8_t discoveryId = kNfcDiscoveryId) noexcept {
+                                  std::uint8_t discoveryId = kPhysicalDiscoveryId) noexcept {
     return payload.size() == 3 && payload[0] == discoveryId &&
            payload[1] == kProtocolIsoDep && payload[2] == kRfInterfaceIsoDep;
 }
@@ -209,28 +213,6 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
     std::vector<std::uint8_t> payload{
         discoveryId, kProtocolIsoDep, kRfTechModePollA, techParamsLength,
-        atqa[0], atqa[1], static_cast<std::uint8_t>(nfcid1.size())
-    };
-    payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
-    payload.push_back(0x01);
-    payload.push_back(sak);
-    payload.push_back(notificationType);
-    return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
-}
-
-// Structurally valid NFC-A/NFC-DEP discovery result used only as the MORE
-// delimiter for Android NFA's discovery state machine. Android records it as
-// NFC-DEP, but its tag selector skips NFC-DEP when selecting a reader-mode tag.
-// It is deliberately a separate discovery ID and is never selectable by this HAL.
-inline std::vector<std::uint8_t> TypeADiscoveryNotificationForNfcDepTarget(
-    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
-    std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
-    std::uint8_t notificationType) {
-    if (discoveryId == 0 || !IsValidNfcId1Length(nfcid1.size()) ||
-        (sak & 0x40) == 0 || notificationType != kDiscoverNtfMore) return {};
-    const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
-    std::vector<std::uint8_t> payload{
-        discoveryId, kProtocolNfcDep, kRfTechModePollA, techParamsLength,
         atqa[0], atqa[1], static_cast<std::uint8_t>(nfcid1.size())
     };
     payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
