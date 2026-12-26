@@ -198,7 +198,7 @@ void NciIsoDepHostSelection() {
     CHECK(!IsType2FenceSelection(physical));
     CHECK(!IsIsoDepPollSelection(fence, kPhysicalDiscoveryId));
     const std::vector<std::uint8_t> wrongId{0x03, kProtocolIsoDep, kRfInterfaceIsoDep};
-    CHECK(!IsIsoDepPollSelection(wrongId, kDecoyDiscoveryId));
+    CHECK(!IsIsoDepPollSelection(wrongId, kPhysicalDiscoveryId));
     const std::vector<std::uint8_t> wrongInterface{kPhysicalDiscoveryId, kProtocolIsoDep, 0x01};
     CHECK(!IsIsoDepPollSelection(wrongInterface, kPhysicalDiscoveryId));
     const std::vector<std::uint8_t> wrongProtocol{kPhysicalDiscoveryId, 0x01, kRfInterfaceIsoDep};
