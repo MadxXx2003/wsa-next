@@ -93,8 +93,8 @@ private:
     // Incremented whenever the active framework callback changes. The cookie
     // prevents a delayed death notification for an old callback killing a new session.
     std::uint64_t mCallbackGeneration = 0;  // Protected by mStateMutex.
-    std::vector<std::uint8_t> mCardAtr;  // Protected by mStateMutex; supplied by PC/SC ReaderState.
-    std::vector<std::uint8_t> mCardUid;  // Non-empty for the PN532 native NFC-A backend.
+    std::vector<std::uint8_t> mCardAtr;  // Optional reader metadata; never treated as NFC ATS.
+    std::vector<std::uint8_t> mCardUid;  // Native NFC-A UID; empty means no advertisable RF target.
     std::array<std::uint8_t, 2> mCardAtqa{};
     std::uint8_t mCardSak = 0;
     std::vector<std::uint8_t> mCardAts;
@@ -109,7 +109,6 @@ private:
     std::atomic_bool mDiscoveryActive{false};
     std::atomic_bool mTypeAPollEnabled{false};
     std::atomic_bool mTargetAnnounced{false};
-    std::atomic_bool mDualTargetMode{false};
     std::atomic<std::uint8_t> mTargetSleepingMask{0};
     std::atomic<std::uint8_t> mActivatedTargetId{0};
     std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
