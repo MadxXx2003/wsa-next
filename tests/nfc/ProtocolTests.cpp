@@ -176,27 +176,27 @@ void NciInitializationPackets() {
 void NciDiscoveryReselectionPolicy() {
     using namespace WN::Nfc::Nci;
     const std::uint8_t physicalSleeping = static_cast<std::uint8_t>(1u << kPhysicalDiscoveryId);
-    const std::uint8_t decoySleeping = static_cast<std::uint8_t>(1u << kDecoyDiscoveryId);
+    const std::uint8_t fenceSleeping = static_cast<std::uint8_t>(1u << kFenceDiscoveryId);
     const std::uint8_t bothSleeping =
-        static_cast<std::uint8_t>(physicalSleeping | decoySleeping);
+        static_cast<std::uint8_t>(physicalSleeping | fenceSleeping);
 
     CHECK(IsDiscoveryEndpointSelectableAfterSleep(kPhysicalDiscoveryId, physicalSleeping));
     CHECK(IsDiscoveryEndpointSelectableAfterSleep(kPhysicalDiscoveryId, bothSleeping));
-    CHECK(!IsDiscoveryEndpointSelectableAfterSleep(kDecoyDiscoveryId, decoySleeping));
-    CHECK(IsDiscoveryEndpointSelectableAfterSleep(kDecoyDiscoveryId, physicalSleeping));
+    CHECK(!IsDiscoveryEndpointSelectableAfterSleep(kFenceDiscoveryId, fenceSleeping));
+    CHECK(IsDiscoveryEndpointSelectableAfterSleep(kFenceDiscoveryId, physicalSleeping));
     CHECK(!IsDiscoveryEndpointSelectableAfterSleep(0x03, 0x00));
 }
 
 void NciIsoDepHostSelection() {
     using namespace WN::Nfc::Nci;
-    const std::vector<std::uint8_t> decoy{
-        kDecoyDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep};
+    const std::vector<std::uint8_t> fence{
+        kFenceDiscoveryId, kProtocolType2Tag, kRfInterfaceFrame};
     const std::vector<std::uint8_t> physical{
         kPhysicalDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep};
-    CHECK(IsIsoDepPollSelection(decoy, kDecoyDiscoveryId));
+    CHECK(IsType2FenceSelection(fence));
     CHECK(IsIsoDepPollSelection(physical, kPhysicalDiscoveryId));
-    CHECK(!IsIsoDepPollSelection(decoy, kPhysicalDiscoveryId));
-    CHECK(!IsIsoDepPollSelection(physical, kDecoyDiscoveryId));
+    CHECK(!IsType2FenceSelection(physical));
+    CHECK(!IsIsoDepPollSelection(fence, kPhysicalDiscoveryId));
     const std::vector<std::uint8_t> wrongId{0x03, kProtocolIsoDep, kRfInterfaceIsoDep};
     CHECK(!IsIsoDepPollSelection(wrongId, kDecoyDiscoveryId));
     const std::vector<std::uint8_t> wrongInterface{kPhysicalDiscoveryId, kProtocolIsoDep, 0x01};
@@ -248,28 +248,28 @@ void NciDiscoveryPackets() {
     const std::array<std::uint8_t, 9> ats{
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
 
+    const auto fence = TypeADiscoveryNotificationForProtocol(
+        kFenceDiscoveryId, kProtocolType2Tag, kFenceNfcid1, kFenceAtqa,
+        kFenceSak, kDiscoverNtfMore);
     const auto physical = TypeADiscoveryNotificationForTarget(
-        kPhysicalDiscoveryId, uid, atqa, 0x20, kDiscoverNtfMore);
-    const auto decoy = TypeADiscoveryNotificationForTarget(
-        kDecoyDiscoveryId, kDecoyNfcid1, kDecoyAtqa, kDecoySak,
-        kDiscoverNtfLast);
-    CHECK(!decoy.empty() && !physical.empty());
-    CHECK(decoy[3] == kDecoyDiscoveryId && decoy[4] == kProtocolIsoDep);
+        kPhysicalDiscoveryId, uid, atqa, 0x20, kDiscoverNtfLast);
+    CHECK(!fence.empty() && !physical.empty());
+    CHECK(fence[3] == kFenceDiscoveryId && fence[4] == kProtocolType2Tag);
+    CHECK(fence[5] == kRfTechModePollA);
     CHECK(physical[3] == kPhysicalDiscoveryId &&
           physical[4] == kProtocolIsoDep);
-    CHECK(physical.back() == kDiscoverNtfMore);
-    CHECK(decoy.back() == kDiscoverNtfLast);
-    CHECK(!std::equal(kDecoyNfcid1.begin(), kDecoyNfcid1.end(), uid.begin(), uid.end()));
-    CHECK(kDecoyAtqa != atqa);
-    CHECK(!std::equal(kDecoyAts.begin(), kDecoyAts.end(), ats.begin(), ats.end()));
-    CHECK(IsValidAtsResponseParameters(kDecoyAts));
+    CHECK(fence.back() == kDiscoverNtfMore);
+    CHECK(physical.back() == kDiscoverNtfLast);
+    CHECK(kFenceSak == 0x00);
+    CHECK(!std::equal(kFenceNfcid1.begin(), kFenceNfcid1.end(), uid.begin(), uid.end()));
+    CHECK(kFenceAtqa != atqa);
+    CHECK(TypeADiscoveryNotificationForProtocol(
+        kFenceDiscoveryId, kProtocolType2Tag, kFenceNfcid1, kFenceAtqa,
+        0x20, kDiscoverNtfMore).empty());
 
-    const auto decoyActivation = TypeAActivatedNotificationForTarget(
-        kDecoyDiscoveryId, kDecoyNfcid1, kDecoyAtqa, kDecoySak, kDecoyAts);
     const auto physicalActivation = TypeAActivatedNotificationForTarget(
         kPhysicalDiscoveryId, uid, atqa, 0x20, ats);
-    CHECK(!decoyActivation.empty() && !physicalActivation.empty());
-    CHECK(decoyActivation[3] == kDecoyDiscoveryId);
+    CHECK(!physicalActivation.empty());
     CHECK(physicalActivation[3] == kPhysicalDiscoveryId);
 
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
