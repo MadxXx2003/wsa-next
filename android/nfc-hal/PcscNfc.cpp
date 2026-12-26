@@ -1,7 +1,7 @@
 // WSA-Next © 2026 Marek Wesołowski
-// A minimal NCI 1.0 controller that exposes the PC/SC contact card as a synthetic NFC-A
-// ISO-DEP target. Card presence is discovered by read-only PC/SC polling; APDUs are sent
-// to Windows only when the Android NFC stack submits an NCI data packet.
+// NCI 1.0 software NFCC for the native PN532 NFC-A/ISO-DEP reader bridge.
+// Only real UID/ATQA/SAK/ATS metadata is advertised; APDUs are forwarded to the
+// Windows reader bridge only after Android selects and activates the physical target.
 #define LOG_TAG "android.hardware.nfc@1.2-service.pcsc"
 
 #include "PcscNfc.h"
@@ -389,7 +389,7 @@ bool PcscNfc::StartBridge() {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         mCardAtr = std::move(cardAtr);
         mCardUid = std::move(cardUid); mCardAtqa = cardAtqa; mCardSak = cardSak; mCardAts = std::move(cardAts);
-        mCardIsoDep = !mCardUid.empty() && ((mCardSak & 0x20) != 0);
+        mCardIsoDep = !mCardUid.empty() && ((mCardSak & 0x20) != 0) && !mCardAts.empty();
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "BRIDGE[7] handshake complete; card=%s ATR=%zu UID=%zu SAK=0x%02X",
@@ -1657,6 +1657,8 @@ void PcscNfc::ApduLoop() {
             work = std::move(mApduQueue.front());
             mApduQueue.pop_front();
         }
+
+        if (!mActivated.load() || work.activationEpoch != mActivationEpoch.load()) continue;
 
         std::vector<std::uint8_t> response;
         if (!ExchangeApdu(work.command, response)) {
