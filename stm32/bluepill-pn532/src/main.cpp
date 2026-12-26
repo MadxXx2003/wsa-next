@@ -39,7 +39,7 @@ void Handle(const Pn532Wire::Frame&f){
  case Pn532Wire::Type::ApduRequest:{
   // One short APDU per PN532 InDataExchange command. Response: status byte,
   // then response APDU bytes. The PN532/Adafruit API has an 8-bit length.
-  if(!pn532Ready||!targetPresent||f.length<4||f.length>240){
+  if(!pn532Ready||!targetPresent||f.length<4||f.length>62){
    const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::ApduResponse,f.sequence,e,1);break;
   }
   uint8_t response[255]{};uint8_t responseLength=0;
