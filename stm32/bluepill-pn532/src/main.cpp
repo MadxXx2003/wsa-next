@@ -218,7 +218,10 @@ void Handle(const Pn532Wire::Frame&f){
   break;
  }
  case Pn532Wire::Type::DepReleaseRequest:{
-  const bool ok=pn532Ready&&f.length==1&&f.payload[0]==1&&pn532.releaseNfcDep();
+  // Legacy wire message name retained for compatibility; payload is
+  // {PN532 Tg, NCI deactivation type}. The PN532 chooses the real RF action.
+  const bool ok=pn532Ready&&f.length==2&&
+      pn532.deactivateTarget(f.payload[0],f.payload[1]);
   const uint8_t response[]={static_cast<uint8_t>(ok?0:1)};
   Pn532Wire::Send(Serial,Pn532Wire::Type::DepReleaseResponse,f.sequence,response,1);
   break;
