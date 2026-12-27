@@ -740,15 +740,17 @@ void PcscNfc::PollLoop() {
                     // NCI discovery is always two-phase: advertise RF_DISCOVER_NTF
                     // first, then wait for the DH's RF_DISCOVER_SELECT_CMD. Never
                     // send RF_INTF_ACTIVATED_NTF as an unsolicited shortcut.
+                    std::vector<WN::Nfc::Nci::NativeTarget> mappedTargets;
+                    std::vector<std::vector<std::uint8_t>> notifications;
+                    mappedTargets.reserve(physicalTargets.size());
+                    notifications.reserve(physicalTargets.size());
+                    std::vector<WN::Nfc::Nci::RfProtocolMapping> mappings;
                     {
                         std::lock_guard<std::mutex> stateLock(mStateMutex);
-                        mAdvertisedTargets = physicalTargets;
+                        mappings = mRfProtocolMappings;
                     }
-                    std::vector<std::pair<std::size_t, std::vector<std::uint8_t>>> notifications;
-                    notifications.reserve(physicalTargets.size());
-                    for (std::size_t i = 0; i < physicalTargets.size(); ++i) {
-                        const auto& target = physicalTargets[i];
-                        const std::uint8_t discoveryId = static_cast<std::uint8_t>(i + 1);
+                    for (const auto& target : physicalTargets) {
+                        const auto discoveryId = static_cast<std::uint8_t>(mappedTargets.size() + 1);
                         auto notification = WN::Nfc::Nci::Pn532DiscoveryNotificationForTarget(
                             target, discoveryId, WN::Nfc::Nci::kDiscoverNtfMore);
                         if (notification.empty()) {
@@ -757,7 +759,26 @@ void PcscNfc::PollLoop() {
                                                 target.targetNumber, target.pollType, target.rawData.size());
                             continue;
                         }
-                        notifications.emplace_back(i, std::move(notification));
+                        // RF_DISCOVER_MAP is authoritative: do not advertise a
+                        // protocol/mode unless its configured interface matches.
+                        const auto protocol = notification[4];
+                        const auto mode = notification[5];
+                        const auto interface = protocol == WN::Nfc::Nci::kProtocolIsoDep
+                            ? WN::Nfc::Nci::kRfInterfaceIsoDep
+                            : WN::Nfc::Nci::kRfInterfaceFrame;
+                        if (!WN::Nfc::Nci::IsRfProtocolMapped(
+                                mappings, protocol, mode, interface)) {
+                            __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
+                                                "PN532 target withheld by RF_DISCOVER_MAP: Tg=%u protocol=0x%02X mode=0x%02X interface=0x%02X",
+                                                target.targetNumber, protocol, mode, interface);
+                            continue;
+                        }
+                        mappedTargets.push_back(target);
+                        notifications.push_back(std::move(notification));
+                    }
+                    {
+                        std::lock_guard<std::mutex> stateLock(mStateMutex);
+                        mAdvertisedTargets = mappedTargets;
                     }
                     if (notifications.empty()) {
                         mTargetAnnounced = false;
@@ -765,10 +786,9 @@ void PcscNfc::PollLoop() {
                                             "NCI discovery withheld: no physical target has a supported NCI discovery encoder");
                     } else {
                         notifications.back().second.back() = WN::Nfc::Nci::kDiscoverNtfLast;
-                        for (auto& entry : notifications) {
-                            const std::size_t i = entry.first;
-                            const auto& target = physicalTargets[i];
-                            SendNci(std::move(entry.second));
+                        for (std::size_t i = 0; i < notifications.size(); ++i) {
+                            const auto& target = mappedTargets[i];
+                            SendNci(std::move(notifications[i]));
                             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                                 "NCI discovery result: NCI_id=%zu PN532_Tg=%u pollType=0x%02X raw=%zu bytes",
                                                 i + 1, target.targetNumber, target.pollType,
@@ -776,6 +796,8 @@ void PcscNfc::PollLoop() {
                         }
                     }
                 } else if (discovery && physicalTargets.empty() && mTargetAnnounced.exchange(false)) {
+                    const bool wasActivated = mActivated.exchange(false);
+                    mActivatedTargetId = 0;                } else if (discovery && physicalTargets.empty() && mTargetAnnounced.exchange(false)) {
                     const bool wasActivated = mActivated.exchange(false);
                     mActivatedTargetId = 0;
                     mActivePn532TargetNumber = 0;
