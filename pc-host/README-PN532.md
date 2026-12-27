@@ -49,7 +49,16 @@ pio run -e bluepill_f103c8_usb_app
 py ..\\..\\tools\\pn532\\merge_firmware.py --bootloader .pio/build/bluepill_f103c8_updater/firmware.bin --application .pio/build/bluepill_f103c8_usb_app/firmware.bin --output .pio/build/firmware-usb-updater.bin
 ```
 
-The workflow publishes two artifacts: `bluepill-pn532-usb-updater` contains the **combined 64 KiB first-flash image**, and `bluepill-pn532-usb-app` contains the **application-only update image**. Flash the combined `firmware-usb-updater.bin` once with the ordinary STM32F1 ROM USART procedure (USB-to-UART adapter, BOOT0 high, write at `0x08000000`). Do not UART-flash the application-only image at `0x08000000`; it is linked for `0x08005800`. Then return BOOT0 low. No Maple installation is involved. The configured C8 target reserves 22 KiB for the updater and limits the application to 41 KiB and reserves the final 1 KiB page for a CRC-protected validity record. The merge script rejects either component if it exceeds its region.
+The regular NFC CI workflow publishes one ZIP artifact, `bluepill-pn532-firmware-package`, containing:
+- `bluepill-first-flash-64k.bin`: combined updater + application + validity record for a 64 KiB MCU.
+- `bluepill-first-flash-128k.bin`: the same layout with the validity record at the end of a 128 KiB MCU.
+- `bluepill-usb-update.bin`: application-only image linked at `0x08005800`, for routine USB CDC updates.
+
+For the one-time UART installation, read the actual flash capacity from the MCU flash-size register (do not infer it from Device ID `0x0410`), select the matching complete image, and flash it at `0x08000000` with the ordinary STM32F1 ROM USART procedure (USB-to-UART adapter, BOOT0 high). For example:
+```powershell
+stm32flash.exe -w bluepill-first-flash-64k.bin -v -g 0x0 COM5
+```
+Then return BOOT0 low. Do not UART-flash `bluepill-usb-update.bin` at `0x08000000`; it is linked for `0x08005800`. The configured C8 target reserves 22 KiB for the updater and limits the application to 41 KiB and reserves the final 1 KiB page for a CRC-protected validity record. The merge script rejects either component if it exceeds its region.
 
 Stop the normal `--pn532 COMx` bridge and any serial monitor before updating; the updater needs exclusive ownership of the COM port. After the command finishes and the board restarts, start the normal bridge again.
 
@@ -59,6 +68,6 @@ Routine update from Windows:
 nfc-pcsc-bridge.exe --update COM10 .pio/build/bluepill_f103c8_usb_app/firmware.bin
 ```
 
-The file passed to `--update` is the **application-only** `firmware.bin` from the `bluepill-pn532-usb-app` artifact, not the combined first-flash image. The bridge requests updater mode, transfers the image over native USB CDC in CRC-checked chunks, and waits for flash read-back verification. The updater never erases its own first 22 KiB. If a transfer is interrupted, rerun the command while the board remains in updater mode. The original UART ROM-bootloader recovery path remains available.
+The file passed to `--update` is `bluepill-usb-update.bin` from the package, not either combined first-flash image. The bridge requests updater mode, transfers the image over native USB CDC in CRC-checked chunks, and waits for flash read-back verification. The updater never erases its own first 22 KiB. If a transfer is interrupted, rerun the command while the board remains in updater mode. The original UART ROM-bootloader recovery path remains available.
 
-Power must remain connected during flashing. Before erasing the application, the updater invalidates its validity record in the final flash page. It writes a new record only after the complete application passes CRC and vector-table checks. If power is lost mid-update, the resident updater remains intact and stays in update mode rather than jumping into a partial image. The 64 KiB C8 capacity is the supported baseline; do not use this layout on another flash geometry without rebuilding and validating it.
+Power must remain connected during flashing. Before erasing the application, the updater invalidates its validity record in the final flash page. It writes a new record only after the complete application passes CRC and vector-table checks. If power is lost mid-update, the resident updater remains intact and stays in update mode rather than jumping into a partial image. The updater reads the physical flash capacity register and locates the validity record at the end of detected flash. The first-flash ZIP includes 64 KiB and 128 KiB variants; select the correct one before programming.

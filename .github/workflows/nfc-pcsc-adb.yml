@@ -35,15 +35,54 @@ jobs:
       - name: Install PlatformIO
         run: |
           sudo apt-get update
-          sudo apt-get install -y pipx
+          sudo apt-get install -y pipx zip
           pipx install platformio
-      - name: Build Blue Pill PN532 firmware
+      - name: Build standard firmware (regression)
         run: pipx run --spec platformio pio run -d stm32/bluepill-pn532 -e bluepill_f103c8
-      - name: Upload Blue Pill firmware
+      - name: Build resident updater and offset application
+        run: |
+          pipx run --spec platformio pio run -d stm32/bluepill-pn532 -e bluepill_f103c8_updater
+          pipx run --spec platformio pio run -d stm32/bluepill-pn532 -e bluepill_f103c8_usb_app
+      - name: Assemble first-flash images for both supported flash capacities
+        run: |
+          python tools/pn532/merge_firmware.py \
+            --bootloader stm32/bluepill-pn532/.pio/build/bluepill_f103c8_updater/firmware.bin \
+            --application stm32/bluepill-pn532/.pio/build/bluepill_f103c8_usb_app/firmware.bin \
+            --flash-kib 64 --output out/pn532-firmware/bluepill-first-flash-64k.bin
+          python tools/pn532/merge_firmware.py \
+            --bootloader stm32/bluepill-pn532/.pio/build/bluepill_f103c8_updater/firmware.bin \
+            --application stm32/bluepill-pn532/.pio/build/bluepill_f103c8_usb_app/firmware.bin \
+            --flash-kib 128 --output out/pn532-firmware/bluepill-first-flash-128k.bin
+      - name: Package firmware files into one ZIP
+        run: |
+          mkdir -p out/pn532-firmware-package
+          cp out/pn532-firmware/bluepill-first-flash-64k.bin out/pn532-firmware-package/
+          cp out/pn532-firmware/bluepill-first-flash-128k.bin out/pn532-firmware-package/
+          cp stm32/bluepill-pn532/.pio/build/bluepill_f103c8_usb_app/firmware.bin out/pn532-firmware-package/bluepill-usb-update.bin
+          cat > out/pn532-firmware-package/README.txt <<'EOF'
+          WSA-Next Blue Pill PN532 firmware package
+
+          FIRST INSTALL (UART ROM bootloader):
+            Read the MCU flash-size register and select the matching 64 KiB or
+            128 KiB combined image. Flash it at 0x08000000.
+            Example for a 64 KiB part:
+              stm32flash.exe -w bluepill-first-flash-64k.bin -v -g 0x0 COM5
+
+          ROUTINE UPDATE (USB CDC):
+            Use bluepill-usb-update.bin with:
+              nfc-pcsc-bridge.exe --update COM5 bluepill-usb-update.bin
+            This file is linked at 0x08005800. Do NOT UART-flash it at
+            0x08000000; it is application-only and requires the resident updater.
+
+          The normal base-address firmware is built as a CI regression check but
+          is not part of this package. Do not guess flash capacity from Device ID.
+          EOF
+          (cd out/pn532-firmware-package && zip -q -r ../bluepill-pn532-firmware.zip .)
+      - name: Upload packaged Blue Pill firmware
         uses: actions/upload-artifact@v4
         with:
-          name: bluepill-pn532-firmware
-          path: stm32/bluepill-pn532/.pio/build/bluepill_f103c8/firmware.bin
+          name: bluepill-pn532-firmware-package
+          path: out/bluepill-pn532-firmware.zip
           if-no-files-found: error
 
   android-arm64:
