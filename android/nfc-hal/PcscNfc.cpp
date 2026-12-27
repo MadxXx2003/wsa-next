@@ -2393,11 +2393,39 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                 mTargetAnnounced.load() ? 1u : 0u,
                                 mTargetSleepingMask.load(), wasActivated ? 1u : 0u,
                                 activeId, targetNumber, activeInterface, activeProtocol);
+            if (!mDiscoveryActive.load()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
+                return;
+            }
+            if (!wasActivated && mTargetAnnounced.load()) {
+                // NCI 1.0 RFST_W4_HOST_SELECT: ignore Deactivation Type,
+                // stop discovery and return to RFST_IDLE with only RSP (no NTF).
+                std::vector<WN::Nfc::Nci::NativeTarget> retained;
+                {
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    retained = mAdvertisedTargets;
+                }
+                for (const auto& target : retained)
+                    (void)ControlTarget(target.targetNumber, 0);
+                SendNci(StatusResponse(kRfGroup, packet.opcode));
+                mDiscoveryActive = false;
+                mPollingEnabled = false;
+                mTargetAnnounced = false;
+                mTargetSleepingMask = 0;
+                {
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    mAdvertisedTargets.clear();
+                }
+                InvalidateApduSession();
+                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                    "RF_DEACTIVATE while waiting for host selection: stopped discovery, released retained PN532 targets, no NTF per NCI 1.0");
+                return;
+            }
             if (requestedType > 0x03) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
                 return;
             }
-            if (!mDiscoveryActive.load() || (!wasActivated && requestedType != 0x00)) {
+            if (!wasActivated && requestedType != 0x00) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
             }
