@@ -132,13 +132,23 @@ bool Pn532Controller::exchangeApdu(uint8_t targetNumber,const uint8_t* command,u
  return nfc_.inDataExchange(data,commandLength,response,&responseLength,targetNumber);
 }
 
-bool Pn532Controller::exchangeFrame(uint8_t targetNumber,const uint8_t* frame,uint8_t frameLength,
+bool Pn532Controller::exchangeFrame(uint8_t targetNumber,uint8_t pollType,
+                                    const uint8_t* frame,uint8_t frameLength,
                                     uint8_t* response,uint8_t& responseLength){
  responseLength=255;
  if(!ready_||targetNumber==0||targetNumber>2||!frame||frameLength==0||
     frameLength>62||!response)return false;
- // Frame RF interface data is not an APDU. Pass the raw NFC-A command bytes
- // unchanged to PN532 InDataExchange and return its response bytes unchanged.
+ if(pollType==0x04){
+  // The PN532 implements the standard Jewel RID/RALL/READ8/WRITE-E8/
+  // WRITE-NE8 commands internally. Other Type-1 commands require raw CIU
+  // register/bit framing and are not falsely forwarded as byte exchanges.
+  const uint8_t opcode=frame[0];
+  if(opcode!=0x00&&opcode!=0x01&&opcode!=0x1A&&
+     opcode!=0x53&&opcode!=0x72)return false;
+ }else if(pollType!=0x10){
+  return false;
+ }
+ // Type-1 and Type-2 Frame-interface commands are not ISO-DEP APDUs.
  return nfc_.inDataExchange(const_cast<uint8_t*>(frame),frameLength,
                             response,&responseLength,targetNumber);
 }
