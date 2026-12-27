@@ -1608,7 +1608,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     mConfigParameters = {
                         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
                         {0x01, {0x02}},       // CON_DEVICE_LIMIT: two PN532 AutoPoll targets (read-only)
+                        {0x08, {0x00}},       // PA_BAIL_OUT: no early bail-out
                         {0x10, {0x00}},       // PB_AFI: all application families
+                        {0x11, {0x00}},       // PB_BAIL_OUT: no early bail-out
                         {0x12, {0x00}},       // PB_ATTRIB_PARAM1: PN532 default ATTRIB parameter (read-only)
                         {0x13, {0x00}},       // PB_SENSB_REQ_PARAM: no advanced features
                         {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
@@ -1619,8 +1621,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         {0x28, {0x00}},       // PN_NFC_DEP_SPEED: highest available rate
                         {0x29, {}},           // PN_ATR_REQ_GEN_BYTES: empty by default
                         {0x2A, {0x30}},       // PN_ATR_REQ_CONFIG: NCI 1.0 default
-        {0x52, {0x00}},       // LF_T3T_MAX: no local Type-3 emulation IDs
-                        {0x52, {0x00}},       // LF_T3T_MAX: no local Type-3 emulation IDs
+                        {0x4E, {0x00}},       // LF_T3T_MAX: no local Type-3 emulation IDs (read-only)
+                        {0x80, {0x00}},       // RF_FIELD_INFO: disabled; field sensing is not implemented
+                        {0x81, {0x00}},       // RF_NFCEE_ACTION: disabled; no NFCEEs are attached
                     };
                     mRfProtocolMappings.clear();
                     mRfProtocolMappingValid = true;
@@ -1705,24 +1708,30 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 // request code, so reject that valid-but-unimplemented value.
                 const bool unsupportedFRequestCode = id == 0x19 && length != 0 &&
                     (length != 1 || packet.payload[offset] != 0x00);
+                const bool unsupportedRfFieldInfo = id == 0x80 && length != 0 &&
+                    (length != 1 || packet.payload[offset] != 0x00);
+                const bool invalidNfceeAction = id == 0x81 && length != 0 &&
+                    (length != 1 || packet.payload[offset] > 0x01);
                 bool invalid = false;
                 {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     const auto found = mConfigParameters.find(id);
-                    invalid = found == mConfigParameters.end() || id == 0x01 || id == 0x12 || id == 0x52 ||
+                    invalid = found == mConfigParameters.end() || id == 0x01 || id == 0x12 || id == 0x4E ||
                         (found != mConfigParameters.end() && length != 0 &&
                          id != 0x29 && length != found->second.size()) ||
                         invalidTotalDuration || invalidPaBailOut || invalidPbAfi ||
                         invalidPbBailOut || invalidPbSensbParam || invalidPiBitRate ||
                         invalidPaAdvanced || invalidNfcDepSpeed ||
                         invalidAtrReqGenBytes || invalidAtrReqConfig ||
-                        invalidFRate || unsupportedFRequestCode;
+                        invalidFRate || unsupportedFRequestCode ||\n                        unsupportedRfFieldInfo || invalidNfceeAction;
                     if (!invalid && length == 0) {
                         // NCI 1.0 defines Len=0 as restoring the parameter's
                         // default value, not as an empty value.
                         switch (id) {
                         case 0x00: found->second = {0xE8, 0x03}; break;
+                        case 0x08: found->second = {0x00}; break;
                         case 0x10: found->second = {0x00}; break;
+                        case 0x11: found->second = {0x00}; break;
                         case 0x13: found->second = {0x00}; break;
                         case 0x18: found->second = {0x01}; break;
                         case 0x19: found->second = {0x00}; break;
@@ -1732,6 +1741,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         case 0x28: found->second = {0x00}; break;
                         case 0x29: found->second.clear(); break;
                         case 0x2A: found->second = {0x30}; break;
+                        case 0x80: found->second = {0x00}; break;
+                        case 0x81: found->second = {0x00}; break;
                         default: invalid = true; break;
                         }
                     } else if (!invalid) {
