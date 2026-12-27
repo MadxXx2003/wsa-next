@@ -173,43 +173,55 @@ void NciInitializationPackets() {
     CHECK(ConnectionCreditsNotification(0x10, 1).empty());
 }
 
-void NciDiscoveryReselectionPolicy() {
+void NciDynamicDiscoveryBatch() {
     using namespace WN::Nfc::Nci;
-    const std::uint8_t physicalSleeping = static_cast<std::uint8_t>(1u << kPhysicalDiscoveryId);
-    const std::uint8_t fenceSleeping = static_cast<std::uint8_t>(1u << kFenceDiscoveryId);
-    const std::uint8_t bothSleeping =
-        static_cast<std::uint8_t>(physicalSleeping | fenceSleeping);
+    const std::array<std::uint8_t, 2> atqa{0x00, 0x08};
+    const std::vector<std::uint8_t> uidA{0x4F, 0x80, 0x69, 0x30};
+    const std::vector<std::uint8_t> uidB{0x11, 0x22, 0x33, 0x44};
+    const std::array<std::uint8_t, 9> ats{
+        0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
 
-    CHECK(IsDiscoveryEndpointSelectableAfterSleep(kPhysicalDiscoveryId, physicalSleeping));
-    CHECK(IsDiscoveryEndpointSelectableAfterSleep(kPhysicalDiscoveryId, bothSleeping));
-    CHECK(!IsDiscoveryEndpointSelectableAfterSleep(kFenceDiscoveryId, fenceSleeping));
-    CHECK(IsDiscoveryEndpointSelectableAfterSleep(kFenceDiscoveryId, physicalSleeping));
-    CHECK(!IsDiscoveryEndpointSelectableAfterSleep(0x03, 0x00));
+    // One real ISO-DEP endpoint is automatically activated: no discovery
+    // notification batch is necessary for this single-target case.
+    const auto singleActivation = TypeAActivatedNotificationForTarget(
+        1, uidA, atqa, 0x20, ats);
+    CHECK(!singleActivation.empty());
+    CHECK(singleActivation[1] == kRfIntfActivated);
+
+    // Two real endpoints produce a dynamic MORE -> LAST batch. IDs are
+    // assigned by inventory order, not by hardcoded synthetic target roles.
+    const auto first = TypeADiscoveryNotificationForTarget(
+        1, uidA, atqa, 0x20, kDiscoverNtfMore);
+    const auto second = TypeADiscoveryNotificationForTarget(
+        2, uidB, atqa, 0x20, kDiscoverNtfLast);
+    CHECK(!first.empty() && !second.empty());
+    CHECK(first[3] == 1 && first[4] == kProtocolIsoDep);
+    CHECK(second[3] == 2 && second[4] == kProtocolIsoDep);
+    CHECK(first.back() == kDiscoverNtfMore);
+    CHECK(second.back() == kDiscoverNtfLast);
+
+    const std::vector<std::uint8_t> selectFirst{1, kProtocolIsoDep, kRfInterfaceIsoDep};
+    const std::vector<std::uint8_t> selectSecond{2, kProtocolIsoDep, kRfInterfaceIsoDep};
+    CHECK(IsIsoDepPollSelection(selectFirst, 1));
+    CHECK(IsIsoDepPollSelection(selectSecond, 2));
+    CHECK(!IsIsoDepPollSelection(selectSecond, 1));
+    const std::vector<std::uint8_t> wrongInterface{1, kProtocolIsoDep, kRfInterfaceFrame};
+    CHECK(!IsIsoDepPollSelection(wrongInterface, 1));
+    const std::vector<std::uint8_t> wrongProtocol{1, kProtocolType2Tag, kRfInterfaceFrame};
+    CHECK(!IsIsoDepPollSelection(wrongProtocol, 1));
+    CHECK(!IsIsoDepPollSelection({1, kProtocolIsoDep}, 1));
+    CHECK(!IsIsoDepPollSelection({1, kProtocolIsoDep, kRfInterfaceIsoDep, 0}, 1));
+
+    NativeTarget native{};
+    native.targetNumber = 2;
+    native.uid = uidB;
+    native.atqa = atqa;
+    native.sak = 0x20;
+    native.ats.assign(ats.begin(), ats.end());
+    CHECK(IsIsoDepTarget(native));
+    native.sak = 0x00;
+    CHECK(!IsIsoDepTarget(native));
 }
-
-void NciIsoDepHostSelection() {
-    using namespace WN::Nfc::Nci;
-    const std::vector<std::uint8_t> fence{
-        kFenceDiscoveryId, kProtocolType2Tag, kRfInterfaceFrame};
-    const std::vector<std::uint8_t> physical{
-        kPhysicalDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep};
-    CHECK(IsType2FenceSelection(fence));
-    CHECK(IsIsoDepPollSelection(physical, kPhysicalDiscoveryId));
-    CHECK(!IsType2FenceSelection(physical));
-    CHECK(!IsIsoDepPollSelection(fence, kPhysicalDiscoveryId));
-    const std::vector<std::uint8_t> wrongId{0x03, kProtocolIsoDep, kRfInterfaceIsoDep};
-    CHECK(!IsIsoDepPollSelection(wrongId, kPhysicalDiscoveryId));
-    const std::vector<std::uint8_t> wrongInterface{kPhysicalDiscoveryId, kProtocolIsoDep, 0x01};
-    CHECK(!IsIsoDepPollSelection(wrongInterface, kPhysicalDiscoveryId));
-    const std::vector<std::uint8_t> wrongProtocol{kPhysicalDiscoveryId, 0x01, kRfInterfaceIsoDep};
-    CHECK(!IsIsoDepPollSelection(wrongProtocol, kPhysicalDiscoveryId));
-    const std::vector<std::uint8_t> shortPayload{kPhysicalDiscoveryId, kProtocolIsoDep};
-    CHECK(!IsIsoDepPollSelection(shortPayload, kPhysicalDiscoveryId));
-    const std::vector<std::uint8_t> longPayload{
-        kPhysicalDiscoveryId, kProtocolIsoDep, kRfInterfaceIsoDep, 0x00};
-    CHECK(!IsIsoDepPollSelection(longPayload, kPhysicalDiscoveryId));
-}
-
 void NciNativeAtsValidation() {
     using namespace WN::Nfc::Nci;
     // PN532 InListPassiveTarget returns ATS beginning at T0; TL is not stored.
@@ -233,12 +245,12 @@ void NciNativeAtsValidation() {
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44
     };
     CHECK(TypeAActivatedNotificationForTarget(
-        kPhysicalDiscoveryId, uid, atqa, 0x20, ats) == activated);
+        1, uid, atqa, 0x20, ats) == activated);
     CHECK(TypeAActivatedNotificationForTarget(
-        kPhysicalDiscoveryId, uid, atqa, 0x20, truncated).empty());
+        1, uid, atqa, 0x20, truncated).empty());
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeAActivatedNotificationForTarget(
-        kPhysicalDiscoveryId, invalidUid, atqa, 0x20, ats).empty());
+        1, invalidUid, atqa, 0x20, ats).empty());
 }
 
 void NciDiscoveryPackets() {
@@ -248,39 +260,30 @@ void NciDiscoveryPackets() {
     const std::array<std::uint8_t, 9> ats{
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
 
-    const auto fence = TypeADiscoveryNotificationForProtocol(
-        kFenceDiscoveryId, kProtocolType2Tag, kFenceNfcid1, kFenceAtqa,
-        kFenceSak, kDiscoverNtfMore);
-    const auto physical = TypeADiscoveryNotificationForTarget(
-        kPhysicalDiscoveryId, uid, atqa, 0x20, kDiscoverNtfLast);
-    CHECK(!fence.empty() && !physical.empty());
-    CHECK(fence[3] == kFenceDiscoveryId && fence[4] == kProtocolType2Tag);
-    CHECK(fence[5] == kRfTechModePollA);
-    CHECK(physical[3] == kPhysicalDiscoveryId &&
-          physical[4] == kProtocolIsoDep);
-    CHECK(fence.back() == kDiscoverNtfMore);
-    CHECK(physical.back() == kDiscoverNtfLast);
-    CHECK(kFenceSak == 0x00);
-    CHECK(!std::equal(kFenceNfcid1.begin(), kFenceNfcid1.end(), uid.begin(), uid.end()));
-    CHECK(TypeADiscoveryNotificationForProtocol(
-        kFenceDiscoveryId, kProtocolType2Tag, kFenceNfcid1, kFenceAtqa,
-        0x20, kDiscoverNtfMore).empty());
+    const auto firstMore = TypeADiscoveryNotificationForTarget(
+        1, uid, atqa, 0x20, kDiscoverNtfMore);
+    const auto secondLast = TypeADiscoveryNotificationForTarget(
+        2, uid, atqa, 0x20, kDiscoverNtfLast);
+    CHECK(!firstMore.empty() && !secondLast.empty());
+    CHECK(firstMore[3] == 1 && firstMore[4] == kProtocolIsoDep);
+    CHECK(secondLast[3] == 2 && secondLast[4] == kProtocolIsoDep);
+    CHECK(firstMore.back() == kDiscoverNtfMore);
+    CHECK(secondLast.back() == kDiscoverNtfLast);
 
-    const auto physicalActivation = TypeAActivatedNotificationForTarget(
-        kPhysicalDiscoveryId, uid, atqa, 0x20, ats);
-    CHECK(!physicalActivation.empty());
-    CHECK(physicalActivation[3] == kPhysicalDiscoveryId);
+    const auto activation = TypeAActivatedNotificationForTarget(2, uid, atqa, 0x20, ats);
+    CHECK(!activation.empty());
+    CHECK(activation[3] == 2);
+    CHECK(activation[4] == kRfInterfaceIsoDep);
 
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeADiscoveryNotificationForTarget(
-        kPhysicalDiscoveryId, invalidUid, atqa, 0x20, kDiscoverNtfLast).empty());
+        1, invalidUid, atqa, 0x20, kDiscoverNtfLast).empty());
     CHECK(TypeADiscoveryNotificationForTarget(
-        kPhysicalDiscoveryId, uid, atqa, 0x00, kDiscoverNtfLast).empty());
+        1, uid, atqa, 0x00, kDiscoverNtfLast).empty());
 
     const std::vector<std::uint8_t> deactivated{0x61, 0x06, 0x02, 0x00, 0x02};
     CHECK(DeactivationNotification(0x00, 0x02) == deactivated);
 }
-
 void NciDataPacketFragmentation() {
     using namespace WN::Nfc::Nci;
     const std::vector<std::uint8_t> firstPayload{0x00, 0xA4, 0x04};
@@ -405,7 +408,7 @@ int main() {
     NciNativeAtsValidation();
     NciDiscoveryPackets();
     NciIsoDepHostSelection();
-    NciDiscoveryReselectionPolicy();
+    NciDynamicDiscoveryBatch();
     NciDataPacketFragmentation();
     NciApduReassembly();
     NciApduResponseFragmentation();
