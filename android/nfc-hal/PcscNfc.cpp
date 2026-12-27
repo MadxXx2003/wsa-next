@@ -2306,37 +2306,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                     requestedId, requestedInterface);
                 return;
             }
-            std::vector<std::uint8_t> activation;
-            if (type1FrameSelection) {
-                activation = WN::Nfc::Nci::Type1FrameActivatedNotificationForTarget(
-                    requestedId, target.atqa);
-            } else if (type2FrameSelection || mifareFrameSelection) {
-                activation = WN::Nfc::Nci::TypeAFrameActivatedNotificationForProtocol(
-                    requestedId, requestedProtocol, target.uid, target.atqa, target.sak);
-            } else if (type3FrameSelection) {
-                const std::span<const std::uint8_t> raw(
-                    target.rawData.data(), target.rawData.size());
-                if (WN::Nfc::Nci::IsType3FrameTarget(target)) {
-                    const std::uint8_t bitRate = target.pollType == 0x12 ? 2 : 1;
-                    activation = WN::Nfc::Nci::Type3FrameActivatedNotificationForTarget(
-                        requestedId, bitRate, raw.subspan(3, raw[1] - 2));
-                }
-            } else if (typeBFrameSelection) {
-                activation = WN::Nfc::Nci::TypeBFrameActivatedNotificationForTarget(
-                    requestedId, std::span<const std::uint8_t>(
-                        target.rawData.data() + 1, target.rawData.size() - 1));
-            } else if (target.pollType == 0x20) {
-                activation = WN::Nfc::Nci::TypeAActivatedNotificationForTarget(
-                    requestedId, target.uid, target.atqa, target.sak, target.ats);
-            } else if (target.pollType == 0x23 || target.pollType == 0x03) {
-                const std::span<const std::uint8_t> raw(
-                    target.rawData.data(), target.rawData.size());
-                if (raw.size() >= 14 && raw[0] == target.targetNumber &&
-                    static_cast<std::size_t>(14 + raw[13]) == raw.size()) {
-                    activation = WN::Nfc::Nci::TypeBActivatedNotificationForTarget(
-                        requestedId, raw.subspan(1, 12), raw.subspan(14, raw[13]));
-                }
-            }
+            // Keep the host-selected and NFCC-auto-activated paths on the
+            // same physical-record encoder. The requested interface may override
+            // the default mapping, but activation bytes must still come from the
+            // actual PN532 ATS/ATTRIB_RES/technology record.
+            const std::vector<std::uint8_t> activation =
+                WN::Nfc::Nci::TargetActivatedNotification(
+                    target, requestedId, requestedProtocol, requestedInterface);
             if (activation.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
