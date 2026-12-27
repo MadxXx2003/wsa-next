@@ -1025,8 +1025,23 @@ void PcscNfc::PollLoop() {
                             std::lock_guard<std::mutex> stateLock(mStateMutex);
                             mAdvertisedTargets = mappedTargets;
                         }
+                        // PN532 InAutoPoll leaves the latest initialized target
+                        // active and puts every earlier target into HALT/SLEEP.
+                        // Track this physical state before exposing NCI IDs.
+                        const std::uint8_t pn532ActiveTarget =
+                            physicalTargets.empty() ? 0 : physicalTargets.back().targetNumber;
+                        std::uint8_t sleepingMask = 0;
+                        for (std::size_t index = 0; index < mappedTargets.size(); ++index) {
+                            if (mappedTargets[index].targetNumber != pn532ActiveTarget)
+                                sleepingMask |= static_cast<std::uint8_t>(1u << index);
+                        }
+                        mTargetSleepingMask = sleepingMask;
+                        mActivePn532TargetNumber = pn532ActiveTarget;
                         if (notifications.empty()) {
                             mTargetAnnounced = false;
+                            if (pn532ActiveTarget != 0) (void)ControlTarget(0, 0);
+                            mActivePn532TargetNumber = 0;
+                            mTargetSleepingMask = 0;
                             __android_log_print(
                                 ANDROID_LOG_ERROR, LOG_TAG,
                                 "NCI multi-target discovery withheld: no physical target has a supported NCI discovery encoder");
