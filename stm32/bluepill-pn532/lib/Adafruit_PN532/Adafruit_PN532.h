@@ -168,6 +168,11 @@ public:
   bool readDetectedPassiveTargetID(uint8_t *uid, uint8_t *uidLength);
   bool inDataExchange(uint8_t *send, uint8_t sendLength, uint8_t *response,
                       uint8_t *responseLength, uint8_t targetNumber = 0);
+  bool inJumpForDEP(uint8_t baudRate, const uint8_t *passiveInitiatorData,
+                    uint8_t passiveDataLength, const uint8_t *generalBytes,
+                    uint8_t generalBytesLength, uint8_t *atrResponse,
+                    uint8_t *atrResponseLength, uint16_t timeout = 1800);
+  bool inRelease(uint8_t targetNumber = 1, uint16_t timeout = 1000);
   bool inListPassiveTarget(uint16_t timeout = 500);
   // Poll several PN532 target types; a valid empty inventory is success.
   bool inAutoPoll(const uint8_t *targetTypes, uint8_t targetTypeCount, uint16_t timeout = 1800, bool *commandRejected = nullptr);
