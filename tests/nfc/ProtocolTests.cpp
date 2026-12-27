@@ -875,6 +875,76 @@ void Pn532AutoPollTechnologyDiscovery() {
     CHECK(packet[8] == 18);
 }
 
+void NciSingleEndpointAutoActivation() {
+    using namespace WN::Nfc::Nci;
+
+    // PN532 AutoPoll type 0x20 means Type-A ISO14443-4 activation has
+    // completed: the raw record contains TL + ATS, and ATS parameters are
+    // preserved separately without the TL octet.
+    NativeTarget isoDep{};
+    isoDep.targetNumber = 1;
+    isoDep.pollType = 0x20;
+    isoDep.rawData = {1, 0x00, 0x04, 0x20, 4,
+                      0xEF, 0x17, 0x10, 0xD6, 0x04, 0x75, 0x77, 0x81};
+    isoDep.uid = {0xEF, 0x17, 0x10, 0xD6};
+    isoDep.atqa = {0x00, 0x04};
+    isoDep.sak = 0x20;
+    isoDep.ats = {0x75, 0x77, 0x81};
+
+    const std::array<RfProtocolMapping, 1> mappings{{
+        {kProtocolIsoDep, static_cast<std::uint8_t>(kRfMapModePoll | kRfMapModeListen),
+         kRfInterfaceIsoDep}
+    }};
+    std::uint8_t protocol = 0;
+    std::uint8_t rfInterface = 0;
+    CHECK(ResolveTargetProtocolInterface(
+        isoDep, mappings, protocol, rfInterface));
+    CHECK(protocol == kProtocolIsoDep);
+    CHECK(rfInterface == kRfInterfaceIsoDep);
+
+    const auto activated = TargetActivatedNotification(
+        isoDep, 1, protocol, rfInterface);
+    CHECK(!activated.empty());
+    CHECK(activated[0] == 0x61 && activated[1] == kRfIntfActivated);
+    CHECK(activated[3] == 1);
+    CHECK(activated[4] == kRfInterfaceIsoDep);
+    CHECK(activated[5] == kProtocolIsoDep);
+    CHECK(activated[activated.size() - 4] == 0x03);
+    CHECK(activated[activated.size() - 3] == 0x75);
+    CHECK(activated[activated.size() - 2] == 0x77);
+    CHECK(activated.back() == 0x81);
+
+    // A Type-A ISO-DEP SAK without a physical ATS is not an activated ISO-DEP
+    // endpoint. The NFCC must report activation failure, not send empty ATS.
+    NativeTarget noAts = isoDep;
+    noAts.ats.clear();
+    CHECK(TargetActivatedNotification(
+        noAts, 1, kProtocolIsoDep, kRfInterfaceIsoDep).empty());
+    const std::vector<std::uint8_t> activationFailed{
+        0x60, kCoreGenericError, 0x01, kStatusActivationFailed
+    };
+    CHECK(CoreGenericErrorNotification(kStatusActivationFailed) == activationFailed);
+
+    // The one-target path also auto-activates supported Frame endpoints. NCI's
+    // default mapping for a protocol without an explicit map is Frame.
+    NativeTarget type2{};
+    type2.targetNumber = 1;
+    type2.pollType = 0x10;
+    type2.rawData = {1, 0x00, 0x08, 0x00, 4, 0x11, 0x22, 0x33, 0x44};
+    type2.uid = {0x11, 0x22, 0x33, 0x44};
+    type2.atqa = {0x00, 0x08};
+    type2.sak = 0x00;
+    CHECK(ResolveTargetProtocolInterface(type2, {}, protocol, rfInterface));
+    CHECK(protocol == kProtocolType2Tag);
+    CHECK(rfInterface == kRfInterfaceFrame);
+    const auto frameActivated = TargetActivatedNotification(
+        type2, 1, protocol, rfInterface);
+    CHECK(!frameActivated.empty());
+    CHECK(frameActivated[0] == 0x61 && frameActivated[1] == kRfIntfActivated);
+    CHECK(frameActivated[4] == kRfInterfaceFrame);
+    CHECK(frameActivated[5] == kProtocolType2Tag);
+}
+
 void NciDataPacketFragmentation() {
     using namespace WN::Nfc::Nci;
     const std::vector<std::uint8_t> firstPayload{0x00, 0xA4, 0x04};
@@ -1020,6 +1090,7 @@ int main() {
     NciTypeBUndeterminedFrameActivation();
     NciT3tPollingNotification();
     NciDiscoveryPackets();
+    NciSingleEndpointAutoActivation();
     NciDynamicDiscoveryBatch();
     Pn532AutoPollTechnologyDiscovery();
     NciDataPacketFragmentation();
