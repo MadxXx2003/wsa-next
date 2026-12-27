@@ -1902,7 +1902,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
 void PcscNfc::HandleData(const PacketView& packet) {
     using namespace WN::Nfc::Nci;
     const auto activationEpoch = mActivationEpoch.load();
+    const std::uint8_t activeInterface = mActiveRfInterface.load();
     if (!mActivated.load() || packet.groupOrConnection != 0 ||
+        (activeInterface != kRfInterfaceIsoDep && activeInterface != kRfInterfaceFrame) ||
         activationEpoch != mActivationEpoch.load()) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                             "NCI DATA ignored: activated=%u conn=%u payload=%zu",
@@ -1947,9 +1949,16 @@ void PcscNfc::HandleData(const PacketView& packet) {
                             "NCI DATA chain incomplete; awaiting next fragment");
         return;
     }
+    const bool frameInterface = activeInterface == kRfInterfaceFrame;
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "NCI DATA APDU reassembled: bytes=%zu", apdu.size());
-    if (apdu.empty()) {
+                        "NCI DATA %s reassembled: bytes=%zu",
+                        frameInterface ? "Frame" : "ISO-DEP APDU", apdu.size());
+    if (frameInterface && apdu.empty()) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "Empty Frame-interface DATA packet rejected; it is not an ISO-DEP presence check");
+        return;
+    }
+    if (!frameInterface && apdu.empty()) {
         __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
                             "Empty NCI DATA payload: queueing ISO-DEP I_BLOCK presence check");
     }
@@ -1959,17 +1968,20 @@ void PcscNfc::HandleData(const PacketView& packet) {
         std::lock_guard<std::mutex> lock(mApduQueueMutex);
         constexpr std::size_t kMaxQueuedApdus = 32;
         if (!mStopApdu.load() && mApduQueue.size() < kMaxQueuedApdus) {
-            mApduQueue.emplace_back(ApduWorkItem{std::move(apdu), activationEpoch});
+            mApduQueue.emplace_back(ApduWorkItem{std::move(apdu), activationEpoch, frameInterface});
             queued = true;
         }
     }
     if (queued) {
         mApduQueueCondition.notify_one();
-    } else {
+    } else if (!frameInterface) {
         const std::vector<std::uint8_t> failure{0x6F, 0x00};
         for (auto& fragment : WN::Nfc::Nci::FragmentData(failure, packet.groupOrConnection)) {
             SendNci(std::move(fragment));
         }
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "Frame-interface queue full; no fabricated APDU status returned");
     }
 }
 
@@ -1991,7 +2003,18 @@ void PcscNfc::ApduLoop() {
             work.activationEpoch != mActivationEpoch.load()) continue;
 
         std::vector<std::uint8_t> response;
-        if (!ExchangeApdu(work.command, response)) {
+        const bool exchanged = work.frameInterface
+            ? ExchangeFrame(work.command, response)
+            : ExchangeApdu(work.command, response);
+        if (!exchanged) {
+            if (work.frameInterface) {
+                // NCI Frame-interface errors are reported by the DH's own RF
+                // protocol timeout/error handling; never fabricate APDU 6F00.
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "Raw Frame exchange failed: command=%zu bytes; no synthetic response sent",
+                                    work.command.size());
+                continue;
+            }
             if (work.command.empty()) {
                 // A failed empty I-block means the RF endpoint did not answer
                 // the configured presence check. Report link loss rather than
