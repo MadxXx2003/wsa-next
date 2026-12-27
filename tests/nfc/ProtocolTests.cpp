@@ -291,8 +291,10 @@ void NciDiscoveryPackets() {
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeADiscoveryNotificationForTarget(
         1, invalidUid, atqa, 0x20, kDiscoverNtfLast).empty());
-    CHECK(TypeADiscoveryNotificationForTarget(
-        1, uid, atqa, 0x00, kDiscoverNtfLast).empty());
+    const auto nonIsoDep = TypeADiscoveryNotificationForTarget(
+        1, uid, atqa, 0x00, kDiscoverNtfLast);
+    CHECK(!nonIsoDep.empty());
+    CHECK(nonIsoDep[4] == 0x00);
 
     const std::vector<std::uint8_t> deactivated{0x61, 0x06, 0x02, 0x00, 0x02};
     CHECK(DeactivationNotification(0x00, 0x02) == deactivated);
