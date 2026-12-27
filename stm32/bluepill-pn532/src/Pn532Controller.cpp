@@ -49,14 +49,31 @@ bool Pn532Controller::pollAuto(Pn532Targets& targets,const uint8_t* targetTypes,
  // ISO-DEP cards as MIFARE before RATS/ATS.
  bool commandRejected=false;
  if(!nfc_.inAutoPoll(dueTypes,dueCount,timeoutMs,&commandRejected)){
-  // Some PN532 revisions reject Type-B PCD polling. Retry without both B
-  // variants only after an explicit PN532 command rejection, never a timeout.
+  // PN532 revisions differ in which passive-B poll type they accept. Remove
+  // one B variant at a time, and retry only after an explicit command reject;
+  // transport timeouts are never hidden by a fallback poll.
   if(!commandRejected)return false;
-  uint8_t withoutB[15]{};uint8_t withoutBCount=0;
-  for(uint8_t i=0;i<dueCount;++i)
-   if(dueTypes[i]!=0x03&&dueTypes[i]!=0x23)withoutB[withoutBCount++]=dueTypes[i];
-  if(withoutBCount==0||
-     !nfc_.inAutoPoll(withoutB,withoutBCount,timeoutMs))return false;
+  bool retried=false;
+  const uint8_t excludedTypes[2]={0x03,0x23};
+  for(uint8_t excluded:excludedTypes){
+   uint8_t retryTypes[15]{};uint8_t retryCount=0;
+   for(uint8_t i=0;i<dueCount;++i)
+    if(dueTypes[i]!=excluded)retryTypes[retryCount++]=dueTypes[i];
+   if(retryCount==0||retryCount==dueCount)continue;
+   bool retryRejected=false;
+   if(nfc_.inAutoPoll(retryTypes,retryCount,timeoutMs,&retryRejected)){
+    retried=true;break;
+   }
+   if(!retryRejected)return false;
+  }
+  if(!retried){
+   uint8_t withoutB[15]{};uint8_t withoutBCount=0;
+   for(uint8_t i=0;i<dueCount;++i)
+    if(dueTypes[i]!=0x03&&dueTypes[i]!=0x23)withoutB[withoutBCount++]=dueTypes[i];
+   if(withoutBCount==0)return false;
+   bool retryRejected=false;
+   if(!nfc_.inAutoPoll(withoutB,withoutBCount,timeoutMs,&retryRejected))return false;
+  }
  }
  const uint8_t frameLength=pn532_packetbuffer[3];
  const uint8_t reportedCount=pn532_packetbuffer[7];
