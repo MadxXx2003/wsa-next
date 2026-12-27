@@ -59,10 +59,8 @@ constexpr std::uint8_t kAndroidGetCaps = 0x00;
 
 bool DecodeReaderState(const Frame& frame, bool& ready,
                        std::vector<std::uint8_t>& atr,
-                       std::vector<std::uint8_t>& uid,
-                       std::array<std::uint8_t, 2>& atqa,
-                       std::uint8_t& sak,
-                       std::vector<std::uint8_t>& ats) {
+                       std::vector<WN::Nfc::Nci::NativeTarget>& targets) {
+    using WN::Nfc::Nci::IsValidNfcId1Length;
     if (frame.type != Type::ReaderState || frame.payload.size() < 4) return false;
     const std::uint8_t state = frame.payload[0];
     if (state > 2) return false;
@@ -71,35 +69,66 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
     const std::size_t base = 4 + atrLength;
     if (base > frame.payload.size()) return false;
     const bool hasError = state == 2 && frame.payload.size() == base + 4;
-    uid.clear(); ats.clear(); atqa = {}; sak = 0;
+    targets.clear();
     if (state == 2 && hasError) { ready = false; atr.clear(); return true; }
-    if (frame.payload.size() != base) {
-        // Versioned NFC-A extension: version, UID length, UID, ATQA[2], SAK,
-        // ATS length, ATS bytes. PC/SC frames remain the original format.
-        if (frame.payload.size() < base + 6 || frame.payload[base] != 1) return false;
-        const std::size_t uidLength = frame.payload[base + 1];
-        if ((uidLength != 0 && uidLength != 4 && uidLength != 7 && uidLength != 10) ||
-            frame.payload.size() < base + 2 + uidLength + 4) return false;
-        std::size_t off = base + 2;
-        uid.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
-                   frame.payload.begin() + static_cast<std::ptrdiff_t>(off + uidLength));
+    atr.clear();
+    if (atrLength) atr.assign(frame.payload.begin() + 4,
+                              frame.payload.begin() + static_cast<std::ptrdiff_t>(base));
+    if (frame.payload.size() == base) {
+        ready = state == 1;
+        return state != 2;
+    }
+    if (frame.payload.size() < base + 2) return false;
+    const std::uint8_t version = frame.payload[base];
+    std::size_t off = base + 1;
+    if (version == 1) {
+        const std::size_t uidLength = frame.payload[off++];
+        if (!IsValidNfcId1Length(uidLength) || off + uidLength + 4 > frame.payload.size()) return false;
+        WN::Nfc::Nci::NativeTarget target{};
+        target.targetNumber = 1;
+        target.uid.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
+                          frame.payload.begin() + static_cast<std::ptrdiff_t>(off + uidLength));
         off += uidLength;
-        atqa[0] = frame.payload[off++];
-        atqa[1] = frame.payload[off++];
-        sak = frame.payload[off++];
+        target.atqa[0] = frame.payload[off++];
+        target.atqa[1] = frame.payload[off++];
+        target.sak = frame.payload[off++];
         const std::size_t atsLength = frame.payload[off++];
-        if (frame.payload.size() != off + atsLength) return false;
-        ats.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off), frame.payload.end());
-    } else if (state == 2) {
+        if (atsLength > 20 || off + atsLength != frame.payload.size()) return false;
+        target.ats.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off), frame.payload.end());
+        targets.push_back(std::move(target));
+    } else if (version == 2) {
+        const std::size_t count = frame.payload[off++];
+        if (count > 2) return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (off + 2 > frame.payload.size()) return false;
+            WN::Nfc::Nci::NativeTarget target{};
+            target.targetNumber = frame.payload[off++];
+            const std::size_t uidLength = frame.payload[off++];
+            if ((target.targetNumber != 1 && target.targetNumber != 2) ||
+                !IsValidNfcId1Length(uidLength) || off + uidLength + 4 > frame.payload.size()) return false;
+            for (const auto& existing : targets)
+                if (existing.targetNumber == target.targetNumber) return false;
+            target.uid.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
+                              frame.payload.begin() + static_cast<std::ptrdiff_t>(off + uidLength));
+            off += uidLength;
+            target.atqa[0] = frame.payload[off++];
+            target.atqa[1] = frame.payload[off++];
+            target.sak = frame.payload[off++];
+            const std::size_t atsLength = frame.payload[off++];
+            if (atsLength > 20 || off + atsLength > frame.payload.size()) return false;
+            target.ats.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
+                              frame.payload.begin() + static_cast<std::ptrdiff_t>(off + atsLength));
+            off += atsLength;
+            targets.push_back(std::move(target));
+        }
+        if (off != frame.payload.size()) return false;
+    } else {
         return false;
     }
     ready = state == 1;
-    atr.clear();
-    if (ready && atrLength) atr.assign(frame.payload.begin() + 4,
-        frame.payload.begin() + static_cast<std::ptrdiff_t>(base));
+    if (state == 2) return false;
     return true;
 }
-
 bool SendAll(int fd, std::span<const std::uint8_t> bytes) {
     std::size_t sent = 0;
     while (sent < bytes.size()) {
