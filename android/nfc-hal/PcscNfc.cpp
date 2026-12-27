@@ -2321,9 +2321,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 WN::Nfc::Nci::TargetActivatedNotification(
                     target, requestedId, requestedProtocol, requestedInterface);
             if (activation.empty()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
+                // RF_DISCOVER_SELECT_RSP reports acceptance of the selection
+                // command. Activation failure is a separate CORE_GENERIC_ERROR_NTF.
+                SendNci(StatusResponse(kRfGroup, packet.opcode));
+                SendNci(WN::Nfc::Nci::CoreGenericErrorNotification(
+                    WN::Nfc::Nci::kStatusActivationFailed));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                    "RF selection has no valid physical activation parameters: Tg=%u pollType=0x%02X interface=0x%02X ATS=%zu",
+                                    "RF target activation failed: Tg=%u pollType=0x%02X interface=0x%02X ATS=%zu",
                                     target.targetNumber, target.pollType, requestedInterface,
                                     target.ats.size());
                 return;
