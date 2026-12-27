@@ -12,7 +12,7 @@ uint32_t lastProbeAt=0,nextPollAt=0,nextHealthCheckAt=0;
 uint16_t txSequence=1;
 
 void SendCapabilities(uint16_t seq){
- const uint8_t p[]={1,1,0x07,0x00};
+ const uint8_t p[]={2,2,0x07,0x00};
  Pn532Wire::Send(Serial,Pn532Wire::Type::Capabilities,seq,p,sizeof(p));
 }
 void SendDeviceInfo(uint16_t seq){
