@@ -152,10 +152,10 @@ public:
   }
   return false;
  }
- bool DeactivateTarget(uint8_t targetNumber,uint8_t deactivationType){
-  if(!IsOpen()||targetNumber==0||targetNumber>2||deactivationType>3)return false;
+ bool ControlTarget(uint8_t targetNumber,uint8_t operation){
+  if(!IsOpen()||targetNumber==0||targetNumber>2||operation>4)return false;
   const uint16_t seq=++sequence_;
-  if(!Send(0x38,seq,std::vector<uint8_t>{targetNumber,deactivationType}))return false;
+  if(!Send(0x38,seq,std::vector<uint8_t>{targetNumber,operation}))return false;
   const ULONGLONG deadline=GetTickCount64()+2500;
   while(GetTickCount64()<deadline){
    Frame f{};if(!ReadFrame(f,50))continue;
