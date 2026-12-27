@@ -327,11 +327,11 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     }
 
     if (target.pollType == 0x23) {
-        // AutoPoll Type-B record: ATTRIB_RES length, Tg, 12-byte ATQB, ATTRIB_RES.
-        if (raw.size() < 14 || raw[1] != target.targetNumber ||
-            static_cast<std::size_t>(14 + raw[0]) != raw.size()) return {};
+        // AutoPoll Type-B record: Tg, 12-byte ATQB, ATTRIB_RES length, ATTRIB_RES.
+        if (raw.size() < 14 || raw[0] != target.targetNumber ||
+            static_cast<std::size_t>(14 + raw[13]) != raw.size()) return {};
         return TypeBDiscoveryNotificationForTarget(
-            discoveryId, raw.subspan(2, 12), notificationType);
+            discoveryId, raw.subspan(1, 12), notificationType);
     }
 
     if (target.pollType == 0x11 || target.pollType == 0x12) {

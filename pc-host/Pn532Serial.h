@@ -162,12 +162,12 @@ private:
      target.rawData.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(off),
                            f.payload.begin()+static_cast<std::ptrdiff_t>(off+rawLength));
      off+=rawLength;
-     const uint8_t rawTg=(target.pollType==0x23&&rawLength>1)?target.rawData[1]:target.rawData[0];
+     const uint8_t rawTg=target.rawData[0];
      if(rawTg!=target.targetNumber){targets_.clear();return;}
      for(const auto& existing:targets_)
       if(existing.targetNumber==target.targetNumber){targets_.clear();return;}
      if(target.pollType==0x23){
-      if(rawLength<14||static_cast<size_t>(14u+target.rawData[0])!=rawLength){targets_.clear();return;}
+      if(rawLength<14||static_cast<size_t>(14u+target.rawData[13])!=rawLength){targets_.clear();return;}
      }else if(target.pollType==0x11||target.pollType==0x12){
       if(rawLength<19||(target.rawData[1]!=18&&target.rawData[1]!=20)||
          target.rawData[2]!=0x01||static_cast<size_t>(1u+target.rawData[1])!=rawLength){targets_.clear();return;}
@@ -193,7 +193,7 @@ private:
      }else if(target.pollType==0x04&&rawLength==7){
       target.uid.assign(target.rawData.begin()+3,target.rawData.end());
      }else if(target.pollType==0x23&&rawLength>=14){
-      target.uid.assign(target.rawData.begin()+2,target.rawData.begin()+6);
+      target.uid.assign(target.rawData.begin()+1,target.rawData.begin()+5);
      }
      target.present=true;targets_.push_back(std::move(target));
     }

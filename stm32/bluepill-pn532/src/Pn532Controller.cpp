@@ -60,10 +60,11 @@ bool Pn532Controller::pollAuto(Pn532Targets& targets,uint16_t timeoutMs){
   // Type B prepends ATTRIB_RES length before Tg; all other passive records
   // begin with Tg. Keep the entire record unchanged after extracting identity.
   if(target.pollType==0x23){
+   // PN532 Type-B TargetData: Tg, 12-byte ATQB, ATTRIB_RES length, ATTRIB_RES.
    if(target.rawLength<14) return false;
-   const uint8_t attribLength=target.rawData[0];
+   const uint8_t attribLength=target.rawData[13];
    if(static_cast<size_t>(14u+attribLength)!=target.rawLength) return false;
-   target.targetNumber=target.rawData[1];
+   target.targetNumber=target.rawData[0];
   }else{
    target.targetNumber=target.rawData[0];
   }

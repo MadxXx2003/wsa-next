@@ -137,7 +137,7 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
                                   frame.payload.begin() + static_cast<std::ptrdiff_t>(off + rawLength));
             off += rawLength;
             const auto& raw = target.rawData;
-            const std::uint8_t rawTg = (target.pollType == 0x23 && raw.size() > 1) ? raw[1] : raw[0];
+            const std::uint8_t rawTg = raw[0];
             if (rawTg != target.targetNumber) return false;
             if (target.pollType == 0x10 || target.pollType == 0x20 || target.pollType == 0x40) {
                 if (raw.size() < 5 || raw[4] == 0 || 5u + raw[4] > raw.size()) return false;

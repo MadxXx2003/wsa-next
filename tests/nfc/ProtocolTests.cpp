@@ -306,14 +306,15 @@ void Pn532AutoPollTechnologyDiscovery() {
     target = {};
     target.targetNumber = 1;
     target.pollType = 0x23;
-    target.rawData = {1, 1, 0x50, 0x12, 0x34, 0x56, 0x78,
-                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    target.rawData = {1, 0x50, 0x12, 0x34, 0x56, 0x78,
+                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 1, 0x00};
     packet = Pn532DiscoveryNotificationForTarget(target, 2, kDiscoverNtfLast);
     CHECK(!packet.empty());
     CHECK(packet[4] == kProtocolIsoDep);
     CHECK(packet[5] == kRfTechModePollB);
     CHECK(packet[6] == 13);
     CHECK(packet[7] == 12);
+    CHECK(packet[8] == 0x50); // The NCI SENSB_RES starts at the ATQB, not Tg.
 
     target = {};
     target.targetNumber = 1;
