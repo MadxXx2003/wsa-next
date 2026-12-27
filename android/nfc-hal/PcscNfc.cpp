@@ -1832,13 +1832,15 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kRfDiscover: {
+            bool mappingValid = false;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
-                if (!mRfProtocolMappingValid) {
-                    SendNci(StatusResponse(kRfGroup, packet.opcode,
-                                           WN::Nfc::Nci::kStatusSemanticError));
-                    return;
-                }
+                mappingValid = mRfProtocolMappingValid;
+            }
+            if (!mappingValid) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusSemanticError));
+                return;
             }
             if (packet.payload.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
