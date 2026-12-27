@@ -14,7 +14,6 @@ constexpr uint32_t kMetadataBytes = kPageBytes;
 constexpr uint32_t kMaxChunk = 256;
 constexpr uint32_t kIoTimeoutMs = 15000;
 constexpr uint32_t kFlashSizeRegister = 0x1FFFF7E0u;
-bool wasUsbConnected = false;
 
 bool ReadExact(uint8_t* out, size_t length, uint32_t timeoutMs = kIoTimeoutMs) {
     size_t used = 0;
@@ -276,9 +275,23 @@ void setup() {
     while (!Serial && static_cast<uint32_t>(millis() - started) < 12000u) delay(10);
 }
 void loop() {
-    const bool connected = static_cast<bool>(Serial);
-    if (connected && !wasUsbConnected && Serial.available() <= 0) Reply("UPD1");
-    wasUsbConnected = connected;
-    if (Serial.available() > 0) ReceiveAndInstall();
-    else delay(2);
+    if (Serial.available() > 0) {
+        ReceiveAndInstall();
+        return;
+    }
+
+    // Repeat the banner while the host is connected and no update header has
+    // arrived. A one-shot edge-triggered banner can be lost during USB CDC
+    // enumeration, DTR changes, or host-side receive-buffer setup.
+    static uint32_t nextBannerAt = 0;
+    if (static_cast<bool>(Serial)) {
+        const uint32_t now = millis();
+        if (static_cast<int32_t>(now - nextBannerAt) >= 0) {
+            Reply("UPD1");
+            nextBannerAt = now + 500u;
+        }
+    } else {
+        nextBannerAt = 0;
+    }
+    delay(2);
 }
