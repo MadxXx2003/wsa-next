@@ -9,7 +9,14 @@
 
 class Pn532Serial {
 public:
- struct Target { bool present=false; std::vector<uint8_t> uid; uint8_t atqa[2]{}; uint8_t sak=0; std::vector<uint8_t> ats; };
+ struct Target {
+  bool present=false;
+  uint8_t targetNumber=0;
+  std::vector<uint8_t> uid;
+  uint8_t atqa[2]{};
+  uint8_t sak=0;
+  std::vector<uint8_t> ats;
+ };
  bool Open(const std::string& port,std::string& error){
   std::string path=port.rfind("\\\\.\\",0)==0?port:"\\\\.\\"+port;
   handle_=CreateFileA(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,0,nullptr);
@@ -34,14 +41,20 @@ public:
   if(!gotCaps||!gotInfo){error="PN32 handshake timed out";Close();return false;}
   return true;
  }
- void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();target_={};}
+ void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();targets_.clear();}
  bool IsOpen()const{return handle_!=INVALID_HANDLE_VALUE;}
- const Target& CurrentTarget()const{return target_;}
+ const std::vector<Target>& CurrentTargets()const{return targets_;}
+ const Target* FindTarget(uint8_t targetNumber)const{
+  for(const auto& target:targets_)if(target.targetNumber==targetNumber)return &target;
+  return nullptr;
+ }
  void Pump(){Frame f{};while(ReadFrame(f,2))Process(f);}
- bool Exchange(const std::vector<uint8_t>& apdu,std::vector<uint8_t>& response){
-  response.clear();if(!IsOpen()||apdu.size()<4||apdu.size()>62)return false;
+ bool Exchange(uint8_t targetNumber,const std::vector<uint8_t>& apdu,std::vector<uint8_t>& response){
+  response.clear();if(!IsOpen()||targetNumber==0||!FindTarget(targetNumber)||apdu.size()<4||apdu.size()>62)return false;
+  std::vector<uint8_t> payload;payload.reserve(apdu.size()+1);payload.push_back(targetNumber);
+  payload.insert(payload.end(),apdu.begin(),apdu.end());
   const uint16_t seq=++sequence_;
-  if(!Send(0x30,seq,apdu))return false;
+  if(!Send(0x30,seq,payload))return false;
   const ULONGLONG deadline=GetTickCount64()+3000;
   while(GetTickCount64()<deadline){
    Frame f{};if(!ReadFrame(f,50))continue;
@@ -87,16 +100,32 @@ private:
   }
  }
  void Process(const Frame& f){
-  if(f.type==0x20&&f.payload.size()>=9){
-   const size_t n=f.payload[0];if((n==4||n==7||n==10)&&f.payload.size()>=n+5){
-    target_.present=true;target_.uid.assign(f.payload.begin()+1,f.payload.begin()+1+n);
-    target_.atqa[0]=f.payload[1+n];target_.atqa[1]=f.payload[2+n];target_.sak=f.payload[3+n];
-    const size_t atsLen=f.payload[4+n];if(atsLen<=20&&f.payload.size()==n+5+atsLen)target_.ats.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(n+5),f.payload.end());else target_={};
+  if(f.type==0x20){
+   targets_.clear();
+   if(f.payload.size()<2||f.payload[0]!=2||f.payload[1]>2)return;
+   const size_t count=f.payload[1];size_t off=2;
+   for(size_t i=0;i<count;++i){
+    if(off+2>f.payload.size()){targets_.clear();return;}
+    Target target{};target.targetNumber=f.payload[off++];
+    const size_t uidLength=f.payload[off++];
+    if(target.targetNumber==0||target.targetNumber>2||
+       (uidLength!=4&&uidLength!=7&&uidLength!=10)||off+uidLength+4>f.payload.size()){
+     targets_.clear();return;
+    }
+    target.uid.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(off),
+                      f.payload.begin()+static_cast<std::ptrdiff_t>(off+uidLength));off+=uidLength;
+    target.atqa[0]=f.payload[off++];target.atqa[1]=f.payload[off++];target.sak=f.payload[off++];
+    const size_t atsLength=f.payload[off++];
+    if(atsLength>20||off+atsLength>f.payload.size()){targets_.clear();return;}
+    target.ats.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(off),
+                      f.payload.begin()+static_cast<std::ptrdiff_t>(off+atsLength));off+=atsLength;
+    target.present=true;targets_.push_back(std::move(target));
    }
-  }else if(f.type==0x21){target_={};}
+   if(off!=f.payload.size())targets_.clear();
+  }else if(f.type==0x21){targets_.clear();}
  }
  HANDLE handle_=INVALID_HANDLE_VALUE;
  std::vector<uint8_t> buffer_;
- Target target_{};
+ std::vector<Target> targets_;
  uint16_t sequence_=100;
 };
