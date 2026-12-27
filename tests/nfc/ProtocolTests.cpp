@@ -209,8 +209,10 @@ void NciDynamicDiscoveryBatch() {
     CHECK(!IsIsoDepPollSelection(wrongInterface, 1));
     const std::vector<std::uint8_t> wrongProtocol{1, kProtocolType2Tag, kRfInterfaceFrame};
     CHECK(!IsIsoDepPollSelection(wrongProtocol, 1));
-    CHECK(!IsIsoDepPollSelection({1, kProtocolIsoDep}, 1));
-    CHECK(!IsIsoDepPollSelection({1, kProtocolIsoDep, kRfInterfaceIsoDep, 0}, 1));
+    const std::vector<std::uint8_t> shortSelection{1, kProtocolIsoDep};
+    const std::vector<std::uint8_t> longSelection{1, kProtocolIsoDep, kRfInterfaceIsoDep, 0};
+    CHECK(!IsIsoDepPollSelection(shortSelection, 1));
+    CHECK(!IsIsoDepPollSelection(longSelection, 1));
 
     NativeTarget native{};
     native.targetNumber = 2;
