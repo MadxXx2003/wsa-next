@@ -2079,12 +2079,25 @@ void PcscNfc::ApduLoop() {
 
         if (!mActivated.load() ||
             mActivatedTargetId.load() == 0 || mActivePn532TargetNumber.load() == 0 ||
-            work.activationEpoch != mActivationEpoch.load()) continue;
+            work.activationEpoch != mActivationEpoch.load()) {
+            if (work.t3tPolling && !mStopApdu.load())
+                SendNci(WN::Nfc::Nci::T3tPollingNotification({}));
+            continue;
+        }
 
         std::vector<std::uint8_t> response;
         const bool exchanged = work.frameInterface
             ? ExchangeFrame(work.command, response)
             : ExchangeApdu(work.command, response);
+        if (work.t3tPolling) {
+            std::span<const std::uint8_t> responseBytes;
+            if (exchanged) responseBytes = response;
+            SendNci(WN::Nfc::Nci::T3tPollingNotification(responseBytes));
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                "T3T polling worker completed: exchange=%u response=%zu bytes",
+                                exchanged ? 1u : 0u, response.size());
+            continue;
+        }
         if (!exchanged) {
             if (work.frameInterface) {
                 // NCI Frame-interface errors are reported by the DH's own RF
