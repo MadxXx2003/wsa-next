@@ -1640,7 +1640,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     const auto found = mConfigParameters.find(id);
-                    invalid = found == mConfigParameters.end() || id == 0x01 || id == 0x12 ||
+                    invalid = found == mConfigParameters.end() || id == 0x01 || id == 0x12 || id == 0x52 ||
                         (found != mConfigParameters.end() && length != 0 &&
                          id != 0x29 && length != found->second.size()) ||
                         invalidTotalDuration || invalidPaBailOut || invalidPbAfi ||
@@ -2012,7 +2012,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             std::uint8_t status = WN::Nfc::Nci::kStatusOk;
             {
                 std::lock_guard<std::mutex> lock(mStateMutex);
-                if (mPendingListenRoutingTable.size() + segment.size() > 0xFF) {
+                if (mPendingListenRoutingTable.size() + segment.size() > 0xFD) {
                     mListenRoutingTable.clear(); mPendingListenRoutingTable.clear();
                     status = WN::Nfc::Nci::kStatusRejected;
                 } else {
