@@ -1420,6 +1420,33 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
         }
     }
 
+    if (packet.groupOrConnection == kNfceeGroup) {
+        switch (packet.opcode) {
+        case kNfceeDiscover: {
+            // This virtual NFCC has no embedded secure elements. Report a
+            // successful discovery with zero NFCEEs, as AOSP expects.
+            if (packet.payload.size() != 1 || packet.payload[0] > 0x01) {
+                SendNci(StatusResponse(kNfceeGroup, packet.opcode, 0x02));
+                return;
+            }
+            const std::array<std::uint8_t, 2> response{0x00, 0x00};
+            SendNci(Control(kMessageResponse, kNfceeGroup, packet.opcode, response));
+            return;
+        }
+        case kNfceeModeSet:
+            if (packet.payload.size() != 2) {
+                SendNci(StatusResponse(kNfceeGroup, packet.opcode, 0x02));
+            } else {
+                // No NFCEE IDs are present; reject mode changes explicitly.
+                SendNci(StatusResponse(kNfceeGroup, packet.opcode, 0x01));
+            }
+            return;
+        default:
+            SendNci(StatusResponse(kNfceeGroup, packet.opcode, 0x08));
+            return;
+        }
+    }
+
     if (packet.groupOrConnection == kRfGroup) {
         switch (packet.opcode) {
         case kRfDiscoverMap: {
@@ -1576,17 +1603,25 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
             WN::Nfc::Nci::NativeTarget target{};
+            std::size_t advertisedCount = 0;
+            bool knownDiscoveryId = false;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
+                advertisedCount = mAdvertisedTargets.size();
                 const std::size_t index = static_cast<std::size_t>(requestedId - 1);
-                if (index >= mAdvertisedTargets.size()) {
-                    SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
-                    __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                        "Rejected unknown NCI discovery ID=%u (advertised=%zu)",
-                                        requestedId, mAdvertisedTargets.size());
-                    return;
+                if (index < advertisedCount) {
+                    target = mAdvertisedTargets[index];
+                    knownDiscoveryId = true;
                 }
-                target = mAdvertisedTargets[index];
+            }
+            // SendNci() takes mStateMutex to snapshot the HIDL callback. Never
+            // invoke it while holding that mutex, including stale-ID errors.
+            if (!knownDiscoveryId) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "Rejected unknown NCI discovery ID=%u (advertised=%zu)",
+                                    requestedId, advertisedCount);
+                return;
             }
             if (!WN::Nfc::Nci::IsIsoDepTarget(target)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
