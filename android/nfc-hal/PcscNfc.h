@@ -60,6 +60,7 @@ private:
     struct ApduWorkItem {
         std::vector<std::uint8_t> command;
         std::uint64_t activationEpoch = 0;
+        bool frameInterface = false;
     };
 
     // Invalidate queued/in-flight APDUs whenever an RF activation ends or is replaced.
@@ -79,6 +80,7 @@ private:
     bool PollReaderStateLocked(bool& ready, bool pollInventory);
     bool PollReaderState(bool& ready, bool pollInventory);
     bool ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response);
+    bool ExchangeFrame(std::span<const std::uint8_t> frame, std::vector<std::uint8_t>& response);
     void PollLoop();
     void NciLoop();
     void ApduLoop();
@@ -120,6 +122,7 @@ private:
     std::atomic<std::uint8_t> mTargetSleepingMask{0};
     std::atomic<std::uint8_t> mActivatedTargetId{0};
     std::atomic<std::uint8_t> mActivePn532TargetNumber{0};
+    std::atomic<std::uint8_t> mActiveRfInterface{0};
     std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
         {0x01, {0x01}},       // CON_DEVICE_LIMIT: one native target (read-only)
