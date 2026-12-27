@@ -1036,8 +1036,12 @@ void PcscNfc::PollLoop() {
                         mActivePn532TargetNumber = pn532ActiveTarget;
                         if (notifications.empty()) {
                             mTargetAnnounced = false;
-                            if (pn532ActiveTarget != 0) (void)ControlTarget(0, 0);
-                            mActivePn532TargetNumber = 0;
+                            const bool released = pn532ActiveTarget == 0 ||
+                                ControlTarget(0, 0);
+                            if (released) mActivePn532TargetNumber = 0;
+                            else __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                "unsupported PN532 inventory could not be released; retaining Tg=%u for cleanup",
+                                pn532ActiveTarget);
                             mTargetSleepingMask = 0;
                             __android_log_print(
                                 ANDROID_LOG_ERROR, LOG_TAG,
