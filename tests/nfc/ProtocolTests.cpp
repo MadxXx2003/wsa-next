@@ -528,9 +528,11 @@ void NciNfcDepDiscoveryAndActivation() {
     CHECK(activatedA[5] == kProtocolNfcDep);
     CHECK(activatedA[6] == kRfTechModePollA);
     CHECK(activatedA[7] == kMaxDataPacketPayload);
-    CHECK(activatedA[13] == kRfTechModePollA);
-    CHECK(activatedA[17] == atrResponse.size());
-    CHECK(std::equal(atrResponse.begin(), atrResponse.end(), activatedA.begin() + 18));
+    CHECK(activatedA[19] == kRfTechModePollA);
+    CHECK(activatedA[20] == 0 && activatedA[21] == 0);
+    CHECK(activatedA[22] == atrResponse.size() + 1);
+    CHECK(activatedA[23] == atrResponse.size());
+    CHECK(std::equal(atrResponse.begin(), atrResponse.end(), activatedA.begin() + 24));
 
     NativeTarget typeF{};
     typeF.targetNumber = 1;
