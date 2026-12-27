@@ -134,11 +134,55 @@ bool Pn532Controller::exchangeApdu(uint8_t targetNumber,const uint8_t* command,u
  return nfc_.inDataExchange(data,commandLength,response,&responseLength,targetNumber);
 }
 
+bool Pn532Controller::activateNfcDep(uint8_t targetNumber,uint8_t pollType,
+                                      const uint8_t* nfcid1,uint8_t uidLength,
+                                      const uint8_t* generalBytes,uint8_t generalBytesLength,
+                                      uint8_t* atrResponse,uint8_t& atrResponseLength){
+ if(!ready_||depActive_||targetNumber==0||targetNumber>2||!atrResponse)return false;
+ uint8_t baudRate=0;
+ uint8_t passiveData[5]{};
+ const uint8_t* passiveDataPtr=nullptr;
+ uint8_t passiveDataLength=0;
+ if(pollType==0x40){
+  // Passive NFC-A DEP activation is bound to the selected four-byte NFCID1.
+  if(!nfcid1||uidLength!=4)return false;
+  for(uint8_t i=0;i<4;++i)passiveData[i]=nfcid1[i];
+  passiveDataPtr=passiveData;passiveDataLength=4;baudRate=0;
+ }else if(pollType==0x41||pollType==0x42){
+  // SENSF_REQ: command=Polling, system code=FFFF (any), RC=0, TSN=0.
+  // The caller guarantees that this is the only F-DEP candidate in inventory,
+  // because the PN532 InJumpForDEP API cannot select NFCID2 directly.
+  passiveData[0]=0x00;passiveData[1]=0xFF;passiveData[2]=0xFF;
+  passiveData[3]=0x00;passiveData[4]=0x00;
+  passiveDataPtr=passiveData;passiveDataLength=5;
+  baudRate=pollType==0x42?2:1;
+ }else return false;
+ if(!nfc_.inJumpForDEP(baudRate,passiveDataPtr,passiveDataLength,
+                       generalBytes,generalBytesLength,
+                       atrResponse,&atrResponseLength,1800))return false;
+ depActive_=true;
+ return true;
+}
+
+bool Pn532Controller::exchangeNfcDep(const uint8_t* data,uint8_t dataLength,
+                                     uint8_t* response,uint8_t& responseLength){
+ if(!ready_||!depActive_||!data||dataLength==0||dataLength>252||!response)return false;
+ return nfc_.inDataExchange(const_cast<uint8_t*>(data),dataLength,
+                            response,&responseLength,1);
+}
+
+bool Pn532Controller::releaseNfcDep(){
+ if(!ready_||!depActive_)return false;
+ if(!nfc_.inRelease(1,1000))return false;
+ depActive_=false;
+ return true;
+}
+
 bool Pn532Controller::exchangeFrame(uint8_t targetNumber,uint8_t pollType,
                                     const uint8_t* frame,uint8_t frameLength,
                                     uint8_t* response,uint8_t& responseLength){
  responseLength=255;
- if(!ready_||targetNumber==0||targetNumber>2||!frame||frameLength==0||
+ if(!ready_||depActive_||targetNumber==0||targetNumber>2||!frame||frameLength==0||
     frameLength>62||!response)return false;
  if(pollType==0x04){
   // UM0701-02 defines the Jewel command set accepted by InDataExchange:
