@@ -644,12 +644,17 @@ final response, and a four-byte device rejection such as `ERRD` or `ERRV`.
 The updater path now verifies both backup-register transitions instead of assuming
 that a write succeeded:
 
-- The application writes `WSA_UPDATE_MAGIC` to backup register DR1 and reads it
-  back before sending a successful `BootloaderResponse`. A failed readback returns
-  status `0x02` and does not reset the MCU.
-- The resident updater clears DR1 only after the application bytes and WSA1
-  validity record have both passed verification. It reads DR1 back; failure
-  returns `ERRM` and leaves the updater request asserted.
+- STM32F1 backup data registers are 16-bit. The 32-bit `WSA_UPDATE_MAGIC`
+  is stored as its low half in DR1 and high half in DR2; treating DR1 as a
+  32-bit register silently truncates the marker and makes readback fail.
+- The application enables the backup-domain clocks and DBP write access, writes
+  both halves, and verifies both before sending a successful
+  `BootloaderResponse`. A failed write/access/readback returns status `0x02`
+  and does not reset the MCU.
+- The resident updater checks the same DR1/DR2 pair and clears both registers
+  only after the application bytes and WSA1 validity record have passed
+  verification. It reads both halves back; failure returns `ERRM` and leaves
+  the updater request asserted.
 - On updater startup, a fixed 12-byte diagnostic record is sent before the
   periodic `UPD1` banner: `DBG1`, a little-endian 32-bit update-request flag,
   and a little-endian 32-bit application-valid flag. The Windows host scanner
