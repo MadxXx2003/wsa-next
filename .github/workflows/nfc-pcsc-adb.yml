@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y pipx
           pipx install platformio
       - name: Build Blue Pill PN532 firmware
-        run: ~/.local/bin/pio run -d stm32/bluepill-pn532 -e bluepill_f103c8
+        run: pipx run --spec platformio pio run -d stm32/bluepill-pn532 -e bluepill_f103c8
 
   android-arm64:
     runs-on: ubuntu-24.04
