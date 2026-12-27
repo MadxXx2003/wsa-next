@@ -47,12 +47,6 @@ struct NativeTarget {
     std::vector<std::uint8_t> ats;
 };
 
-inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
-    return (target.targetNumber == 1 || target.targetNumber == 2) &&
-           IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0 &&
-           IsValidAtsResponseParameters(target.ats);
-}
-
 struct PacketView {
     std::uint8_t messageType{};
     bool moreFragments{};
@@ -231,6 +225,12 @@ inline bool IsValidAtsResponseParameters(
         }
     }
     return offset <= atsResponseParameters.size();
+}
+
+inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
+    return (target.targetNumber == 1 || target.targetNumber == 2) &&
+           IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0 &&
+           IsValidAtsResponseParameters(target.ats);
 }
 
 inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
