@@ -1,3 +1,4 @@
+# Regression coverage: generic AutoPoll and zero-length ISO-DEP presence checks.
 name: Blue Pill PN532 firmware
 
 on:
