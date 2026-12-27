@@ -83,7 +83,7 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
     std::size_t off = base + 1;
     if (version == 1) {
         const std::size_t uidLength = frame.payload[off++];
-        if (!IsValidNfcId1Length(uidLength) || off + uidLength + 4 > frame.payload.size()) return false;
+        if (uidLength == 0 || uidLength > 10 || off + uidLength + 4 > frame.payload.size()) return false;
         WN::Nfc::Nci::NativeTarget target{};
         target.targetNumber = 1;
         target.uid.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
@@ -105,7 +105,7 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
             target.targetNumber = frame.payload[off++];
             const std::size_t uidLength = frame.payload[off++];
             if ((target.targetNumber != 1 && target.targetNumber != 2) ||
-                !IsValidNfcId1Length(uidLength) || off + uidLength + 4 > frame.payload.size()) return false;
+                uidLength == 0 || uidLength > 10 || off + uidLength + 4 > frame.payload.size()) return false;
             for (const auto& existing : targets)
                 if (existing.targetNumber == target.targetNumber) return false;
             target.uid.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
