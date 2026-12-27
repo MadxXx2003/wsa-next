@@ -794,6 +794,16 @@ void NciDiscoveryPackets() {
     CHECK(!IsPollDeactivationSupported(0x02, kProtocolIsoDep, kRfInterfaceIsoDep));
     CHECK(!IsPollDeactivationSupported(0x01, kProtocolType1Tag, kRfInterfaceFrame));
     CHECK(!IsPollDeactivationSupported(0x02, kProtocolType2Tag, kRfInterfaceFrame));
+    NativeTarget pn532Target1{};
+    pn532Target1.targetNumber = 1;
+    NativeTarget pn532Target2{};
+    pn532Target2.targetNumber = 2;
+    const std::vector<NativeTarget> pn532Targets{pn532Target1, pn532Target2};
+    CHECK(BuildPn532SleepingTargetMask(pn532Targets, 2) == 0x01);
+    CHECK(BuildPn532SleepingTargetMask(pn532Targets, 1) == 0x02);
+    CHECK(BuildPn532SleepingTargetMask(pn532Targets, 0) == 0x03);
+    CHECK(BuildPn532SleepingTargetMask(
+              std::vector<NativeTarget>{pn532Target1}, 2) == 0x01);
     CHECK(FrameDataPayload(std::vector<std::uint8_t>{0x30, 0x04}) ==
           std::vector<std::uint8_t>({0x30, 0x04, 0x00}));
     CHECK(FrameDataPayload(std::span<const std::uint8_t>{},
