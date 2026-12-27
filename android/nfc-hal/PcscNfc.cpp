@@ -1150,6 +1150,16 @@ bool PcscNfc::StopSession(bool notifyClient) {
     mActiveRxBitRate = 0;
     InvalidateApduSession();
 
+    bool hadRfTargets = mActivePn532TargetNumber.load() != 0;
+    {
+        std::lock_guard<std::mutex> stateLock(mStateMutex);
+        hadRfTargets = hadRfTargets || !mAdvertisedTargets.empty();
+    }
+    if (hadRfTargets && !ControlTarget(0, 0)) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "session cleanup: PN532 InRelease(all) failed; RF target may remain selected");
+    }
+
     // Close/shutdown the transport before joining workers. Bounded receives let
     // an in-flight bridge read unwind instead of making close() wait forever.
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
