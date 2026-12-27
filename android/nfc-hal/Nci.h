@@ -251,6 +251,17 @@ struct NativeTarget {
     std::vector<std::uint8_t> ats;
 };
 
+inline std::uint8_t BuildPn532SleepingTargetMask(
+    std::span<const NativeTarget> advertisedTargets,
+    std::uint8_t pn532ActiveTarget) noexcept {
+    std::uint8_t mask = 0;
+    for (std::size_t index = 0; index < advertisedTargets.size() && index < 8; ++index) {
+        if (advertisedTargets[index].targetNumber != pn532ActiveTarget)
+            mask |= static_cast<std::uint8_t>(1u << index);
+    }
+    return mask;
+}
+
 struct PacketView {
     std::uint8_t messageType{};
     bool moreFragments{};
