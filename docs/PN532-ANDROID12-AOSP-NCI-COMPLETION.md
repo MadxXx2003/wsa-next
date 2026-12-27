@@ -278,3 +278,10 @@ Do not change this baseline section retroactively. Append dated implementation e
 - Added the completion branch to the workflow's push trigger and the target base branch to the pull-request trigger. No Actions run was visible for the resulting commits when checked; therefore no CI pass is claimed.
 - Evidence level: code changes committed; portable tests authored but not executed in this environment; Android build and physical PN532/Android validation remain pending.
 - Current limitation: RF_DISCOVER_CMD still collapses requested technology modes and polling frequencies to a boolean; Frame/NFC-DEP/Type-3 activation and data paths remain incomplete. This is a partial Stage 1 implementation, not a Stage 1 exit.
+### 2026-12-27 — RF mapping conformance correction
+
+- Cross-checked RF_DISCOVER_MAP against NCI 1.0 Table 42/43: the Mode octet is a POLL/LISTEN bitmask, not the RF technology/mode in RF_DISCOVER_CMD. Corrected the parser, duplicate-protocol rule, and default-Frame behavior accordingly.
+- Corrected the runtime policy: mapping does not suppress discovery notifications, and RF_DISCOVER_SELECT_CMD explicitly overrides the default mapping. The HAL now keeps compact discovery IDs for all encodable physical targets and validates an explicit ISO-DEP selection against the real target and supported interface.
+- Corrected Type-3 polling semantics: the four command bytes are preserved as opaque SENSF_REQ parameters. A valid command currently receives STATUS_SEMANTIC_ERROR because this HAL has not activated the poll-side Frame interface and the bridge cannot yet transport the SENSF_REQ. This is deliberately not acknowledged as successful.
+- These corrections supersede the earlier Stage 1 mapping-slice wording above where it described per-technology mode triples or filtering targets by the mapping table.
+- Reference check: NCI 1.0 specifies the mapping mode bits, default Frame mapping, explicit select override, and T3T polling state preconditions. No runtime build or hardware test is claimed.
