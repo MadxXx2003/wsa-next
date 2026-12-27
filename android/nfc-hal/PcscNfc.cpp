@@ -671,7 +671,7 @@ void PcscNfc::PollLoop() {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     previousInventory = mAdvertisedTargets;
                 }
-                if (discovery && !announced) {
+                if (discovery && !announced && !physicalTargets.empty()) {
                     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                         "PN532 inventory ready: physical=%zu valid_ISO_DEP=%zu (hardware Tg limit=%zu)",
                                         physicalTargets.size(), isoDepTargets.size(),
@@ -769,13 +769,20 @@ void PcscNfc::PollLoop() {
                     if (wasActivated) SendDeactivation(0x03, 0x02);
                     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                         "PN532 inventory has no supported ISO-DEP endpoints; no NCI discovery result emitted");
-                }            }
+                }
+            }
             nextReaderPoll = Clock::now() +
                 (discovery ? std::chrono::milliseconds(350) : std::chrono::seconds(1));
         } else if (!bridgeConnected && mTargetAnnounced.exchange(false)) {
             const bool wasActivated = mActivated.exchange(false);
             mTargetSleepingMask = 0;
             mActivatedTargetId = 0;
+            mActivePn532TargetNumber = 0;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                mAdvertisedTargets.clear();
+            }
+            InvalidateApduSession();
             if (wasActivated) SendDeactivation(0x03, 0x02);
         }
 
