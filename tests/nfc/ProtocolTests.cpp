@@ -355,6 +355,34 @@ void NciT3tPollingParameters() {
     CHECK(!ParseT3tPollingParameters(shortCommand, parameters));
 }
 
+void NciType1JewelFrameActivation() {
+    using namespace WN::Nfc::Nci;
+    NativeTarget target{};
+    target.targetNumber = 1;
+    target.pollType = 0x04;
+    target.atqa = {0x04, 0x00};
+    target.rawData = {0x01, 0x04, 0x00, 0x08, 0x04, 0x92, 0x2E, 0x58, 0x32};
+    CHECK(IsType1FrameTarget(target));
+    const auto discovered = Pn532DiscoveryNotificationForTarget(
+        target, 1, kDiscoverNtfMore);
+    const std::vector<std::uint8_t> expectedDiscovery{
+        0x61, 0x03, 0x09,
+        0x01, kProtocolType1Tag, kRfTechModePollA, 0x04,
+        0x04, 0x00, 0x00, 0x00, kDiscoverNtfMore
+    };
+    CHECK(discovered == expectedDiscovery);
+    const auto activated = Type1FrameActivatedNotificationForTarget(1, target.atqa);
+    const std::vector<std::uint8_t> expectedActivation{
+        0x61, 0x05, 0x0F,
+        0x01, kRfInterfaceFrame, kProtocolType1Tag, kRfTechModePollA,
+        0x3E, 0x01, 0x04, 0x04, 0x00, 0x00, 0x00,
+        kRfTechModePollA, 0x00, 0x00, 0x00
+    };
+    CHECK(activated == expectedActivation);
+    target.rawData.pop_back();
+    CHECK(!IsType1FrameTarget(target));
+}
+
 void NciType2FrameActivation() {
     using namespace WN::Nfc::Nci;
     NativeTarget target{};
@@ -691,6 +719,7 @@ int main() {
     NciRfDiscoveryConfigurations();
     NciNativeAtsValidation();
     NciType2FrameActivation();
+    NciType1JewelFrameActivation();
     NciDiscoveryPackets();
     NciDynamicDiscoveryBatch();
     Pn532AutoPollTechnologyDiscovery();
