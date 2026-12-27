@@ -33,6 +33,26 @@ void EmptyFrame() {
     CHECK(!decoder.failed());
 }
 
+void FrameInterfaceWireTypes() {
+    const std::vector<std::uint8_t> rawCommand{0x30, 0x04, 0x05};
+    const auto requestBytes = Encode(Type::FrameRequest, rawCommand);
+    CHECK(IsKnownType(static_cast<std::uint8_t>(Type::FrameRequest)));
+    Decoder requestDecoder;
+    CHECK(requestDecoder.Feed(requestBytes));
+    const auto request = requestDecoder.Next();
+    CHECK(request && request->type == Type::FrameRequest);
+    if (request) CHECK(request->payload == rawCommand);
+
+    const std::vector<std::uint8_t> rawResponse{0x00, 0x11, 0x22, 0x33};
+    const auto responseBytes = Encode(Type::FrameResponse, rawResponse);
+    CHECK(IsKnownType(static_cast<std::uint8_t>(Type::FrameResponse)));
+    Decoder responseDecoder;
+    CHECK(responseDecoder.Feed(responseBytes));
+    const auto response = responseDecoder.Next();
+    CHECK(response && response->type == Type::FrameResponse);
+    if (response) CHECK(response->payload == rawResponse);
+}
+
 void FragmentedHeaderAndPayload() {
     const std::vector<std::uint8_t> payload{0x00, 0xA4, 0x00, 0x00, 0x02, 0x3F, 0x00};
     const auto bytes = Encode(Type::ApduRequest, payload);
@@ -657,6 +677,7 @@ void NciApduResponseFragmentation() {
 
 int main() {
     EmptyFrame();
+    FrameInterfaceWireTypes();
     FragmentedHeaderAndPayload();
     MultipleFramesInOneRead();
     MaximumPayload();
