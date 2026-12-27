@@ -36,8 +36,8 @@ bool Pn532Controller::pollAuto(Pn532Targets& targets,uint16_t timeoutMs){
  // 0x01/0x02 similarly cover FeliCa and passive DEP at 212/424 kbps.
  // Do not poll 0x10 before 0x20: a dual-capable card would be claimed as MIFARE
  // before the PN532 performs the ISO14443-4 RATS/ATS activation.
- static const uint8_t targetTypes[]={0x00,0x23,0x01,0x02,0x04};
- static const uint8_t targetTypesWithoutB[]={0x00,0x01,0x02,0x04};
+ static const uint8_t targetTypes[]={0x00,0x23,0x03,0x01,0x02,0x04,0x80,0x81,0x82};
+ static const uint8_t targetTypesWithoutB[]={0x00,0x01,0x02,0x04,0x80,0x81,0x82};
  bool commandRejected=false;
  if(!nfc_.inAutoPoll(targetTypes,static_cast<uint8_t>(sizeof(targetTypes)),timeoutMs,&commandRejected)){
   // Some PN532 revisions do not implement Type-B PCD polling. Retry the same
