@@ -689,6 +689,7 @@ void PcscNfc::InvalidateApduSession() {
 void PcscNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
     mActivated = false;
     mActiveRfInterface = 0;
+    mActiveProtocol = 0;
     mActivatedTargetId = 0;
             mActivePn532TargetNumber = 0;
     InvalidateApduSession();
@@ -1701,7 +1702,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             const bool type2FrameSelection =
                 requestedProtocol == WN::Nfc::Nci::kProtocolType2Tag &&
                 requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
-            if ((!isoDepSelection && !type1FrameSelection && !type2FrameSelection) ||
+            const bool type3FrameSelection =
+                requestedProtocol == WN::Nfc::Nci::kProtocolType3Tag &&
+                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
+            if ((!isoDepSelection && !type1FrameSelection && !type2FrameSelection &&
+                 !type3FrameSelection) ||
                 requestedId == 0 || !mTargetAnnounced.load() || !mCardReady.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
@@ -1740,7 +1745,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 ? WN::Nfc::Nci::IsIsoDepTarget(target)
                 : type1FrameSelection
                     ? WN::Nfc::Nci::IsType1FrameTarget(target)
-                    : WN::Nfc::Nci::IsType2FrameTarget(target);
+                    : type2FrameSelection
+                        ? WN::Nfc::Nci::IsType2FrameTarget(target)
+                        : WN::Nfc::Nci::IsType3FrameTarget(target);
             if (!targetSupported) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
@@ -1755,6 +1762,14 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             } else if (type2FrameSelection) {
                 activation = WN::Nfc::Nci::TypeAFrameActivatedNotificationForTarget(
                     requestedId, target.uid, target.atqa, target.sak);
+            } else if (type3FrameSelection) {
+                const std::span<const std::uint8_t> raw(
+                    target.rawData.data(), target.rawData.size());
+                if (WN::Nfc::Nci::IsType3FrameTarget(target)) {
+                    const std::uint8_t bitRate = target.pollType == 0x12 ? 2 : 1;
+                    activation = WN::Nfc::Nci::Type3FrameActivatedNotificationForTarget(
+                        requestedId, bitRate, raw.subspan(3, raw[1] - 2));
+                }
             } else if (target.pollType == 0x20) {
                 activation = WN::Nfc::Nci::TypeAActivatedNotificationForTarget(
                     requestedId, target.uid, target.atqa, target.sak, target.ats);
@@ -1780,6 +1795,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             mActivatedTargetId = requestedId;
             mActivePn532TargetNumber = target.targetNumber;
             mActiveRfInterface = requestedInterface;
+            mActiveProtocol = requestedProtocol;
             mActivated = true;
             SendNci(activation);
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
