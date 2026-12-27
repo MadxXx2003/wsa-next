@@ -44,19 +44,23 @@ public:
   if(!gotCaps||!gotInfo){error="PN32 handshake timed out";Close();return false;}
   return true;
  }
- void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();targets_.clear();polling_=false;pollingKnown_=false;pollProfile_.clear();}
+ void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();targets_.clear();polling_=false;pollingKnown_=false;pollProfile_.clear();pollDurationMs_=1000;}
  bool IsOpen()const{return handle_!=INVALID_HANDLE_VALUE;}
  const std::vector<Target>& CurrentTargets()const{return targets_;}
  const Target* FindTarget(uint8_t targetNumber)const{
   for(const auto& target:targets_)if(target.targetNumber==targetNumber)return &target;
   return nullptr;
  }
- bool SetPolling(bool enabled,const std::vector<std::pair<uint8_t,uint8_t>>& profile){
-  if(!IsOpen()||profile.size()>15)return false;
+ bool SetPolling(bool enabled,const std::vector<std::pair<uint8_t,uint8_t>>& profile,
+                 uint16_t totalDurationMs){
+  if(!IsOpen()||profile.size()>15||totalDurationMs==0)return false;
   for(const auto& entry:profile)
    if(entry.first==0||entry.second<1||entry.second>10)return false;
-  if(pollingKnown_&&polling_==enabled&&pollProfile_==profile)return true;
-  std::vector<uint8_t> payload{static_cast<uint8_t>(enabled?1:0),static_cast<uint8_t>(profile.size())};
+  if(pollingKnown_&&polling_==enabled&&pollProfile_==profile&&
+     pollDurationMs_==totalDurationMs)return true;
+  std::vector<uint8_t> payload{
+   static_cast<uint8_t>(enabled?1:0),static_cast<uint8_t>(profile.size()),
+   static_cast<uint8_t>(totalDurationMs),static_cast<uint8_t>(totalDurationMs>>8)};
   for(const auto& entry:profile){payload.push_back(entry.first);payload.push_back(entry.second);}
   const uint16_t seq=++sequence_;
   if(!Send(0x05,seq,payload))return false;
@@ -65,7 +69,8 @@ public:
    Frame f{};if(!ReadFrame(f,50))continue;
    if(f.type==0x06&&f.sequence==seq){
     if(f.payload.size()!=2||f.payload[0]!=(enabled?1:0)||f.payload[1]!=profile.size())return false;
-    polling_=enabled;pollingKnown_=true;pollProfile_=profile;return true;
+    polling_=enabled;pollingKnown_=true;pollProfile_=profile;
+    pollDurationMs_=totalDurationMs;return true;
    }
    Process(f);
   }
@@ -243,4 +248,5 @@ private:
  bool polling_=false;
  bool pollingKnown_=false;
  std::vector<std::pair<uint8_t,uint8_t>> pollProfile_;
+ uint16_t pollDurationMs_=1000;
 };
