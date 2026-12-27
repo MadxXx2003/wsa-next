@@ -87,16 +87,19 @@ inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
         const RfProtocolMapping entry{payload[offset], payload[offset + 1], payload[offset + 2]};
         if (entry.modeFlags == 0 || (entry.modeFlags & ~0x03u) != 0 ||
             (entry.interface != kRfInterfaceFrame &&
-             entry.interface != kRfInterfaceIsoDep))
+             entry.interface != kRfInterfaceIsoDep &&
+             entry.interface != kRfInterfaceNfcDep))
             return false; // Interface must have been advertised in CORE_INIT_RSP.
         const bool knownProtocol = entry.protocol == kProtocolUndetermined ||
             entry.protocol == kProtocolType1Tag ||
             entry.protocol == kProtocolType2Tag || entry.protocol == kProtocolType3Tag ||
-            entry.protocol == kProtocolIsoDep ||
+            entry.protocol == kProtocolIsoDep || entry.protocol == kProtocolNfcDep ||
             entry.protocol == kProtocolMifare;
         if (!knownProtocol ||
             (entry.protocol == kProtocolIsoDep && entry.interface != kRfInterfaceIsoDep) ||
-            (entry.protocol != kProtocolIsoDep && entry.interface != kRfInterfaceFrame))
+            (entry.protocol == kProtocolNfcDep && entry.interface != kRfInterfaceNfcDep) ||
+            (entry.protocol != kProtocolIsoDep && entry.protocol != kProtocolNfcDep &&
+             entry.interface != kRfInterfaceFrame))
             return false;
         for (const auto& previous : mappings) {
             if (previous.protocol == entry.protocol) return false;
@@ -338,14 +341,14 @@ inline std::vector<std::uint8_t> CoreResetResponse(std::uint8_t configStatus = 0
 }
 
 inline std::vector<std::uint8_t> CoreInitResponse() {
-    // Frame RF interface is needed for T1T/T2T/T3T discovery; ISO-DEP
-    // remains advertised for the implemented Type-A/Type-B APDU paths.
-    constexpr std::array<std::uint8_t, 19> payload{
+    // Frame, ISO-DEP and NFC-DEP are the three implemented poll interfaces.
+    constexpr std::array<std::uint8_t, 20> payload{
         0x00,                         // status
         0x01, 0x00, 0x00, 0x00,       // NFCC supports RF_DISCOVER frequency configuration
-        0x02,                         // number of supported RF interfaces
+        0x03,                         // number of supported RF interfaces
         kRfInterfaceFrame,            // Frame
         kRfInterfaceIsoDep,           // ISO-DEP
+        kRfInterfaceNfcDep,           // NFC-DEP
         0x01,                         // one static RF logical connection
         0x00, 0x00,                   // no listen-mode routing table
         kMaxControlPayload,           // maximum control packet payload
@@ -400,6 +403,25 @@ inline bool IsTypeBFrameTarget(const NativeTarget& target) noexcept {
     return target.pollType == 0x03 && target.targetNumber >= 1 &&
            target.targetNumber <= 2 && raw.size() == 14 &&
            raw[0] == target.targetNumber && raw[13] == 0x00;
+}
+
+inline bool IsNfcDepTarget(const NativeTarget& target) noexcept {
+    const auto raw = std::span<const std::uint8_t>(target.rawData);
+    if (target.targetNumber < 1 || target.targetNumber > 2 || raw.empty() ||
+        raw[0] != target.targetNumber) return false;
+    if (target.pollType == 0x40) {
+        return target.uid.size() == 4 && raw.size() == 9 &&
+               raw[3] == target.sak && (target.sak & 0x40) != 0 &&
+               raw[4] == 4 &&
+               std::equal(target.uid.begin(), target.uid.end(), raw.begin() + 5);
+    }
+    if (target.pollType == 0x41 || target.pollType == 0x42) {
+        return (raw.size() == 19 || raw.size() == 21) &&
+               (raw[1] == 18 || raw[1] == 20) &&
+               raw[2] == 0x01 &&
+               raw.size() == static_cast<std::size_t>(1 + raw[1]);
+    }
+    return false;
 }
 
 inline bool IsType3FrameTarget(const NativeTarget& target) noexcept {
@@ -556,9 +578,18 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     if (discoveryId == 0 || raw.empty()) return {};
 
     if (target.pollType == 0x40) {
-        // Passive NFC-DEP on NFC-A requires InJumpForDEP activation;
-        // never misreport it as MIFARE/Type-2 while that path is unavailable.
-        return {};
+        if (!IsNfcDepTarget(target)) return {};
+        const std::array<std::uint8_t, 2> atqa{raw[1], raw[2]};
+        return TypeADiscoveryNotificationForProtocol(
+            discoveryId, kProtocolNfcDep, target.uid, atqa, target.sak,
+            notificationType);
+    }
+    if (target.pollType == 0x41 || target.pollType == 0x42) {
+        if (!IsNfcDepTarget(target)) return {};
+        const std::uint8_t bitRate = target.pollType == 0x42 ? 2 : 1;
+        return TypeFDiscoveryNotificationForTarget(
+            discoveryId, bitRate, raw.subspan(3, raw[1] - 2),
+            kProtocolNfcDep, notificationType);
     }
 
     if (target.pollType == 0x10 || target.pollType == 0x20) {
@@ -633,6 +664,32 @@ inline std::vector<std::uint8_t> TypeBFrameActivatedNotificationForTarget(
     payload.push_back(0x00); // TX 106 kbit/s.
     payload.push_back(0x00); // RX 106 kbit/s.
     payload.push_back(0x00); // No Frame-interface activation parameters.
+    return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
+}
+
+inline std::vector<std::uint8_t> NfcDepActivatedNotificationForTarget(
+    std::uint8_t discoveryId, std::uint8_t techMode, std::uint8_t bitRate,
+    std::span<const std::uint8_t> technologyParameters,
+    std::span<const std::uint8_t> atrResponse) {
+    if (discoveryId == 0 ||
+        (techMode != kRfTechModePollA && techMode != kRfTechModePollF) ||
+        (techMode == kRfTechModePollA && bitRate != 0) ||
+        (techMode == kRfTechModePollF && bitRate != 1 && bitRate != 2) ||
+        technologyParameters.empty() || technologyParameters.size() > 32 ||
+        atrResponse.size() < 15 || atrResponse.size() > 220)
+        return {};
+    std::vector<std::uint8_t> payload{
+        discoveryId, kRfInterfaceNfcDep, kProtocolNfcDep, techMode,
+        kMaxDataPacketPayload, 0x01,
+        static_cast<std::uint8_t>(technologyParameters.size())
+    };
+    payload.insert(payload.end(), technologyParameters.begin(), technologyParameters.end());
+    payload.push_back(techMode);
+    payload.push_back(bitRate);
+    payload.push_back(bitRate);
+    payload.push_back(static_cast<std::uint8_t>(atrResponse.size() + 1));
+    payload.push_back(static_cast<std::uint8_t>(atrResponse.size()));
+    payload.insert(payload.end(), atrResponse.begin(), atrResponse.end());
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
 }
 
