@@ -380,7 +380,7 @@ inline bool IsType2FrameTarget(const NativeTarget& target) noexcept {
     if (target.pollType != 0x10 || target.sak != 0x00 ||
         !IsValidNfcId1Length(target.uid.size()) ||
         target.targetNumber < 1 || target.targetNumber > 2 ||
-        raw.size() < 5 + target.uid.size() || raw[0] != target.targetNumber ||
+        raw.size() != 5 + target.uid.size() || raw[0] != target.targetNumber ||
         raw[3] != 0x00 || raw[4] != target.uid.size())
         return false;
     return std::equal(target.uid.begin(), target.uid.end(), raw.begin() + 5);
