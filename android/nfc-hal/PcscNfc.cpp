@@ -662,6 +662,110 @@ bool PcscNfc::ExchangeFrame(std::span<const std::uint8_t> rfFrame,
     return true;
 }
 
+bool PcscNfc::ActivateNfcDep(const WN::Nfc::Nci::NativeTarget& target,
+                               std::span<const std::uint8_t> generalBytes,
+                               std::vector<std::uint8_t>& atrResponse) {
+    atrResponse.clear();
+    if (target.targetNumber == 0 || target.targetNumber > 2 ||
+        (target.pollType != 0x40 && target.pollType != 0x41 && target.pollType != 0x42) ||
+        generalBytes.size() > 48) return false;
+    std::vector<std::uint8_t> uid;
+    if (target.pollType == 0x40) {
+        if (target.uid.size() != 4) return false;
+        uid = target.uid;
+    } else if (!target.uid.empty()) {
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(mBridgeMutex);
+    std::vector<std::uint8_t> request{
+        target.targetNumber, target.pollType, static_cast<std::uint8_t>(uid.size())
+    };
+    request.insert(request.end(), uid.begin(), uid.end());
+    request.push_back(static_cast<std::uint8_t>(generalBytes.size()));
+    request.insert(request.end(), generalBytes.begin(), generalBytes.end());
+    if (!SendFrameLocked(Type::DepActivateRequest, request)) {
+        DropBridgeLocked();
+        return false;
+    }
+    Frame frame;
+    if (!ReceiveFrameLocked(frame, 5000)) {
+        DropBridgeLocked();
+        return false;
+    }
+    if (frame.type != Type::DepActivateResponse || frame.payload.size() < 6) {
+        DropBridgeLocked();
+        return false;
+    }
+    const std::uint32_t status = ReadU32(frame.payload);
+    const std::size_t atrLength =
+        (static_cast<std::size_t>(frame.payload[4]) << 8) | frame.payload[5];
+    if (status != 0) return false;
+    if (atrLength < 15 || atrLength != frame.payload.size() - 6) {
+        DropBridgeLocked();
+        return false;
+    }
+    atrResponse.assign(frame.payload.begin() + 6, frame.payload.end());
+    mActivePn532TargetNumber = 1; // InJumpForDEP always returns Tg=1.
+    return true;
+}
+
+bool PcscNfc::ExchangeNfcDep(std::span<const std::uint8_t> data,
+                             std::vector<std::uint8_t>& response) {
+    response.clear();
+    if (data.empty() || data.size() > 252) return false;
+    std::lock_guard<std::mutex> lock(mBridgeMutex);
+    if (mActiveRfInterface.load() != WN::Nfc::Nci::kRfInterfaceNfcDep ||
+        mActivePn532TargetNumber.load() != 1) return false;
+    std::vector<std::uint8_t> request;
+    request.reserve(data.size() + 1);
+    request.push_back(1);
+    request.insert(request.end(), data.begin(), data.end());
+    if (!SendFrameLocked(Type::DepDataRequest, request)) {
+        DropBridgeLocked();
+        return false;
+    }
+    Frame frame;
+    if (!ReceiveFrameLocked(frame, 5000)) {
+        DropBridgeLocked();
+        return false;
+    }
+    if (frame.type != Type::DepDataResponse || frame.payload.size() < 6) {
+        DropBridgeLocked();
+        return false;
+    }
+    const std::uint32_t status = ReadU32(frame.payload);
+    const std::size_t responseLength =
+        (static_cast<std::size_t>(frame.payload[4]) << 8) | frame.payload[5];
+    if (status != 0) return false;
+    if (responseLength != frame.payload.size() - 6) {
+        DropBridgeLocked();
+        return false;
+    }
+    response.assign(frame.payload.begin() + 6, frame.payload.end());
+    return true;
+}
+
+bool PcscNfc::ReleaseNfcDep() {
+    std::lock_guard<std::mutex> lock(mBridgeMutex);
+    if (mActiveRfInterface.load() != WN::Nfc::Nci::kRfInterfaceNfcDep ||
+        mActivePn532TargetNumber.load() != 1) return false;
+    if (!SendFrameLocked(Type::DepReleaseRequest, std::vector<std::uint8_t>{1})) {
+        DropBridgeLocked();
+        return false;
+    }
+    Frame frame;
+    if (!ReceiveFrameLocked(frame, 2500)) {
+        DropBridgeLocked();
+        return false;
+    }
+    if (frame.type != Type::DepReleaseResponse || frame.payload.size() != 4) {
+        DropBridgeLocked();
+        return false;
+    }
+    return ReadU32(frame.payload) == 0;
+}
+
 void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
     if (packet.empty()) return;
     LogNciPacket("TX", packet);
