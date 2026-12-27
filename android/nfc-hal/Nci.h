@@ -35,6 +35,7 @@ inline constexpr std::uint8_t kProtocolNfcDep = 0x05;
 inline constexpr std::uint8_t kProtocolMifare = 0x80;
 inline constexpr std::uint8_t kRfInterfaceFrame = 0x01;
 inline constexpr std::uint8_t kRfInterfaceIsoDep = 0x02;
+inline constexpr std::uint8_t kRfInterfaceNfcDep = 0x03;
 inline constexpr std::uint8_t kRfTechModePollA = 0x00;
 inline constexpr std::uint8_t kRfTechModePollB = 0x01;
 inline constexpr std::uint8_t kRfTechModePollF = 0x02;
@@ -63,10 +64,18 @@ inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
         const auto offset = 1 + i * 3;
         const RfProtocolMapping entry{payload[offset], payload[offset + 1], payload[offset + 2]};
         if (entry.technologyMode > kRfTechModePollF ||
-            (entry.interface != kRfInterfaceFrame && entry.interface != kRfInterfaceIsoDep))
+            (entry.interface != kRfInterfaceFrame &&
+             entry.interface != kRfInterfaceIsoDep &&
+             entry.interface != kRfInterfaceNfcDep))
             return false;
+        const bool frameProtocol = entry.protocol == kProtocolType1Tag ||
+            entry.protocol == kProtocolType2Tag || entry.protocol == kProtocolType3Tag ||
+            entry.protocol == kProtocolMifare;
         if ((entry.protocol == kProtocolIsoDep && entry.interface != kRfInterfaceIsoDep) ||
-            (entry.protocol != kProtocolIsoDep && entry.interface != kRfInterfaceFrame))
+            (entry.protocol == kProtocolNfcDep && entry.interface != kRfInterfaceNfcDep) ||
+            (frameProtocol && entry.interface != kRfInterfaceFrame) ||
+            (!frameProtocol && entry.protocol != kProtocolIsoDep &&
+             entry.protocol != kProtocolNfcDep))
             return false;
         for (const auto& previous : mappings) {
             if (previous.protocol == entry.protocol &&
