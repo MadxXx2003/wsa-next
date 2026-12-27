@@ -968,8 +968,6 @@ NfcStatus PcscNfc::OpenSession(
         mTypeAPollEnabled = false;
         mTargetAnnounced = false;
         mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
         mActivatedTargetId = 0;
         mActivated = false;
         InvalidateApduSession();
@@ -1027,8 +1025,6 @@ NfcStatus PcscNfc::OpenSession(
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
     mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
     mActivatedTargetId = 0;
     mActivated = false;
     mPollThread = std::thread(&PcscNfc::PollLoop, this);
@@ -1232,8 +1228,6 @@ android::hardware::Return<NfcStatus> PcscNfc::powerCycle() {
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
     mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
     mActivatedTargetId = 0;
     mActivated = false;
     if (!SendEventAsync(callback, callback11, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
@@ -1276,8 +1270,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             mTypeAPollEnabled = false;
             mTargetAnnounced = false;
             mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
             mActivatedTargetId = 0;
             mActivated = false;
             if (resetConfig) {
@@ -1512,8 +1504,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
             mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
             mActivatedTargetId = 0;
             mActivePn532TargetNumber = 0;
             mActivated = false;
