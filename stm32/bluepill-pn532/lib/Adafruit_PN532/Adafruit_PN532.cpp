@@ -839,7 +839,12 @@ bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t*
     if (failureCode) *failureCode = 4;
     return false;
   }
-  if (pn532_packetbuffer[7] != 0) { if (failureCode) *failureCode = 5; return false; }
+  if (pn532_packetbuffer[7] != 0) {
+    // Preserve the PN532's actual InDeselect status for host diagnostics.
+    // 0x80 marks a raw device status; the low seven bits are the status byte.
+    if (failureCode) *failureCode = static_cast<uint8_t>(0x80u | (pn532_packetbuffer[7] & 0x7Fu));
+    return false;
+  }
   return true;
 }
 
