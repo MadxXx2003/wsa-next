@@ -2800,13 +2800,19 @@ void PcscNfc::HandleData(const PacketView& packet) {
     if (queued) {
         mApduQueueCondition.notify_one();
     } else if (!frameInterface) {
-        const std::vector<std::uint8_t> failure{0x6F, 0x00};
-        for (auto& fragment : WN::Nfc::Nci::FragmentData(failure, packet.groupOrConnection)) {
-            SendNci(std::move(fragment));
-        }
+        // Queue exhaustion is an RF transport failure, not an APDU response.
+        SendNci(WN::Nfc::Nci::CoreInterfaceErrorNotification(
+            WN::Nfc::Nci::kStatusRfTransmissionError,
+            packet.groupOrConnection));
     } else {
+        const auto failurePayload = WN::Nfc::Nci::FrameDataPayload(
+            std::span<const std::uint8_t>{},
+            WN::Nfc::Nci::kStatusRfTransmissionError);
+        for (auto& fragment : WN::Nfc::Nci::FragmentData(
+                 failurePayload, packet.groupOrConnection, 0x3E))
+            SendNci(std::move(fragment));
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                            "Frame-interface queue full; no fabricated APDU status returned");
+                            "Frame-interface queue full; sent RF_TRANSMISSION_ERROR status");
     }
 }
 
