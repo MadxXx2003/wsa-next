@@ -495,10 +495,14 @@ bool PcscNfc::PollReaderStateLocked(bool& ready, bool pollInventory) {
     {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         profile = mPn532PollProfile;
-        const auto configured = mConfigParameters.find(0x00);
-        if (configured != mConfigParameters.end() && configured->second.size() == 2) {
-            totalDurationMs = static_cast<std::uint16_t>(configured->second[0]) |
-                static_cast<std::uint16_t>(configured->second[1] << 8);
+        if (pollInventory) {
+            totalDurationMs = mEffectiveTotalDurationMs;
+        } else {
+            const auto configured = mConfigParameters.find(0x00);
+            if (configured != mConfigParameters.end() && configured->second.size() == 2) {
+                totalDurationMs = static_cast<std::uint16_t>(configured->second[0]) |
+                    static_cast<std::uint16_t>(configured->second[1] << 8);
+            }
         }
     }
     pollRequest.reserve(4 + profile.size() * 2);
@@ -1438,6 +1442,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     };
                     mRfProtocolMappings.clear();
                     mRfProtocolMappingValid = true;
+                    mEffectiveTotalDurationMs = 1000;
                 }
                 mPendingData.Reset();
             }
@@ -1930,13 +1935,21 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         static_cast<std::uint16_t>(configured->second[1] << 8);
                 }
             }
-            // PN532 InAutoPoll uses a 150 ms inter-type period. Ensure the
-            // configured NCI discovery period can actually visit each type.
-            if (!pollProfile.empty() &&
-                totalDurationMs < pollProfile.size() * 150u) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode,
-                                       WN::Nfc::Nci::kStatusInvalidParam));
-                return;
+            // NCI 1.0 permits the NFCC to extend TOTAL_DURATION when it
+            // cannot cover all configured poll technologies in the requested
+            // period. PN532 InAutoPoll needs about 150 ms per technology.
+            const std::uint32_t minimumDuration =
+                static_cast<std::uint32_t>(pollProfile.size()) * 150u;
+            const std::uint16_t effectiveDurationMs = static_cast<std::uint16_t>(
+                std::max<std::uint32_t>(totalDurationMs, minimumDuration));
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                mEffectiveTotalDurationMs = effectiveDurationMs;
+            }
+            if (effectiveDurationMs != totalDurationMs) {
+                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                    "Extending NCI TOTAL_DURATION from %u to %u ms for %zu PN532 poll technologies",
+                                    totalDurationMs, effectiveDurationMs, pollProfile.size());
             }
             std::size_t knownTargets = 0;
             {
