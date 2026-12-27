@@ -151,6 +151,10 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
                     if (tl >= 2 && atsOffset + tl == raw.size())
                         target.ats.assign(raw.begin() + static_cast<std::ptrdiff_t>(atsOffset + 1), raw.end());
                 }
+            } else if (target.pollType == 0x04) {
+                // Jewel AutoPoll: Tg, two-byte SENS_RES, and six-byte RID_RES.
+                if (raw.size() != 9) return false;
+                target.atqa = {raw[1], raw[2]};
             }
             for (const auto& existing : targets)
                 if (existing.targetNumber == target.targetNumber) return false;
