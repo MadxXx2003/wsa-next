@@ -521,3 +521,5 @@ The NCI 1.0 Table 8 resource fields were also overstated. The static RF connecti
 
 
 - HIDL `close()`/session shutdown now performs a best-effort PN532 `InRelease(Tg=0)` before the bridge is closed. This prevents a target left selected by the previous Android NFC session from contaminating the next open/discovery cycle.
+
+- Poll Frame Sleep coverage includes Type-B targets as well: PN532 InDeselect sends HLTB and InSelect performs the Type-B wake/reselect sequence. Jewel/Type-1 Sleep remains rejected because PN532 UM0701-02 specifies no InDeselect RF action for Jewel.
