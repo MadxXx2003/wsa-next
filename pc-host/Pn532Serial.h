@@ -16,6 +16,8 @@ public:
   uint8_t atqa[2]{};
   uint8_t sak=0;
   std::vector<uint8_t> ats;
+  uint8_t pollType=0;
+  std::vector<uint8_t> rawData;
  };
  bool Open(const std::string& port,std::string& error){
   std::string path=port.rfind("\\\\.\\",0)==0?port:"\\\\.\\"+port;
@@ -119,28 +121,89 @@ private:
  void Process(const Frame& f){
   if(f.type==0x20){
    targets_.clear();
-   if(f.payload.size()<2||f.payload[0]!=2||f.payload[1]>2)return;
+   if(f.payload.size()<2||f.payload[1]>2)return;
+   const uint8_t inventoryVersion=f.payload[0];
    const size_t count=f.payload[1];size_t off=2;
-   for(size_t i=0;i<count;++i){
-    if(off+2>f.payload.size()){targets_.clear();return;}
-    Target target{};target.targetNumber=f.payload[off++];
-    const size_t uidLength=f.payload[off++];
-    if(target.targetNumber==0||target.targetNumber>2||
-       (uidLength==0||uidLength>10)||off+uidLength+4>f.payload.size()){
-     targets_.clear();return;
+   if(inventoryVersion==2){
+    for(size_t i=0;i<count;++i){
+     if(off+2>f.payload.size()){targets_.clear();return;}
+     Target target{};target.targetNumber=f.payload[off++];
+     const size_t uidLength=f.payload[off++];
+     if(target.targetNumber==0||target.targetNumber>2||
+        (uidLength!=4&&uidLength!=7&&uidLength!=10)||off+uidLength+4>f.payload.size()){
+      targets_.clear();return;
+     }
+     target.uid.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(off),
+                       f.payload.begin()+static_cast<std::ptrdiff_t>(off+uidLength));off+=uidLength;
+     target.atqa[0]=f.payload[off++];target.atqa[1]=f.payload[off++];target.sak=f.payload[off++];
+     const size_t atsLength=f.payload[off++];
+     if(atsLength>20||off+atsLength>f.payload.size()){targets_.clear();return;}
+     target.ats.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(off),
+                       f.payload.begin()+static_cast<std::ptrdiff_t>(off+atsLength));off+=atsLength;
+     // Re-encode the complete genuine legacy Type-A metadata into the generic
+     // record shape so a new Windows bridge can still talk to old v2 firmware.
+     target.pollType=(target.sak&0x20)!=0?0x20:0x10;
+     target.rawData={target.targetNumber,target.atqa[0],target.atqa[1],
+                     target.sak,static_cast<uint8_t>(target.uid.size())};
+     target.rawData.insert(target.rawData.end(),target.uid.begin(),target.uid.end());
+     if(!target.ats.empty()){
+      target.rawData.push_back(static_cast<uint8_t>(target.ats.size()+1));
+      target.rawData.insert(target.rawData.end(),target.ats.begin(),target.ats.end());
+     }
+     target.present=true;targets_.push_back(std::move(target));
     }
-    target.uid.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(off),
-                      f.payload.begin()+static_cast<std::ptrdiff_t>(off+uidLength));off+=uidLength;
-    target.atqa[0]=f.payload[off++];target.atqa[1]=f.payload[off++];target.sak=f.payload[off++];
-    const size_t atsLength=f.payload[off++];
-    if(atsLength>20||off+atsLength>f.payload.size()){targets_.clear();return;}
-    target.ats.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(off),
-                      f.payload.begin()+static_cast<std::ptrdiff_t>(off+atsLength));off+=atsLength;
-    target.present=true;targets_.push_back(std::move(target));
+   }else if(inventoryVersion==3){
+    for(size_t i=0;i<count;++i){
+     if(off+3>f.payload.size()){targets_.clear();return;}
+     Target target{};target.targetNumber=f.payload[off++];target.pollType=f.payload[off++];
+     const size_t rawLength=f.payload[off++];
+     if(rawLength==0||rawLength>64||off+rawLength>f.payload.size()||
+        target.targetNumber==0||target.targetNumber>2){targets_.clear();return;}
+     target.rawData.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(off),
+                           f.payload.begin()+static_cast<std::ptrdiff_t>(off+rawLength));
+     off+=rawLength;
+     const uint8_t rawTg=target.rawData[0];
+     if(rawTg!=target.targetNumber){targets_.clear();return;}
+     for(const auto& existing:targets_)
+      if(existing.targetNumber==target.targetNumber){targets_.clear();return;}
+     if(target.pollType==0x23){
+      if(rawLength<14||static_cast<size_t>(14u+target.rawData[13])!=rawLength){targets_.clear();return;}
+     }else if(target.pollType==0x11||target.pollType==0x12){
+      if(rawLength<19||(target.rawData[1]!=18&&target.rawData[1]!=20)||
+         target.rawData[2]!=0x01||static_cast<size_t>(1u+target.rawData[1])!=rawLength){targets_.clear();return;}
+     }else if(target.pollType==0x04&&rawLength!=7){targets_.clear();return;}
+     if(target.pollType==0x10||target.pollType==0x20||target.pollType==0x40){
+      if(rawLength<5){targets_.clear();return;}
+      const size_t uidLength=target.rawData[4];
+      if(5+uidLength>rawLength){targets_.clear();return;}
+      target.atqa[0]=target.rawData[1];target.atqa[1]=target.rawData[2];
+      target.sak=target.rawData[3];
+      target.uid.assign(target.rawData.begin()+5,
+                        target.rawData.begin()+static_cast<std::ptrdiff_t>(5+uidLength));
+      const size_t atsOffset=5+uidLength;
+      if((target.sak&0x20)!=0&&atsOffset<rawLength){
+       const size_t tl=target.rawData[atsOffset];
+       if(tl>=2&&atsOffset+tl==rawLength)
+        target.ats.assign(target.rawData.begin()+static_cast<std::ptrdiff_t>(atsOffset+1),
+                          target.rawData.end());
+      }
+     }else if((target.pollType==0x11||target.pollType==0x12||
+               target.pollType==0x41||target.pollType==0x42)&&rawLength>=11){
+      target.uid.assign(target.rawData.begin()+3,target.rawData.begin()+11);
+     }else if(target.pollType==0x04&&rawLength==7){
+      target.uid.assign(target.rawData.begin()+3,target.rawData.end());
+     }else if(target.pollType==0x23&&rawLength>=14){
+      target.uid.assign(target.rawData.begin()+1,target.rawData.begin()+5);
+     }
+     target.present=true;targets_.push_back(std::move(target));
+    }
+   }else{
+    return;
    }
    if(off!=f.payload.size())targets_.clear();
   }else if(f.type==0x21){targets_.clear();}
  }
+
  HANDLE handle_=INVALID_HANDLE_VALUE;
  std::vector<uint8_t> buffer_;
  std::vector<Target> targets_;

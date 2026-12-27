@@ -112,7 +112,7 @@ private:
     std::atomic_bool mStopApdu{false};
     std::atomic_bool mCardReady{false};
     std::atomic_bool mDiscoveryActive{false};
-    std::atomic_bool mTypeAPollEnabled{false};
+    std::atomic_bool mPollingEnabled{false};
     std::atomic_bool mTargetAnnounced{false};
     std::atomic<std::uint8_t> mTargetSleepingMask{0};
     std::atomic<std::uint8_t> mActivatedTargetId{0};

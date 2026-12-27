@@ -152,19 +152,18 @@ void NciInitializationPackets() {
     const std::vector<std::uint8_t> resetConfig{0x40, 0x00, 0x03, 0x00, 0x10, 0x01};
     CHECK(CoreResetResponse(0x01) == resetConfig);
 
-    // CORE_INIT_RSP has an 18-byte payload with one RF interface. NCI 1.0
-    // uses a fixed four-byte manufacturer-specific information field.
+    // CORE_INIT_RSP advertises Frame and ISO-DEP RF interfaces.
     const std::vector<std::uint8_t> init{
-        0x40, 0x01, 0x12,
-        0x00,                         // status
-        0x00, 0x00, 0x00, 0x00,       // NFCC features
-        0x01, 0x02,                   // one supported RF interface: ISO-DEP
-        0x01,                         // maximum logical connections
-        0x00, 0x00,                   // maximum routing table size
-        0xFF,                         // maximum control packet payload
-        0xFF, 0xFF,                   // maximum large parameter size
-        0x00,                         // manufacturer ID
-        0x00, 0x00, 0x00, 0x00        // fixed manufacturer-specific information
+        0x40, 0x01, 0x13,
+        0x00,
+        0x00, 0x00, 0x00, 0x00,
+        0x02, 0x01, 0x02,
+        0x01,
+        0x00, 0x00,
+        0xFF,
+        0xFF, 0xFF,
+        0x00,
+        0x00, 0x00, 0x00, 0x00
     };
     CHECK(CoreInitResponse() == init);
 
@@ -277,16 +276,10 @@ void NciDiscoveryPackets() {
     CHECK(activation[3] == 2);
     CHECK(activation[4] == kRfInterfaceIsoDep);
 
-    // Non-ISO-DEP NFC-A targets are not dropped or guessed to be Type 2.
-    // They are carried to the DH as protocol-undetermined discovery metadata.
+    // A non-ISO-DEP NFC-A target with SAK 0x00 is classified as Type 2.
     const std::vector<std::uint8_t> shortUid{0x12, 0x34, 0x56, 0x78, 0x9A};
-    const auto undetermined = TypeADiscoveryNotificationForTarget(
-        3, shortUid, atqa, 0x00, kDiscoverNtfLast);
-    CHECK(!undetermined.empty());
-    CHECK(undetermined[3] == 3);
-    CHECK(undetermined[4] == 0x00);
-    CHECK(undetermined[5] == kRfTechModePollA);
-    CHECK(undetermined[9] == shortUid.size());
+    CHECK(TypeADiscoveryNotificationForTarget(
+        3, shortUid, atqa, 0x00, kDiscoverNtfLast).empty());
 
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeADiscoveryNotificationForTarget(
@@ -294,11 +287,81 @@ void NciDiscoveryPackets() {
     const auto nonIsoDep = TypeADiscoveryNotificationForTarget(
         1, uid, atqa, 0x00, kDiscoverNtfLast);
     CHECK(!nonIsoDep.empty());
-    CHECK(nonIsoDep[4] == 0x00);
+    CHECK(nonIsoDep[4] == kProtocolType2Tag);
 
     const std::vector<std::uint8_t> deactivated{0x61, 0x06, 0x02, 0x00, 0x02};
     CHECK(DeactivationNotification(0x00, 0x02) == deactivated);
 }
+void Pn532AutoPollTechnologyDiscovery() {
+    using namespace WN::Nfc::Nci;
+    NativeTarget target{};
+    target.targetNumber = 1;
+    target.pollType = 0x10;
+    target.rawData = {1, 0x00, 0x08, 0x00, 4, 0x11, 0x22, 0x33, 0x44};
+    auto packet = Pn532DiscoveryNotificationForTarget(target, 1, kDiscoverNtfLast);
+    CHECK(!packet.empty());
+    CHECK(packet[4] == kProtocolType2Tag);
+    CHECK(packet[5] == kRfTechModePollA);
+
+    target = {};
+    target.targetNumber = 1;
+    target.pollType = 0x23;
+    target.rawData = {1, 0x50, 0x12, 0x34, 0x56, 0x78,
+                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 1, 0x00};
+    packet = Pn532DiscoveryNotificationForTarget(target, 2, kDiscoverNtfLast);
+    CHECK(!packet.empty());
+    CHECK(packet[4] == kProtocolIsoDep);
+    CHECK(packet[5] == kRfTechModePollB);
+    CHECK(packet[6] == 13);
+    CHECK(packet[7] == 12);
+    CHECK(packet[8] == 0x50); // The NCI SENSB_RES starts at the ATQB, not Tg.
+
+    target = {};
+    target.targetNumber = 1;
+    target.pollType = 0x11;
+    target.rawData = {1, 18, 0x01,
+                      0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,
+                      0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17};
+    packet = Pn532DiscoveryNotificationForTarget(target, 1, kDiscoverNtfLast);
+    CHECK(!packet.empty());
+    CHECK(packet[4] == kProtocolType3Tag);
+    CHECK(packet[5] == kRfTechModePollF);
+    CHECK(packet[6] == 18);
+    CHECK(packet[7] == 1);
+    CHECK(packet[8] == 16);
+
+    target = {};
+    target.targetNumber = 1;
+    target.pollType = 0x04;
+    target.rawData = {1, 0x00, 0x04, 0xA1, 0xB2, 0xC3, 0xD4};
+    packet = Pn532DiscoveryNotificationForTarget(target, 1, kDiscoverNtfLast);
+    CHECK(!packet.empty());
+    CHECK(packet[4] == kProtocolType1Tag);
+    CHECK(packet[5] == kRfTechModePollA);
+    CHECK(packet[6] == 4);
+
+    target = {};
+    target.targetNumber = 1;
+    target.pollType = 0x20;
+    target.rawData = {1, 0x00, 0x08, 0x20, 4, 0x11, 0x22, 0x33, 0x44,
+                      0x02, 0x00};
+    packet = Pn532DiscoveryNotificationForTarget(target, 1, kDiscoverNtfLast);
+    CHECK(!packet.empty());
+    CHECK(packet[4] == kProtocolIsoDep);
+
+    target = {};
+    target.targetNumber = 1;
+    target.pollType = 0x12; // FeliCa 424 kbps with system code present.
+    target.rawData = {1, 20, 0x01,
+                      0x21,0x22,0x23,0x24,0x25,0x26,0x27,0x28,
+                      0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,
+                      0xFE,0x00};
+    packet = Pn532DiscoveryNotificationForTarget(target, 1, kDiscoverNtfLast);
+    CHECK(!packet.empty());
+    CHECK(packet[7] == 2);
+    CHECK(packet[8] == 18);
+}
+
 void NciDataPacketFragmentation() {
     using namespace WN::Nfc::Nci;
     const std::vector<std::uint8_t> firstPayload{0x00, 0xA4, 0x04};
@@ -423,6 +486,7 @@ int main() {
     NciNativeAtsValidation();
     NciDiscoveryPackets();
     NciDynamicDiscoveryBatch();
+    Pn532AutoPollTechnologyDiscovery();
     NciDataPacketFragmentation();
     NciApduReassembly();
     NciApduResponseFragmentation();

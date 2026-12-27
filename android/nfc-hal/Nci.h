@@ -27,11 +27,17 @@ inline constexpr std::uint8_t kRfDiscover = 0x03;
 inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
 inline constexpr std::uint8_t kRfIntfActivated = 0x05;
 inline constexpr std::uint8_t kRfDeactivate = 0x06;
+inline constexpr std::uint8_t kProtocolType1Tag = 0x01;
 inline constexpr std::uint8_t kProtocolType2Tag = 0x02;
+inline constexpr std::uint8_t kProtocolType3Tag = 0x03;
 inline constexpr std::uint8_t kProtocolIsoDep = 0x04;
+inline constexpr std::uint8_t kProtocolNfcDep = 0x05;
+inline constexpr std::uint8_t kProtocolMifare = 0x80;
 inline constexpr std::uint8_t kRfInterfaceFrame = 0x01;
 inline constexpr std::uint8_t kRfInterfaceIsoDep = 0x02;
 inline constexpr std::uint8_t kRfTechModePollA = 0x00;
+inline constexpr std::uint8_t kRfTechModePollB = 0x01;
+inline constexpr std::uint8_t kRfTechModePollF = 0x02;
 inline constexpr std::uint8_t kDiscoverNtfLast = 0x00;
 inline constexpr std::uint8_t kDiscoverNtfLastAbort = 0x01;
 inline constexpr std::uint8_t kDiscoverNtfMore = 0x02;
@@ -41,6 +47,8 @@ inline constexpr std::size_t kMaxReassembledApdu = 65535;
 
 struct NativeTarget {
     std::uint8_t targetNumber = 0;  // PN532 Tg value, used for InDataExchange.
+    std::uint8_t pollType = 0;      // InAutoPoll resolved target type; zero for legacy records.
+    std::vector<std::uint8_t> rawData; // Original AutoPollTargetData, retained for HAL policy.
     std::vector<std::uint8_t> uid;
     std::array<std::uint8_t, 2> atqa{};
     std::uint8_t sak = 0;
@@ -152,13 +160,13 @@ inline std::vector<std::uint8_t> CoreResetResponse(std::uint8_t configStatus = 0
 }
 
 inline std::vector<std::uint8_t> CoreInitResponse() {
-    // NCI 1.0 CORE_INIT_RSP has a fixed four-byte manufacturer-specific
-    // information field (it is not a length-prefixed variable field). With one
-    // advertised RF interface, the complete payload is 18 bytes.
-    constexpr std::array<std::uint8_t, 18> payload{
+    // Frame RF interface is needed for T1T/T2T/T3T discovery; ISO-DEP
+    // remains advertised for the existing Type-A APDU path.
+    constexpr std::array<std::uint8_t, 19> payload{
         0x00,                         // status
         0x00, 0x00, 0x00, 0x00,       // NFCC features (no optional features)
-        0x01,                         // number of supported RF interfaces
+        0x02,                         // number of supported RF interfaces
+        kRfInterfaceFrame,            // Frame
         kRfInterfaceIsoDep,           // ISO-DEP
         0x01,                         // maximum logical connections
         0x00, 0x00,                   // no listen-mode routing table
@@ -207,7 +215,10 @@ inline bool IsValidAtsResponseParameters(
 }
 
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
+    // The implemented APDU path remains Type-A ISO-DEP only. Type-B ISO-DEP
+    // is still advertised from genuine metadata but rejected at HAL selection.
     return (target.targetNumber == 1 || target.targetNumber == 2) &&
+           (target.pollType == 0 || target.pollType == 0x20) &&
            IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0 &&
            IsValidAtsResponseParameters(target.ats);
 }
@@ -217,13 +228,11 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
     std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
     std::uint8_t notificationType) {
-    if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10 ||
+    if (discoveryId == 0 || !IsValidNfcId1Length(nfcid1.size()) ||
         notificationType > kDiscoverNtfMore) return {};
-    // Protocol 0x00 is deliberately retained as an undetermined NFC-A target.
-    // The discovery layer must not guess Type 2 or discard a technology it cannot activate.
     if (protocol == kProtocolIsoDep && (sak & 0x20) == 0) return {};
-    if (protocol == kProtocolType2Tag && (sak & 0x20) != 0) return {};
-    if (protocol != 0x00 && protocol != kProtocolIsoDep && protocol != kProtocolType2Tag) return {};
+    if (protocol != kProtocolIsoDep && protocol != kProtocolType2Tag &&
+        protocol != kProtocolMifare && protocol != kProtocolNfcDep) return {};
     const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
     std::vector<std::uint8_t> payload{
         discoveryId, protocol, kRfTechModePollA, techParamsLength,
@@ -241,8 +250,114 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
     std::uint8_t notificationType) {
     return TypeADiscoveryNotificationForProtocol(
-        discoveryId, (sak & 0x20) != 0 ? kProtocolIsoDep : 0x00,
+        discoveryId, (sak & 0x20) != 0 ? kProtocolIsoDep :
+            sak == 0x00 ? kProtocolType2Tag : kProtocolMifare,
         nfcid1, atqa, sak, notificationType);
+}
+
+
+inline std::vector<std::uint8_t> Type1DiscoveryNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t, 2> sensRes,
+    std::uint8_t notificationType) {
+    if (discoveryId == 0 || notificationType > kDiscoverNtfMore) return {};
+    // Jewel ID remains in NativeTarget::rawData; NCI Poll-A Type-1 parameters
+    // have no NFCID1 or SEL_RES field.
+    const std::array<std::uint8_t, 4> techParams{
+        sensRes[0], sensRes[1], 0x00, 0x00
+    };
+    std::vector<std::uint8_t> payload{
+        discoveryId, kProtocolType1Tag, kRfTechModePollA,
+        static_cast<std::uint8_t>(techParams.size())
+    };
+    payload.insert(payload.end(), techParams.begin(), techParams.end());
+    payload.push_back(notificationType);
+    return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+}
+
+inline std::vector<std::uint8_t> TypeBDiscoveryNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> sensbResponse,
+    std::uint8_t notificationType) {
+    if (discoveryId == 0 || (sensbResponse.size() != 11 && sensbResponse.size() != 12) ||
+        notificationType > kDiscoverNtfMore) return {};
+    std::vector<std::uint8_t> payload{
+        discoveryId, kProtocolIsoDep, kRfTechModePollB,
+        static_cast<std::uint8_t>(1 + sensbResponse.size()),
+        static_cast<std::uint8_t>(sensbResponse.size())
+    };
+    payload.insert(payload.end(), sensbResponse.begin(), sensbResponse.end());
+    payload.push_back(notificationType);
+    return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+}
+
+inline std::vector<std::uint8_t> TypeFDiscoveryNotificationForTarget(
+    std::uint8_t discoveryId, std::uint8_t bitRate,
+    std::span<const std::uint8_t> sensfResponse, std::uint8_t protocol,
+    std::uint8_t notificationType) {
+    if (discoveryId == 0 || (bitRate != 1 && bitRate != 2) ||
+        (sensfResponse.size() != 16 && sensfResponse.size() != 18) ||
+        (protocol != kProtocolType3Tag && protocol != kProtocolNfcDep) ||
+        notificationType > kDiscoverNtfMore) return {};
+    std::vector<std::uint8_t> payload{
+        discoveryId, protocol, kRfTechModePollF,
+        static_cast<std::uint8_t>(2 + sensfResponse.size()),
+        bitRate, static_cast<std::uint8_t>(sensfResponse.size())
+    };
+    payload.insert(payload.end(), sensfResponse.begin(), sensfResponse.end());
+    payload.push_back(notificationType);
+    return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+}
+
+inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
+    const NativeTarget& target, std::uint8_t discoveryId,
+    std::uint8_t notificationType) {
+    const std::span<const std::uint8_t> raw(target.rawData.data(), target.rawData.size());
+    if (discoveryId == 0 || raw.empty()) return {};
+
+    if (target.pollType == 0x10 || target.pollType == 0x20) {
+        if (raw.size() < 5 || raw[0] != target.targetNumber) return {};
+        const std::size_t uidLength = raw[4];
+        if (uidLength > raw.size() - 5) return {};
+        const auto uid = raw.subspan(5, uidLength);
+        const std::array<std::uint8_t, 2> atqa{raw[1], raw[2]};
+        const std::uint8_t sak = raw[3];
+        const std::uint8_t protocol = target.pollType == 0x20 ? kProtocolIsoDep :
+            sak == 0x00 ? kProtocolType2Tag : kProtocolMifare;
+        return TypeADiscoveryNotificationForProtocol(
+            discoveryId, protocol, uid, atqa, sak, notificationType);
+    }
+
+    if (target.pollType == 0x23) {
+        // AutoPoll Type-B record: Tg, 12-byte ATQB, ATTRIB_RES length, ATTRIB_RES.
+        if (raw.size() < 14 || raw[0] != target.targetNumber ||
+            static_cast<std::size_t>(14 + raw[13]) != raw.size()) return {};
+        return TypeBDiscoveryNotificationForTarget(
+            discoveryId, raw.subspan(1, 12), notificationType);
+    }
+
+    if (target.pollType == 0x11 || target.pollType == 0x12) {
+        // POL_RES length is 18/20; AutoPollTargetData contains Tg, length,
+        // response code, then the 16/18-byte SENSF_RES body (plus ATR_RES for DEP).
+        if (raw.size() < 19 || raw[0] != target.targetNumber ||
+            (raw[1] != 18 && raw[1] != 20) || raw[2] != 0x01) return {};
+        const std::size_t pollResponseLength = raw[1];
+        const std::size_t baseLength = 1 + pollResponseLength;
+        if (baseLength > raw.size() ||
+            baseLength != raw.size()) return {};
+        const std::uint8_t bitRate =
+            target.pollType == 0x12 ? 2 : 1;
+        const std::uint8_t protocol =
+            kProtocolType3Tag;
+        return TypeFDiscoveryNotificationForTarget(
+            discoveryId, bitRate, raw.subspan(3, pollResponseLength - 2),
+            protocol, notificationType);
+    }
+
+    if (target.pollType == 0x04) {
+        if (raw.size() != 7 || raw[0] != target.targetNumber) return {};
+        const std::array<std::uint8_t, 2> sensRes{raw[1], raw[2]};
+        return Type1DiscoveryNotificationForTarget(discoveryId, sensRes, notificationType);
+    }
+    return {};
 }
 
 inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(

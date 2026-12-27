@@ -129,25 +129,25 @@ std::vector<std::uint8_t> State(Pn532Serial& reader) {
     reader.Pump();
     const auto& targets = reader.CurrentTargets();
     const bool anyIsoDep = std::any_of(targets.begin(), targets.end(),
-        [](const Pn532Serial::Target& target) { return target.present && (target.sak & 0x20) != 0; });
+        [](const Pn532Serial::Target& target) {
+            return target.present && target.pollType == 0x20 && (target.sak & 0x20) != 0;
+        });
     std::vector<std::uint8_t> payload{
         static_cast<std::uint8_t>(targets.empty() ? 0 : 1),
         static_cast<std::uint8_t>(anyIsoDep ? 2 : 0),
         0x00, 0x00,
-        0x02,
+        0x03,
         static_cast<std::uint8_t>(targets.size())
     };
     for (const auto& target : targets) {
         payload.push_back(target.targetNumber);
-        payload.push_back(static_cast<std::uint8_t>(target.uid.size()));
-        payload.insert(payload.end(), target.uid.begin(), target.uid.end());
-        payload.push_back(target.atqa[0]); payload.push_back(target.atqa[1]);
-        payload.push_back(target.sak);
-        payload.push_back(static_cast<std::uint8_t>(target.ats.size()));
-        payload.insert(payload.end(), target.ats.begin(), target.ats.end());
+        payload.push_back(target.pollType);
+        payload.push_back(static_cast<std::uint8_t>(target.rawData.size()));
+        payload.insert(payload.end(), target.rawData.begin(), target.rawData.end());
     }
     return payload;
 }
+
 void Refresh(std::unique_ptr<Connection>& card, LONG& error, std::uint64_t id, const char* reason) {
     const auto start = GetTickCount64();
     Log("PCSC", id, "reader scan begin reason=%s", reason);

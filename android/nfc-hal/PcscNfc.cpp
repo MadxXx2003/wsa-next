@@ -83,7 +83,7 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
     std::size_t off = base + 1;
     if (version == 1) {
         const std::size_t uidLength = frame.payload[off++];
-        if (uidLength == 0 || uidLength > 10 || off + uidLength + 4 > frame.payload.size()) return false;
+        if (!IsValidNfcId1Length(uidLength) || off + uidLength + 4 > frame.payload.size()) return false;
         WN::Nfc::Nci::NativeTarget target{};
         target.targetNumber = 1;
         target.uid.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
@@ -105,7 +105,7 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
             target.targetNumber = frame.payload[off++];
             const std::size_t uidLength = frame.payload[off++];
             if ((target.targetNumber != 1 && target.targetNumber != 2) ||
-                uidLength == 0 || uidLength > 10 || off + uidLength + 4 > frame.payload.size()) return false;
+                !IsValidNfcId1Length(uidLength) || off + uidLength + 4 > frame.payload.size()) return false;
             for (const auto& existing : targets)
                 if (existing.targetNumber == target.targetNumber) return false;
             target.uid.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
@@ -119,6 +119,41 @@ bool DecodeReaderState(const Frame& frame, bool& ready,
             target.ats.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
                               frame.payload.begin() + static_cast<std::ptrdiff_t>(off + atsLength));
             off += atsLength;
+            targets.push_back(std::move(target));
+        }
+        if (off != frame.payload.size()) return false;
+    } else if (version == 3) {
+        const std::size_t count = frame.payload[off++];
+        if (count > 2) return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (off + 3 > frame.payload.size()) return false;
+            WN::Nfc::Nci::NativeTarget target{};
+            target.targetNumber = frame.payload[off++];
+            target.pollType = frame.payload[off++];
+            const std::size_t rawLength = frame.payload[off++];
+            if ((target.targetNumber != 1 && target.targetNumber != 2) ||
+                rawLength == 0 || rawLength > 64 || off + rawLength > frame.payload.size()) return false;
+            target.rawData.assign(frame.payload.begin() + static_cast<std::ptrdiff_t>(off),
+                                  frame.payload.begin() + static_cast<std::ptrdiff_t>(off + rawLength));
+            off += rawLength;
+            const auto& raw = target.rawData;
+            const std::uint8_t rawTg = raw[0];
+            if (rawTg != target.targetNumber) return false;
+            if (target.pollType == 0x10 || target.pollType == 0x20 || target.pollType == 0x40) {
+                if (raw.size() < 5 || raw[4] == 0 || 5u + raw[4] > raw.size()) return false;
+                target.atqa = {raw[1], raw[2]};
+                target.sak = raw[3];
+                const std::size_t uidLength = raw[4];
+                target.uid.assign(raw.begin() + 5, raw.begin() + static_cast<std::ptrdiff_t>(5 + uidLength));
+                const std::size_t atsOffset = 5 + uidLength;
+                if ((target.sak & 0x20) != 0 && atsOffset < raw.size()) {
+                    const std::size_t tl = raw[atsOffset];
+                    if (tl >= 2 && atsOffset + tl == raw.size())
+                        target.ats.assign(raw.begin() + static_cast<std::ptrdiff_t>(atsOffset + 1), raw.end());
+                }
+            }
+            for (const auto& existing : targets)
+                if (existing.targetNumber == target.targetNumber) return false;
             targets.push_back(std::move(target));
         }
         if (off != frame.payload.size()) return false;
@@ -617,7 +652,7 @@ void PcscNfc::PollLoop() {
             }
         }
 
-        const bool discovery = mDiscoveryActive.load() && mTypeAPollEnabled.load() &&
+        const bool discovery = mDiscoveryActive.load() && mPollingEnabled.load() &&
                               !mTargetAnnounced.load() && !mActivated.load();
         if (bridgeConnected && now >= nextReaderPoll) {
             bool observedPresent = false;
@@ -660,7 +695,8 @@ void PcscNfc::PollLoop() {
                     if (left.size() != right.size()) return false;
                     for (std::size_t i = 0; i < left.size(); ++i) {
                         const auto& a = left[i]; const auto& b = right[i];
-                        if (a.targetNumber != b.targetNumber || a.uid != b.uid ||
+                        if (a.targetNumber != b.targetNumber || a.pollType != b.pollType ||
+                            a.rawData != b.rawData || a.uid != b.uid ||
                             a.atqa != b.atqa || a.sak != b.sak || a.ats != b.ats) return false;
                     }
                     return true;
@@ -726,26 +762,34 @@ void PcscNfc::PollLoop() {
                             std::lock_guard<std::mutex> stateLock(mStateMutex);
                             mAdvertisedTargets = physicalTargets;
                         }
+                        std::vector<std::pair<std::size_t, std::vector<std::uint8_t>>> notifications;
+                        notifications.reserve(physicalTargets.size());
                         for (std::size_t i = 0; i < physicalTargets.size(); ++i) {
                             const auto& target = physicalTargets[i];
                             const std::uint8_t discoveryId = static_cast<std::uint8_t>(i + 1);
-                            const std::uint8_t notificationType =
-                                (i + 1 == physicalTargets.size())
-                                    ? WN::Nfc::Nci::kDiscoverNtfLast
-                                    : WN::Nfc::Nci::kDiscoverNtfMore;
-                            auto notification = WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
-                                discoveryId, target.uid, target.atqa, target.sak, notificationType);
+                            auto notification = WN::Nfc::Nci::Pn532DiscoveryNotificationForTarget(
+                                target, discoveryId, WN::Nfc::Nci::kDiscoverNtfMore);
                             if (notification.empty()) {
-                                encodingOk = false;
-                                break;
+                                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                                    "PN532 target retained for HAL policy but has no NCI encoder: Tg=%u pollType=0x%02X raw=%zu bytes",
+                                                    target.targetNumber, target.pollType, target.rawData.size());
+                                continue;
                             }
-                            SendNci(std::move(notification));
-                            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                                "NCI discovery result %zu/%zu: NCI_id=%u PN532_Tg=%u protocol=0x%02X UID=%s ATS=%zu",
-                                                i + 1, physicalTargets.size(), discoveryId,
-                                                target.targetNumber,
-                                                (target.sak & 0x20) ? WN::Nfc::Nci::kProtocolIsoDep : 0,
-                                                FormatBytes(target.uid).c_str(), target.ats.size());
+                            notifications.emplace_back(i, std::move(notification));
+                        }
+                        if (notifications.empty()) {
+                            encodingOk = false;
+                        } else {
+                            notifications.back().second.back() = WN::Nfc::Nci::kDiscoverNtfLast;
+                            for (auto& entry : notifications) {
+                                const std::size_t i = entry.first;
+                                const auto& target = physicalTargets[i];
+                                SendNci(std::move(entry.second));
+                                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                                    "NCI discovery result: NCI_id=%zu PN532_Tg=%u pollType=0x%02X raw=%zu bytes",
+                                                    i + 1, target.targetNumber, target.pollType,
+                                                    target.rawData.size());
+                            }
                         }
                     }
                     if (!encodingOk) {
@@ -838,7 +882,7 @@ bool PcscNfc::StopSession(bool notifyClient) {
     }
     mApduQueueCondition.notify_all();
     mDiscoveryActive = false;
-    mTypeAPollEnabled = false;
+    mPollingEnabled = false;
     mTargetAnnounced = false;
     mTargetSleepingMask = 0;
 
@@ -972,7 +1016,7 @@ NfcStatus PcscNfc::OpenSession(
             mPendingData.Reset();
         }
         mDiscoveryActive = false;
-        mTypeAPollEnabled = false;
+        mPollingEnabled = false;
         mTargetAnnounced = false;
         mTargetSleepingMask = 0;
         mActivatedTargetId = 0;
@@ -1029,7 +1073,7 @@ NfcStatus PcscNfc::OpenSession(
         mPendingData.Reset();
     }
     mDiscoveryActive = false;
-    mTypeAPollEnabled = false;
+    mPollingEnabled = false;
     mTargetAnnounced = false;
     mTargetSleepingMask = 0;
     mActivatedTargetId = 0;
@@ -1232,7 +1276,7 @@ android::hardware::Return<NfcStatus> PcscNfc::powerCycle() {
     // A virtual power cycle resets NFCC protocol state, not the physical PN532.
     // The framework will issue CORE_RESET/CORE_INIT again.
     mDiscoveryActive = false;
-    mTypeAPollEnabled = false;
+    mPollingEnabled = false;
     mTargetAnnounced = false;
     mTargetSleepingMask = 0;
     mActivatedTargetId = 0;
@@ -1274,7 +1318,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             const bool resetConfig = packet.payload[0] == 0x01;
             mDiscoveryActive = false;
-            mTypeAPollEnabled = false;
+            mPollingEnabled = false;
             mTargetAnnounced = false;
             mTargetSleepingMask = 0;
             mActivatedTargetId = 0;
@@ -1425,9 +1469,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kRfT3tPolling: {
-            // The virtual controller does not implement NFC-F/T3T. Accept the
-            // polling configuration as an empty capability so NFC-A discovery
-            // can proceed without inventing a Type-F target.
+            // PN532 AutoPoll performs real FeliCa discovery. This NCI command's
+            // identifier list is accepted for compatibility; only actual AutoPoll
+            // response bytes are used to create a Type-F target.
             if (packet.payload.size() != 4) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
@@ -1490,10 +1534,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-            bool typeAPollRequested = false;
+            bool pollRequested = false;
             for (std::size_t i = 0, offset = 1; i < count; ++i, offset += 2) {
-                if (packet.payload[offset] == kRfTechModePollA &&
-                    packet.payload[offset + 1] != 0x00) typeAPollRequested = true;
+                const std::uint8_t mode = packet.payload[offset];
+                if ((mode == WN::Nfc::Nci::kRfTechModePollA ||
+                     mode == WN::Nfc::Nci::kRfTechModePollB ||
+                     mode == WN::Nfc::Nci::kRfTechModePollF) &&
+                    packet.payload[offset + 1] != 0x00) pollRequested = true;
             }
             std::size_t knownTargets = 0;
             {
@@ -1501,8 +1548,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 knownTargets = mTargets.size();
             }
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF_DISCOVER_CMD: configured_entries=%zu typeA_poll=%u active=%u last_physical_inventory=%zu",
-                                count, typeAPollRequested ? 1u : 0u,
+                                "RF_DISCOVER_CMD: configured_entries=%zu poll_requested=%u active=%u last_physical_inventory=%zu",
+                                count, pollRequested ? 1u : 0u,
                                 mDiscoveryActive.load() ? 1u : 0u, knownTargets);
             if (mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA0));
@@ -1518,10 +1565,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
                 mAdvertisedTargets.clear();
             }
-            mTypeAPollEnabled = typeAPollRequested;
+            mPollingEnabled = pollRequested;
             mDiscoveryActive = true;
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF discovery started; waiting for PN532 inventory (0..2 hardware targets; only valid ISO-DEP endpoints are exposed)");
+                                "RF discovery started; waiting for PN532 inventory (0..2 hardware targets; all AutoPoll technologies are retained for HAL policy)");
             return;
         }
         case kRfDiscoverSelect: {
