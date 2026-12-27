@@ -110,6 +110,7 @@ private:
     std::vector<WN::Nfc::Nci::NativeTarget> mAdvertisedTargets;
     std::vector<WN::Nfc::Nci::RfProtocolMapping> mRfProtocolMappings;
     bool mRfProtocolMappingValid = true;
+    std::uint16_t mEffectiveTotalDurationMs = 1000;
     std::vector<std::pair<std::uint8_t, std::uint8_t>> mPn532PollProfile; // PN532 type, NCI discovery frequency.  // RF_DISCOVER_MAP_CMD state.  // ISO-DEP endpoints in current NCI batch.
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
