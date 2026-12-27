@@ -1977,8 +1977,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             std::vector<std::uint8_t> segment;
             for (std::size_t i = 0; i < count; ++i) {
                 if (offset + 2 > packet.payload.size()) {
-                    std::lock_guard<std::mutex> lock(mStateMutex);
-                    mListenRoutingTable.clear(); mPendingListenRoutingTable.clear();
+                    { std::lock_guard<std::mutex> lock(mStateMutex);
+                      mListenRoutingTable.clear(); mPendingListenRoutingTable.clear(); }
                     SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02)); return;
                 }
                 const std::uint8_t type = packet.payload[offset++];
@@ -1992,8 +1992,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     ((type == 0x00 || type == 0x01) && length == 3) ||
                     (type == 0x02 && length >= 7 && length <= 18);
                 if (!validLength || packet.payload[offset] != 0x00) {
-                    std::lock_guard<std::mutex> lock(mStateMutex);
-                    mListenRoutingTable.clear(); mPendingListenRoutingTable.clear();
+                    { std::lock_guard<std::mutex> lock(mStateMutex);
+                      mListenRoutingTable.clear(); mPendingListenRoutingTable.clear(); }
                     SendNci(StatusResponse(kRfGroup, packet.opcode,
                                            WN::Nfc::Nci::kStatusRejected)); return;
                 }
@@ -2005,8 +2005,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 offset += length;
             }
             if (offset != packet.payload.size()) {
-                std::lock_guard<std::mutex> lock(mStateMutex);
-                mListenRoutingTable.clear(); mPendingListenRoutingTable.clear();
+                { std::lock_guard<std::mutex> lock(mStateMutex);
+                  mListenRoutingTable.clear(); mPendingListenRoutingTable.clear(); }
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02)); return;
             }
             std::uint8_t status = WN::Nfc::Nci::kStatusOk;
