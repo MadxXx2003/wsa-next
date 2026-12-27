@@ -549,7 +549,7 @@ inline std::vector<std::uint8_t> TypeAFrameActivatedNotificationForTarget(
     const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
     std::vector<std::uint8_t> payload{
         discoveryId, kRfInterfaceFrame, kProtocolType2Tag,
-        kRfTechModePollA, kMaxDataPacketPayload, 0x01,
+        kRfTechModePollA, 0x3E, 0x01, // PN532 bridge carries up to 62 raw frame bytes.
         techParamsLength,
         atqa[0], atqa[1], static_cast<std::uint8_t>(nfcid1.size())
     };
