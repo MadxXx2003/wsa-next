@@ -90,10 +90,26 @@ bool ValidApplication() {
     return ValidVectorTable(flashEnd, imageSize) &&
            FlashCrc(kAppAddress, imageSize) == imageCrc;
 }
+// This trampoline must not have a compiler-generated prologue/epilogue.
+// Once MSP is changed, no ordinary C++ code may run on the updater's stack.
+__attribute__((naked, noreturn)) void BranchToApplication(uint32_t stack,
+                                                          uint32_t reset) {
+    __asm volatile(
+        "msr msp, r0\\n"
+        "cpsie i\\n"
+        "bx r1\\n"
+    );
+}
+
 void JumpToApplication() {
     if (!ValidApplication()) return;
+
     const uint32_t stack = *reinterpret_cast<volatile const uint32_t*>(kAppAddress);
     const uint32_t reset = *reinterpret_cast<volatile const uint32_t*>(kAppAddress + 4u);
+
+    // Recreate the relevant reset-state handoff: stop the updater tick,
+    // mask and clear every external interrupt, clear pending SysTick/PendSV,
+    // and point exception vectors at the application before branching.
     __disable_irq();
     SysTick->CTRL = 0;
     SysTick->LOAD = 0;
@@ -102,14 +118,19 @@ void JumpToApplication() {
         NVIC->ICER[i] = 0xFFFFFFFFu;
         NVIC->ICPR[i] = 0xFFFFFFFFu;
     }
+    SCB->ICSR = (1u << 25) | (1u << 27); // PENDSTCLR | PENDSVCLR
     SCB->VTOR = kAppAddress;
-    __set_MSP(stack);
-    // The application is entered without a hardware reset. Restore the
-    // reset-state global interrupt mask or USB/Cortex-M interrupt handlers
-    // (and other application IRQs) will remain disabled after the handoff.
-    __enable_irq();
-    reinterpret_cast<void (*)()>(reset)();
-    for (;;) {}
+    __set_BASEPRI(0);
+    __set_FAULTMASK(0);
+    __set_CONTROL(0); // Privileged Thread mode using MSP, as after reset.
+    __DSB();
+    __ISB();
+
+    // External IRQs remain disabled until the application configures them.
+    // The tiny assembly trampoline restores the reset-state PRIMASK and
+    // branches directly to the validated Thumb reset vector without using
+    // the updater's stack after loading the application's MSP.
+    BranchToApplication(stack, reset);
 }
 bool WaitFlash() {
     const uint32_t started = millis();
@@ -176,7 +197,7 @@ bool WriteValidityRecord(uint32_t flashEnd, uint32_t imageSize, uint32_t imageCr
     WriteLe32(record + 12, Crc32(record, 12));
     return ProgramBytes(flashEnd - kMetadataBytes, record, sizeof(record));
 }
-void ClearUpdateRequest() { WsaClearUpdateRequest(); }
+bool ClearUpdateRequest() { return WsaClearUpdateRequest(); }
 
 bool WaitForUpdateHeader(uint8_t* header) {
     static constexpr uint8_t magic[4] = {'F','W','U','1'};
@@ -203,7 +224,13 @@ bool ReceiveAndInstall() {
     const uint32_t imageSize = ReadLe32(header + 4);
     const uint32_t expectedCrc = ReadLe32(header + 8);
     const uint32_t flashEnd = 0x08000000u + FlashBytes();
-    if (imageSize < 8u || imageSize > flashEnd - kAppAddress ||
+    // The final flash page belongs exclusively to the WSA1 validity record.
+    // Never let a host image cross into that reserved metadata page.
+    if (flashEnd < kAppAddress + kMetadataBytes) {
+        Reply("ERRS"); return false;
+    }
+    const uint32_t appEnd = flashEnd - kMetadataBytes;
+    if (imageSize < 8u || imageSize > appEnd - kAppAddress ||
         (imageSize & 1u) != 0) {
         Reply("ERRS"); return false;
     }
@@ -260,7 +287,11 @@ bool ReceiveAndInstall() {
     if (!ValidApplication()) {
         Reply("ERRV"); return false;
     }
-    ClearUpdateRequest();
+    // Keep the updater request asserted if the marker cannot be cleared.
+    // This is safer than ACKing an update that would immediately re-enter here.
+    if (!ClearUpdateRequest()) {
+        Reply("ERRM"); return false;
+    }
     Reply("OKAY");
     delay(250);
     NVIC_SystemReset();
@@ -269,10 +300,21 @@ bool ReceiveAndInstall() {
 }
 
 void setup() {
-    if (!WsaUpdateRequested() && ValidApplication()) JumpToApplication();
+    const bool updateRequested = WsaUpdateRequested();
+    const bool applicationValid = ValidApplication();
+    if (!updateRequested && applicationValid) JumpToApplication();
+
     Serial.begin(115200);
     const uint32_t started = millis();
     while (!Serial && static_cast<uint32_t>(millis() - started) < 12000u) delay(10);
+
+    // Fixed-width diagnostic record (three 4-byte words) is deliberately
+    // aligned with the host's UPD1 scanner, which ignores unknown 4-byte words.
+    // It distinguishes a missing backup marker from an invalid application.
+    uint8_t diagnostic[12] = {'D','B','G','1'};
+    WriteLe32(diagnostic + 4, updateRequested ? 1u : 0u);
+    WriteLe32(diagnostic + 8, applicationValid ? 1u : 0u);
+    WriteBytes(diagnostic, sizeof(diagnostic));
 }
 void loop() {
     // Advertise updater readiness before examining RX. Even if USB CDC has
