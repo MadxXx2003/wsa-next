@@ -89,6 +89,9 @@ void Handle(const Pn532Wire::Frame&f){
    pn532.resetPollSchedule();
   }
   if(enable&&(!pollEnabled||profileChanged)){
+   // Every new NCI discovery run starts at its first discovery period,
+   // even when the requested profile is identical to the previous run.
+   pn532.resetPollSchedule();
    if(targetsPresent)SendLost();
    targetsPresent=false;lastTargets={};missedPolls=0;pollEnabled=true;nextPollAt=millis();
   }else if(!enable){pollEnabled=false;}
