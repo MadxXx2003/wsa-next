@@ -748,8 +748,10 @@ bool PcscNfc::ExchangeNfcDep(std::span<const std::uint8_t> data,
 }
 
 bool PcscNfc::ControlTarget(std::uint8_t targetNumber, std::uint8_t operation) {
-    if (targetNumber == 0 || targetNumber > 2 || operation > 4) return false;
-    bool knownTarget = targetNumber == mActivePn532TargetNumber.load();
+    if (targetNumber > 2 || (targetNumber == 0 && operation != 0) ||
+        operation > 4) return false;
+    bool knownTarget = targetNumber == 0 ||
+        targetNumber == mActivePn532TargetNumber.load();
     if (operation == 4 || operation == 0 || operation == 3) {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         const bool advertised = std::any_of(mAdvertisedTargets.begin(), mAdvertisedTargets.end(),
@@ -1608,12 +1610,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         targetsToRelease.push_back(target.targetNumber);
                 }
             }
-            for (const auto targetNumber : targetsToRelease) {
-                if (!ControlTarget(targetNumber, 0)) {
-                    __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                        "CORE_RESET: PN532 InRelease failed for retained Tg=%u",
-                                        targetNumber);
-                }
+            if (!targetsToRelease.empty() && !ControlTarget(0, 0)) {
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "CORE_RESET: PN532 InRelease(all) failed for %zu retained target(s)",
+                                    targetsToRelease.size());
             }
 
             mDiscoveryActive = false;
@@ -2447,8 +2447,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     retained = mAdvertisedTargets;
                 }
-                for (const auto& target : retained)
-                    (void)ControlTarget(target.targetNumber, 0);
+                if (!retained.empty() && !ControlTarget(0, 0))
+                    __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                        "RF_DEACTIVATE while waiting for host selection: InRelease(all) failed");
                 SendNci(StatusResponse(kRfGroup, packet.opcode));
                 mDiscoveryActive = false;
                 mPollingEnabled = false;
