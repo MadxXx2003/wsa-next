@@ -788,6 +788,7 @@ void PcscNfc::PollLoop() {
                 if (announced && !sameInventory(previousInventory, physicalTargets)) {
                     const bool wasActivated = mActivated.exchange(false);
                     mActiveRfInterface = 0;
+                    mActiveProtocol = 0;
                     const auto oldId = mActivatedTargetId.exchange(0);
                     mActivePn532TargetNumber = 0;
                     mTargetAnnounced = false;
@@ -851,6 +852,7 @@ void PcscNfc::PollLoop() {
                 } else if (discovery && physicalTargets.empty() && mTargetAnnounced.exchange(false)) {
                     const bool wasActivated = mActivated.exchange(false);
                     mActiveRfInterface = 0;
+                    mActiveProtocol = 0;
                     mActivatedTargetId = 0;
                     mActivePn532TargetNumber = 0;
                     mTargetSleepingMask = 0;
@@ -869,6 +871,7 @@ void PcscNfc::PollLoop() {
         } else if (!bridgeConnected && mTargetAnnounced.exchange(false)) {
             const bool wasActivated = mActivated.exchange(false);
             mActiveRfInterface = 0;
+            mActiveProtocol = 0;
             mTargetSleepingMask = 0;
             mActivatedTargetId = 0;
             mActivePn532TargetNumber = 0;
@@ -940,6 +943,7 @@ bool PcscNfc::StopSession(bool notifyClient) {
     mActivatedTargetId = 0;
     mActivated = false;
     mActiveRfInterface = 0;
+    mActiveProtocol = 0;
     InvalidateApduSession();
 
     // Close/shutdown the transport before joining workers. Bounded receives let
@@ -1073,6 +1077,7 @@ NfcStatus PcscNfc::OpenSession(
         mActivatedTargetId = 0;
         mActivated = false;
     mActiveRfInterface = 0;
+    mActiveProtocol = 0;
         InvalidateApduSession();
         {
             std::lock_guard<std::mutex> lock(mNciQueueMutex);
@@ -1131,6 +1136,7 @@ NfcStatus PcscNfc::OpenSession(
     mActivatedTargetId = 0;
     mActivated = false;
     mActiveRfInterface = 0;
+    mActiveProtocol = 0;
     mPollThread = std::thread(&PcscNfc::PollLoop, this);
     mNciThread = std::thread(&PcscNfc::NciLoop, this);
     mApduThread = std::thread(&PcscNfc::ApduLoop, this);
@@ -1335,6 +1341,7 @@ android::hardware::Return<NfcStatus> PcscNfc::powerCycle() {
     mActivatedTargetId = 0;
     mActivated = false;
     mActiveRfInterface = 0;
+    mActiveProtocol = 0;
     if (!SendEventAsync(callback, callback11, NfcEvent::OPEN_CPLT, NfcStatus::OK)) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                             "powerCycle failed: could not dispatch asynchronous OPEN_CPLT");
@@ -1378,6 +1385,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             mActivatedTargetId = 0;
             mActivated = false;
     mActiveRfInterface = 0;
+    mActiveProtocol = 0;
             if (resetConfig) {
                 mConfigParameters = {
                     {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
@@ -1690,6 +1698,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             mActivePn532TargetNumber = 0;
             mActivated = false;
     mActiveRfInterface = 0;
+    mActiveProtocol = 0;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
                 mAdvertisedTargets.clear();
@@ -1858,6 +1867,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             const bool wasActivated = mActivated.exchange(false);
             mActiveRfInterface = 0;
+            mActiveProtocol = 0;
             (void)mActivatedTargetId.exchange(0);
             (void)mActivePn532TargetNumber.exchange(0);
             SendNci(StatusResponse(kRfGroup, packet.opcode));
