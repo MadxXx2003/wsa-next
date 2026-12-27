@@ -286,7 +286,7 @@ void NciDiscoveryPackets() {
     CHECK(undetermined[3] == 3);
     CHECK(undetermined[4] == 0x00);
     CHECK(undetermined[5] == kRfTechModePollA);
-    CHECK(undetermined[10] == shortUid.size());
+    CHECK(undetermined[9] == shortUid.size());
 
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeADiscoveryNotificationForTarget(
