@@ -1455,6 +1455,26 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
 
             const std::size_t count = packet.payload[0];
+            // Validate the complete TLV stream before applying any parameter;
+            // a truncated later entry must not leave a partial configuration.
+            std::size_t preflightOffset = 1;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (preflightOffset + 2 > packet.payload.size()) {
+                    SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
+                    return;
+                }
+                const std::size_t valueLength = packet.payload[preflightOffset + 1];
+                if (valueLength > 0xFB ||
+                    preflightOffset + 2 + valueLength > packet.payload.size()) {
+                    SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
+                    return;
+                }
+                preflightOffset += 2 + valueLength;
+            }
+            if (preflightOffset != packet.payload.size()) {
+                SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
+                return;
+            }
             std::size_t offset = 1;
             for (std::size_t i = 0; i < count; ++i) {
                 if (offset + 2 > packet.payload.size()) {
