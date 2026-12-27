@@ -61,6 +61,7 @@ private:
         std::vector<std::uint8_t> command;
         std::uint64_t activationEpoch = 0;
         bool frameInterface = false;
+        bool t3tPolling = false;
     };
 
     // Invalidate queued/in-flight APDUs whenever an RF activation ends or is replaced.
