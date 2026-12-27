@@ -368,3 +368,11 @@ Do not change this baseline section retroactively. Append dated implementation e
 - The capacity is 253 bytes rather than 255 so the complete table plus the two-byte GET_ROUTING notification header fits within the advertised 255-byte NCI control payload.
 - Added/updated the CORE_INIT response regression fixture and retained portable protocol tests. GitHub Actions is rebuilding the Windows protocol suite, Android ARM64 HIDL 1.2 HAL, and Blue Pill firmware; results are not claimed until the run for the final commit completes.
 - The HCI Access Interface warning is not addressed by inventing an NFCEE: this device has no secure element, so the HAL continues to report zero NFCEEs. The immediate startup configuration failures above are addressed independently.
+
+## 2026-12-27 RF discovery compatibility correction
+
+The Android 12L startup trace exposed a valid mixed NCI RF discovery profile that the PN532-specific parser had incorrectly rejected. The request contained passive Poll A/B/F, passive Listen A, Poll V, and proprietary Listen mode (0xFF). The old parser accepted only Poll A/B/F, returned STATUS_INVALID_PARAM (0x09) for the whole request, and consequently never enabled PN532 polling.
+
+The parser now validates standard and proprietary NCI technology/mode values and their discovery-frequency fields without confusing valid-but-unimplemented modes with malformed NCI. The PN532 profile builder still translates only the implemented passive Poll A/B/F modes; valid listen, active, Poll V, and proprietary modes are retained as accepted request entries but are not falsely represented as PN532 capabilities. This lets Android's mixed discovery request start while keeping the physical reader's actual capabilities explicit.
+
+Regression coverage includes the exact six-entry Android 12L profile, the five resulting PN532 poll-profile entries, valid-but-unimplemented active polling, and rejection of a reserved technology/mode value.
