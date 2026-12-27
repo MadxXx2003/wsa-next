@@ -250,7 +250,8 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
     std::uint8_t notificationType) {
     return TypeADiscoveryNotificationForProtocol(
-        discoveryId, (sak & 0x20) != 0 ? kProtocolIsoDep : kProtocolType2Tag,
+        discoveryId, (sak & 0x20) != 0 ? kProtocolIsoDep :
+            sak == 0x00 ? kProtocolType2Tag : kProtocolMifare,
         nfcid1, atqa, sak, notificationType);
 }
 

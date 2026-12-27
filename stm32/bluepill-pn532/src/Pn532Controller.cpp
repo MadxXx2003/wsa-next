@@ -32,7 +32,16 @@ bool Pn532Controller::pollAuto(Pn532Targets& targets,uint16_t timeoutMs){
  targets={}; if(!ready_) return false;
  // One native AutoPoll transaction covers MIFARE/Type-A, Type-B, FeliCa and Jewel.
  static const uint8_t targetTypes[]={0x10,0x20,0x23,0x11,0x12,0x04};
- if(!nfc_.inAutoPoll(targetTypes,static_cast<uint8_t>(sizeof(targetTypes)),timeoutMs)) return false;
+ static const uint8_t targetTypesWithoutB[]={0x10,0x20,0x11,0x12,0x04};
+ bool commandRejected=false;
+ if(!nfc_.inAutoPoll(targetTypes,static_cast<uint8_t>(sizeof(targetTypes)),timeoutMs,&commandRejected)){
+  // Some PN532 revisions do not implement Type-B PCD polling. Retry the same
+  // AutoPoll inventory without 0x23 only when the chip explicitly rejects the
+  // command; transport failures/timeouts remain failures, not silent fallbacks.
+  if(!commandRejected ||
+     !nfc_.inAutoPoll(targetTypesWithoutB,
+                      static_cast<uint8_t>(sizeof(targetTypesWithoutB)),timeoutMs)) return false;
+ }
 
  const uint8_t frameLength=pn532_packetbuffer[3];
  const uint8_t reportedCount=pn532_packetbuffer[7];

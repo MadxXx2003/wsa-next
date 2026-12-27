@@ -6,6 +6,7 @@ on:
     branches:
       - pn532-bluepill-firmware
       - pn532-driven-nci-discovery
+      - pn532-autopoll-stack-wip
     paths:
       - "stm32/bluepill-pn532/**"
       - ".github/workflows/pn532-bluepill.yml"

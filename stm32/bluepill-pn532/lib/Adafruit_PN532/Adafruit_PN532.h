@@ -170,7 +170,7 @@ public:
                       uint8_t *responseLength, uint8_t targetNumber = 0);
   bool inListPassiveTarget(uint16_t timeout = 500);
   // Poll several PN532 target types; a valid empty inventory is success.
-  bool inAutoPoll(const uint8_t *targetTypes, uint8_t targetTypeCount, uint16_t timeout = 1800);
+  bool inAutoPoll(const uint8_t *targetTypes, uint8_t targetTypeCount, uint16_t timeout = 1800, bool *commandRejected = nullptr);
   uint8_t AsTarget();
   uint8_t getDataTarget(uint8_t *cmd, uint8_t *cmdlen);
   uint8_t setDataTarget(uint8_t *cmd, uint8_t cmdlen);
