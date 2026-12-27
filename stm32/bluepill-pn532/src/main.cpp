@@ -5,7 +5,7 @@
 
 namespace {
 Pn532Controller pn532;
-bool pn532Ready=false,targetsPresent=false,pollEnabled=true;
+bool pn532Ready=false,targetsPresent=false,pollEnabled=false;
 Pn532Targets lastTargets{};
 uint8_t missedPolls=0;
 uint32_t lastProbeAt=0,nextPollAt=0,nextHealthCheckAt=0;
