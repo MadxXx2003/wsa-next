@@ -55,34 +55,13 @@ struct PacketView {
     std::span<const std::uint8_t> payload;
 };
 
-// Two discovery results are emitted in one batch so NCI 1.0's host-selection
-// state machine receives a MORE result followed by LAST. The first is a
-// synthetic NFC-A Type 2 Tag (not NFC-DEP/P2P); the second is the live card.
-inline constexpr std::uint8_t kFenceDiscoveryId = 0x02;
-inline constexpr std::uint8_t kPhysicalDiscoveryId = 0x01;
-inline constexpr std::array<std::uint8_t, 4> kFenceNfcid1{
-    0xD3, 0x6A, 0x91, 0xC7};
-inline constexpr std::array<std::uint8_t, 2> kFenceAtqa{0x00, 0x04};
-inline constexpr std::uint8_t kFenceSak = 0x00;
-
-inline bool IsDiscoveryEndpointSelectableAfterSleep(
-    std::uint8_t discoveryId, std::uint8_t sleepingMask) noexcept {
-    if (discoveryId == kPhysicalDiscoveryId) return true;
-    if (discoveryId == kFenceDiscoveryId) {
-        const auto bit = static_cast<std::uint8_t>(1u << discoveryId);
-        return (sleepingMask & bit) == 0;
-    }
-    return false;
-}
-
-inline bool IsType2FenceSelection(std::span<const std::uint8_t> payload) noexcept {
-    return payload.size() == 3 && payload[0] == kFenceDiscoveryId &&
-           payload[1] == kProtocolType2Tag && payload[2] == kRfInterfaceFrame;
-}
+// NCI discovery IDs are assigned per completed PN532 inventory batch.
+// The PN532 can initialize at most two targets (Tg 1 and Tg 2).
+inline constexpr std::size_t kMaxPn532Targets = 2;
 
 inline bool IsIsoDepPollSelection(std::span<const std::uint8_t> payload,
-                                  std::uint8_t discoveryId = kPhysicalDiscoveryId) noexcept {
-    return payload.size() == 3 && payload[0] == discoveryId &&
+                                  std::uint8_t discoveryId) noexcept {
+    return discoveryId != 0 && payload.size() == 3 && payload[0] == discoveryId &&
            payload[1] == kProtocolIsoDep && payload[2] == kRfInterfaceIsoDep;
 }
 
