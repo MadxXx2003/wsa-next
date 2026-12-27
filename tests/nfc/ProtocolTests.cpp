@@ -284,10 +284,14 @@ void NciRfDiscoveryConfigurations() {
     CHECK(configs.size() == 3);
     const auto profile = BuildPn532PollProfile(configs);
     CHECK(profile.size() == 6);
-    CHECK(profile[0] == std::pair<std::uint8_t, std::uint8_t>{0x00, 0x01});
-    CHECK(profile[1] == std::pair<std::uint8_t, std::uint8_t>{0x04, 0x01});
-    CHECK(profile[2] == std::pair<std::uint8_t, std::uint8_t>{0x03, 0x03});
-    CHECK(profile[3] == std::pair<std::uint8_t, std::uint8_t>{0x23, 0x03});
+    CHECK(profile[0].first == 0x00);
+    CHECK(profile[0].second == 0x01);
+    CHECK(profile[1].first == 0x04);
+    CHECK(profile[1].second == 0x01);
+    CHECK(profile[2].first == 0x03);
+    CHECK(profile[2].second == 0x03);
+    CHECK(profile[3].first == 0x23);
+    CHECK(profile[3].second == 0x03);
     CHECK(profile[4] == std::pair<std::uint8_t, std::uint8_t>{0x01, 0x0A});
     CHECK(profile[5] == std::pair<std::uint8_t, std::uint8_t>{0x02, 0x0A});
 
