@@ -797,8 +797,6 @@ void PcscNfc::PollLoop() {
                     }
                 } else if (discovery && physicalTargets.empty() && mTargetAnnounced.exchange(false)) {
                     const bool wasActivated = mActivated.exchange(false);
-                    mActivatedTargetId = 0;                } else if (discovery && physicalTargets.empty() && mTargetAnnounced.exchange(false)) {
-                    const bool wasActivated = mActivated.exchange(false);
                     mActivatedTargetId = 0;
                     mActivePn532TargetNumber = 0;
                     mTargetSleepingMask = 0;
