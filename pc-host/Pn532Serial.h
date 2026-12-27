@@ -54,8 +54,12 @@ public:
  bool SetPolling(bool enabled,const std::vector<std::pair<uint8_t,uint8_t>>& profile,
                  uint16_t totalDurationMs){
   if(!IsOpen()||profile.size()>15||totalDurationMs==0)return false;
+  // PN532 InAutoPoll type 0x00 is the standard generic NFC-A poll
+  // request (106 kbps). It is a valid technology value, not a missing
+  // entry; rejecting zero here aborts every mixed Android profile that
+  // contains Poll-A. Keep the frequency bounds aligned with firmware.
   for(const auto& entry:profile)
-   if(entry.first==0||entry.second<1||entry.second>10)return false;
+   if(entry.second<1||entry.second>10)return false;
   if(pollingKnown_&&polling_==enabled&&pollProfile_==profile&&
      pollDurationMs_==totalDurationMs)return true;
   std::vector<uint8_t> payload{
