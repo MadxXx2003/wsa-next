@@ -97,7 +97,9 @@ void PollCard(){
  if(pn532.pollTypeA(observed,500)){
   missedPolls=0;
   if(!targetsPresent||!SameTargets(observed,lastTargets)){
-   lastTargets=observed;targetsPresent=true;SendTargets(lastTargets);\n   // Freeze the initialized RF inventory until the DH finishes this activation.\n   pollEnabled=false;
+   lastTargets=observed;targetsPresent=true;SendTargets(lastTargets);
+   // Freeze the initialized RF inventory until the DH finishes this activation.
+   pollEnabled=false;
   }
   return;
  }
