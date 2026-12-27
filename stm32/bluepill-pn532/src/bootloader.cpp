@@ -223,7 +223,16 @@ bool ReceiveAndInstall() {
         crc = Crc32Update(crc, chunk, count) ^ 0xFFFFFFFFu;
         // Keep transport-integrity failures separate from MCU flash failures.
         // This lets the host diagnose the first failing layer without guessing.
-        if (crc != packetCrc) { Reply("ECRC"); return false; }
+        if (crc != packetCrc) {
+            // ECRC is a 12-byte diagnostic record: magic, calculated CRC,
+            // and CRC supplied by the host (all CRC fields little-endian).
+            // Emit it in one write so the host cannot observe a split record.
+            uint8_t diagnostic[12] = {'E','C','R','C'};
+            WriteLe32(diagnostic + 4, crc);
+            WriteLe32(diagnostic + 8, packetCrc);
+            WriteBytes(diagnostic, sizeof(diagnostic));
+            return false;
+        }
         if (!ProgramBytes(kAppAddress + offset, chunk, count)) {
             Reply("EFLA"); return false;
         }
