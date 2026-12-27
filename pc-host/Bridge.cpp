@@ -76,6 +76,8 @@ const char* TypeName(Type type) {
     case Type::ApduResponse: return "APDU_RESPONSE";
     case Type::Error: return "ERROR";
     case Type::Close: return "CLOSE";
+    case Type::FrameRequest: return "FRAME_REQUEST";
+    case Type::FrameResponse: return "FRAME_RESPONSE";
     default: return "UNKNOWN";
     }
 }
@@ -418,6 +420,40 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                     static_cast<unsigned long long>(number),
                     static_cast<unsigned long long>(GetTickCount64() - transmitStart),
                     static_cast<unsigned long>(result.error));
+                break;
+            }
+            case Type::FrameRequest: {
+                if (!greeted || !pn532Reader ||
+                    frame->payload.size() < 2 || frame->payload.size() > 63) {
+                    endReason = "invalid or unsupported Frame request";
+                    Log("ERROR", id, "Frame request rejected: greeted=%d backend=%s payload=%zu",
+                        greeted, pn532Reader ? "PN532" : "PCSC", frame->payload.size());
+                    if (greeted) {
+                        std::vector<std::uint8_t> response;
+                        U32(response, static_cast<std::uint32_t>(SCARD_E_NOT_TRANSACTED));
+                        if (!SendFrame(socket, Type::FrameResponse, response, id)) {
+                            endReason = "Frame error response send failed";
+                            return;
+                        }
+                        break;
+                    }
+                    return;
+                }
+                const std::uint8_t targetNumber = frame->payload[0];
+                std::vector<std::uint8_t> rfFrame(frame->payload.begin() + 1,
+                                                  frame->payload.end());
+                std::vector<std::uint8_t> rfResponse;
+                const bool ok = pn532Reader->ExchangeFrame(targetNumber, rfFrame, rfResponse);
+                std::vector<std::uint8_t> response;
+                U32(response, static_cast<std::uint32_t>(ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
+                if (ok) response.insert(response.end(), rfResponse.begin(), rfResponse.end());
+                if (!SendFrame(socket, Type::FrameResponse, response, id)) {
+                    endReason = "Frame response send failed";
+                    return;
+                }
+                Log(ok ? "RF" : "ERROR", id,
+                    "PN532 raw Frame exchange Tg=%u tx=%zu rx=%zu success=%u",
+                    targetNumber, rfFrame.size(), rfResponse.size(), ok ? 1u : 0u);
                 break;
             }
             case Type::Close:
