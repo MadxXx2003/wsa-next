@@ -96,7 +96,7 @@ bool ValidImage(const std::vector<uint8_t>& image) {
     const uint32_t reset = ReadLe32(image.data() + 4);
     return stack >= 0x20000000u && stack <= 0x20005000u &&
            (reset & 1u) && (reset & ~1u) >= kAppAddress &&
-           (reset & ~1u) < 0x08000000u + kFlashCapacity;
+           (reset & ~1u) < kAppAddress + image.size();
 }
 }
 

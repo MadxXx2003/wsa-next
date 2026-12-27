@@ -84,7 +84,7 @@ bool ValidApplication() {
     for (uint8_t i = 0; i < sizeof(header); ++i) header[i] = metadata[i];
     const uint32_t imageSize = ReadLe32(header + 4);
     const uint32_t imageCrc = ReadLe32(header + 8);
-    if (ReadLe32(metadata + 12) != Crc32(header, sizeof(header))) return false;
+    uint8_t metadataCrcBytes[4];\n    for (uint8_t i = 0; i < 4; ++i) metadataCrcBytes[i] = metadata[12u + i];\n    if (ReadLe32(metadataCrcBytes) != Crc32(header, sizeof(header))) return false;
     return ValidVectorTable(flashEnd, imageSize) &&
            FlashCrc(kAppAddress, imageSize) == imageCrc;
 }
