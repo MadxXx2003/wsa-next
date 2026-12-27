@@ -126,7 +126,7 @@ private:
     Target target{};target.targetNumber=f.payload[off++];
     const size_t uidLength=f.payload[off++];
     if(target.targetNumber==0||target.targetNumber>2||
-       (uidLength!=4&&uidLength!=7&&uidLength!=10)||off+uidLength+4>f.payload.size()){
+       (uidLength==0||uidLength>10)||off+uidLength+4>f.payload.size()){
      targets_.clear();return;
     }
     target.uid.assign(f.payload.begin()+static_cast<std::ptrdiff_t>(off),
