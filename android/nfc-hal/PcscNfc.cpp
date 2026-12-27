@@ -1450,22 +1450,21 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
     if (packet.groupOrConnection == kRfGroup) {
         switch (packet.opcode) {
         case kRfDiscoverMap: {
-            // RF_DISCOVER_MAP_CMD configures the default interface for a protocol/mode.
-            // The DH can explicitly override that mapping for an individual target with
-            // RF_DISCOVER_SELECT_CMD, which is how Android selects ISO-DEP here. Keep
-            // accepting a well-formed mapping table, but do not use it to hide this target.
+            // AOSP RF_DISCOVER_MAP_CMD entries are (protocol, mode, interface).
+            // Commit atomically only after validating every triple; the table is later
+            // used to decide which physical targets can be announced and selected.
             if (mDiscoveryActive.load()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06)); // semantic error
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
             }
-            if (packet.payload.empty()) {
+            std::vector<WN::Nfc::Nci::RfProtocolMapping> mappings;
+            if (!WN::Nfc::Nci::ParseRfProtocolMappings(packet.payload, mappings)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-            const std::size_t count = packet.payload[0];
-            if (packet.payload.size() != 1 + count * 3) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
-                return;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                mRfProtocolMappings = std::move(mappings);
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             return;
@@ -1623,7 +1622,16 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                     requestedId, advertisedCount);
                 return;
             }
-            if (!WN::Nfc::Nci::IsIsoDepTarget(target)) {
+            const std::uint8_t targetMode = target.pollType == 0x23
+                ? WN::Nfc::Nci::kRfTechModePollB
+                : WN::Nfc::Nci::kRfTechModePollA;
+            bool targetMapped = false;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                targetMapped = WN::Nfc::Nci::IsRfProtocolMapped(
+                    mRfProtocolMappings, requestedProtocol, targetMode, requestedInterface);
+            }
+            if (!targetMapped || !WN::Nfc::Nci::IsIsoDepTarget(target)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                                     "Discovery ID=%u no longer maps to a valid ISO-DEP PN532 target",
