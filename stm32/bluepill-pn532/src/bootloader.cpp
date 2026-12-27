@@ -245,7 +245,16 @@ bool ReceiveAndInstall() {
     uint8_t done[8]{};
     if (!ReadExact(done, sizeof(done)) || memcmp(done, "DONE", 4) != 0 ||
         ReadLe32(done + 4) != expectedCrc) { Reply("ERRD"); return false; }
-    if (FlashCrc(kAppAddress, imageSize) != expectedCrc || !ValidApplication()) {
+    // The metadata page was deliberately erased before programming so an
+    // interrupted update cannot leave a stale image marked bootable. Recreate
+    // the validity record only after the complete application CRC matches.
+    if (FlashCrc(kAppAddress, imageSize) != expectedCrc) {
+        Reply("ERRV"); return false;
+    }
+    if (!WriteValidityRecord(flashEnd, imageSize, expectedCrc)) {
+        Reply("EFLA"); return false;
+    }
+    if (!ValidApplication()) {
         Reply("ERRV"); return false;
     }
     ClearUpdateRequest();
