@@ -670,6 +670,12 @@ void PcscNfc::PollLoop() {
                 for (const auto& target : physicalTargets) {
                     if (WN::Nfc::Nci::IsIsoDepTarget(target)) isoDepTargets.push_back(target);
                 }
+                if (discovery) {
+                    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                        "PN532 inventory snapshot: physical=%zu valid_ISO_DEP=%zu (hardware Tg limit=%zu)",
+                                        physicalTargets.size(), isoDepTargets.size(),
+                                        WN::Nfc::Nci::kMaxPn532Targets);
+                }
 
                 auto sameInventory = [](const auto& left, const auto& right) {
                     if (left.size() != right.size()) return false;
@@ -1508,11 +1514,15 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 if (packet.payload[offset] == kRfTechModePollA &&
                     packet.payload[offset + 1] != 0x00) typeAPollRequested = true;
             }
+            std::size_t knownTargets = 0;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                knownTargets = mTargets.size();
+            }
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF_DISCOVER_CMD: configured_entries=%zu typeA_poll=%u active=%u physical_targets=%zu",
+                                "RF_DISCOVER_CMD: configured_entries=%zu typeA_poll=%u active=%u last_physical_inventory=%zu",
                                 count, typeAPollRequested ? 1u : 0u,
-                                mDiscoveryActive.load() ? 1u : 0u,
-                                mTargets.size());
+                                mDiscoveryActive.load() ? 1u : 0u, knownTargets);
             if (mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA0));
                 return;
@@ -1646,9 +1656,14 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 // Android can select another endpoint without inventing one.
                 if (activeId > 0 && activeId < 8)
                     mTargetSleepingMask.fetch_or(static_cast<std::uint8_t>(1u << activeId));
+                std::size_t preservedCount = 0;
+                {
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    preservedCount = mAdvertisedTargets.size();
+                }
                 __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                     "RF_DEACTIVATE SLEEP: preserving %zu advertised PN532-backed endpoints",
-                                    mAdvertisedTargets.size());
+                                    preservedCount);
             } else {
                 // DISCOVERY requests a fresh round of polling.
                 mTargetAnnounced = false;
