@@ -172,14 +172,13 @@ bool Pn532Controller::exchangeNfcDep(const uint8_t* data,uint8_t dataLength,
 }
 
 bool Pn532Controller::controlTarget(uint8_t targetNumber,uint8_t operation){
- if(!ready_||targetNumber==0||targetNumber>2||operation>4)return false;
- // Operation 4 is the bridge-private SELECT action used to wake a retained
- // target after NCI Sleep/Sleep_AF. NCI deactivation values 1/2 preserve the
- // PN532 target context via InDeselect; 0/3 release it via InRelease.
+ if(!ready_||targetNumber>2||(targetNumber==0&&operation!=0)||operation>4)return false;
+ // Operation 4 reselects one retained target. InRelease Tg=0 is the PN532
+ // specified all-target cleanup used during NCI reset/stop-discovery.
  bool ok=false;
- if(operation==4)ok=nfc_.inSelect(targetNumber,1500);
- else if(operation==1||operation==2)ok=nfc_.inDeselect(targetNumber,1000);
- else ok=nfc_.inRelease(targetNumber,1000);
+ if(operation==4)ok=nfc_.inSelect(targetNumber,700);
+ else if(operation==1||operation==2)ok=nfc_.inDeselect(targetNumber,700);
+ else ok=nfc_.inRelease(targetNumber,700);
  if(ok)depActive_=false;
  return ok;
 }
