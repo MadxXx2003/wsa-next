@@ -12,6 +12,7 @@ enum class Type:uint8_t {
  DepActivateRequest=0x34, DepActivateResponse=0x35,
  DepDataRequest=0x36, DepDataResponse=0x37,
  DepReleaseRequest=0x38, DepReleaseResponse=0x39,
+ BootloaderRequest=0x40, BootloaderResponse=0x41,
  Error=0x7F
 };
 struct Frame { Type type{}; uint16_t sequence=0; uint16_t length=0; uint8_t payload[kMaxPayload]{}; };

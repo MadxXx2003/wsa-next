@@ -3,6 +3,7 @@
 #include <cstring>
 #include "Pn532Controller.h"
 #include "SerialProtocol.h"
+#include "UpdateControl.h"
 
 namespace {
 Pn532Controller pn532;
@@ -215,6 +216,14 @@ void Handle(const Pn532Wire::Frame&f){
   for(uint8_t i=0;ok&&i<responseLength;++i)payload[2+i]=response[i];
   Pn532Wire::Send(Serial,Pn532Wire::Type::DepDataResponse,f.sequence,payload,
                   static_cast<uint16_t>(2+(ok?responseLength:0)));
+  break;
+ }
+ case Pn532Wire::Type::BootloaderRequest:{
+  if(f.length!=0){const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::BootloaderResponse,f.sequence,e,1);break;}
+  WsaRequestUpdate();
+  const uint8_t ack[]={0x00};
+  Pn532Wire::Send(Serial,Pn532Wire::Type::BootloaderResponse,f.sequence,ack,sizeof(ack));
+  Serial.flush();delay(150);NVIC_SystemReset();
   break;
  }
  case Pn532Wire::Type::DepReleaseRequest:{

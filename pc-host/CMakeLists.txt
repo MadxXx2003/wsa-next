@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(nfc_pcsc_bridge LANGUAGES CXX)
-add_executable(nfc-pcsc-bridge Bridge.cpp Pcsc.cpp)
+add_executable(nfc-pcsc-bridge Bridge.cpp Pcsc.cpp FirmwareUpdate.cpp)
 target_compile_features(nfc-pcsc-bridge PRIVATE cxx_std_20)
 target_compile_definitions(nfc-pcsc-bridge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 if(MSVC)

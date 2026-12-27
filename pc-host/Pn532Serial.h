@@ -152,6 +152,18 @@ public:
   }
   return false;
  }
+ bool RequestBootloader(){
+  if(!IsOpen())return false;
+  const uint16_t seq=++sequence_;
+  if(!Send(0x40,seq,{}))return false;
+  const ULONGLONG deadline=GetTickCount64()+2500;
+  while(GetTickCount64()<deadline){
+   Frame f{};if(!ReadFrame(f,100))continue;
+   if(f.type==0x41&&f.sequence==seq)return f.payload.size()==1&&f.payload[0]==0;
+   Process(f);
+  }
+  return false;
+ }
  bool ControlTarget(uint8_t targetNumber,uint8_t operation,uint8_t* failureCode=nullptr){
   // Codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS, 6 LINK.
   if(failureCode)*failureCode=0;

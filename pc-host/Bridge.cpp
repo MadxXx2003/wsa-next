@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include "Pcsc.h"
 #include "Pn532Serial.h"
+#include "FirmwareUpdate.h"
 #include "Protocol.h"
 #include "Log.h"
 #include <algorithm>
@@ -842,14 +843,17 @@ int main(int argc, char** argv) {
     std::string adbPath;
     std::string adbSerial;
     std::string pn532Port;
+    std::string updatePort, updateFile;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--adb") == 0 && i + 1 < argc) adbPath = argv[++i];
         else if (std::strncmp(argv[i], "--adb=", 6) == 0) adbPath = argv[i] + 6;
         else if (std::strcmp(argv[i], "--serial") == 0 && i + 1 < argc) adbSerial = argv[++i];
         else if (std::strncmp(argv[i], "--serial=", 9) == 0) adbSerial = argv[i] + 9;
+        else if (std::strcmp(argv[i], "--update") == 0 && i + 2 < argc) { updatePort = argv[++i]; updateFile = argv[++i]; }
         else if (std::strcmp(argv[i], "--pn532") == 0 && i + 1 < argc) pn532Port = argv[++i];
         else if (std::strncmp(argv[i], "--pn532=", 8) == 0) pn532Port = argv[i] + 8;
     }
+    if (!updatePort.empty()) return RunFirmwareUpdate(updatePort, updateFile);
     Pn532Serial pn532Reader;
     Pn532Serial* activePn532 = nullptr;
     if (!pn532Port.empty()) {

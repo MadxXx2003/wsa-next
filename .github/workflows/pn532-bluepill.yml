@@ -8,6 +8,7 @@ on:
       - pn532-bluepill-firmware
       - pn532-driven-nci-discovery
       - pn532-iso-dep-aosp12l-fix
+      - pn532-aosp12-completion
     paths:
       - "stm32/bluepill-pn532/**"
       - ".github/workflows/pn532-bluepill.yml"
@@ -34,9 +35,23 @@ jobs:
         working-directory: stm32/bluepill-pn532
         run: pio run
 
+      - name: Build resident USB updater and offset application
+        working-directory: stm32/bluepill-pn532
+        run: |
+          pio run -e bluepill_f103c8_updater
+          pio run -e bluepill_f103c8_usb_app
+          python ../../tools/pn532/merge_firmware.py --bootloader .pio/build/bluepill_f103c8_updater/firmware.bin --application .pio/build/bluepill_f103c8_usb_app/firmware.bin --output .pio/build/firmware-usb-updater.bin
+
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
           name: bluepill-pn532-firmware
           path: stm32/bluepill-pn532/.pio/build/bluepill_f103c8/firmware.bin
+          if-no-files-found: error
+
+      - name: Upload USB-updater image
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluepill-pn532-usb-updater
+          path: stm32/bluepill-pn532/.pio/build/firmware-usb-updater.bin
           if-no-files-found: error

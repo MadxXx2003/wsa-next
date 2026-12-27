@@ -1,0 +1,180 @@
+#include "FirmwareUpdate.h"
+#include "Pn532Serial.h"
+#include <Windows.h>
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+namespace {
+constexpr uint32_t kAppAddress = 0x08002000u;
+constexpr uint32_t kFlashCapacity = 64u * 1024u;
+constexpr uint32_t kBootBytes = 8192u;
+constexpr uint32_t kMaxImage = kFlashCapacity - kBootBytes;
+constexpr size_t kChunk = 256;
+
+uint32_t ReadLe32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+           (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+void WriteLe16(uint8_t* p, uint16_t v) {
+    p[0] = static_cast<uint8_t>(v); p[1] = static_cast<uint8_t>(v >> 8);
+}
+void WriteLe32(uint8_t* p, uint32_t v) {
+    p[0] = static_cast<uint8_t>(v); p[1] = static_cast<uint8_t>(v >> 8);
+}
+uint32_t Crc32Update(uint32_t crc, const uint8_t* data, size_t size) {
+    for (size_t i = 0; i < size; ++i) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    return crc;
+}
+uint32_t Crc32(const uint8_t* data, size_t size) {
+    return Crc32Update(0xFFFFFFFFu, data, size) ^ 0xFFFFFFFFu;
+}
+bool ReadExact(HANDLE h, uint8_t* out, size_t size, DWORD timeoutMs) {
+    size_t done = 0;
+    const ULONGLONG start = GetTickCount64();
+    while (done < size && GetTickCount64() - start < timeoutMs) {
+        DWORD got = 0;
+        if (ReadFile(h, out + done, static_cast<DWORD>(size - done), &got, nullptr) && got)
+            done += got;
+        else Sleep(5);
+    }
+    return done == size;
+}
+bool WriteAll(HANDLE h, const uint8_t* data, size_t size) {
+    size_t done = 0;
+    while (done < size) {
+        DWORD sent = 0;
+        if (!WriteFile(h, data + done, static_cast<DWORD>(size - done), &sent, nullptr) || !sent)
+            return false;
+        done += sent;
+    }
+    return true;
+}
+HANDLE OpenCom(const std::string& port) {
+    const std::string path = port.rfind("\\\\.\\", 0) == 0 ? port : "\\\\.\" + port;
+    HANDLE h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return h;
+    DCB dcb{}; dcb.DCBlength = sizeof(dcb);
+    if (!GetCommState(h, &dcb)) { CloseHandle(h); return INVALID_HANDLE_VALUE; }
+    dcb.BaudRate = 115200; dcb.ByteSize = 8; dcb.Parity = NOPARITY; dcb.StopBits = ONESTOPBIT;
+    dcb.fBinary = TRUE; dcb.fDtrControl = DTR_CONTROL_ENABLE; dcb.fRtsControl = RTS_CONTROL_ENABLE;
+    if (!SetCommState(h, &dcb)) { CloseHandle(h); return INVALID_HANDLE_VALUE; }
+    COMMTIMEOUTS timeouts{};
+    timeouts.ReadIntervalTimeout = 20;
+    timeouts.ReadTotalTimeoutConstant = 50;
+    timeouts.ReadTotalTimeoutMultiplier = 2;
+    timeouts.WriteTotalTimeoutConstant = 2000;
+    timeouts.WriteTotalTimeoutMultiplier = 10;
+    if (!SetCommTimeouts(h, &timeouts)) { CloseHandle(h); return INVALID_HANDLE_VALUE; }
+    SetupComm(h, 4096, 4096);
+    PurgeComm(h, PURGE_RXCLEAR | PURGE_TXCLEAR);
+    return h;
+}
+bool WaitForUpdaterPort(const std::string& port, HANDLE& handle) {
+    const ULONGLONG deadline = GetTickCount64() + 20000;
+    while (GetTickCount64() < deadline) {
+        handle = OpenCom(port);
+        if (handle != INVALID_HANDLE_VALUE) return true;
+        Sleep(250);
+    }
+    return false;
+}
+bool ValidImage(const std::vector<uint8_t>& image) {
+    if (image.size() < 8 || image.size() > kMaxImage || (image.size() & 1u)) return false;
+    const uint32_t stack = ReadLe32(image.data());
+    const uint32_t reset = ReadLe32(image.data() + 4);
+    return stack >= 0x20000000u && stack <= 0x20005000u &&
+           (reset & 1u) && (reset & ~1u) >= kAppAddress &&
+           (reset & ~1u) < 0x08000000u + kFlashCapacity;
+}
+}
+
+int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) {
+    std::ifstream file(firmwarePath, std::ios::binary);
+    if (!file) { std::fprintf(stderr, "Updater: cannot open firmware file: %s\n", firmwarePath.c_str()); return 2; }
+    std::vector<uint8_t> image((std::istreambuf_iterator<char>(file)), {});
+    if (!ValidImage(image)) {
+        std::fprintf(stderr, "Updater: invalid application image. Expected an even-sized app linked at 0x%08X, maximum %u bytes.\n",
+                     kAppAddress, kMaxImage);
+        return 2;
+    }
+    const uint32_t imageCrc = Crc32(image.data(), image.size());
+    std::printf("Updater: image %zu bytes, CRC32 %08X\n", image.size(), imageCrc);
+    std::printf("Updater: requesting resident USB updater on %s...\n", port.c_str());
+
+    Pn532Serial app;
+    std::string error;
+    if (!app.Open(port, error)) {
+        std::fprintf(stderr, "Updater: application handshake failed: %s\n", error.c_str());
+        return 3;
+    }
+    if (!app.RequestBootloader()) {
+        std::fprintf(stderr, "Updater: application did not acknowledge update mode.\n");
+        return 3;
+    }
+    app.Close();
+
+    HANDLE h = INVALID_HANDLE_VALUE;
+    if (!WaitForUpdaterPort(port, h)) {
+        std::fprintf(stderr, "Updater: USB updater did not reappear on %s.\n", port.c_str());
+        return 4;
+    }
+    const uint8_t hello[12] = {'F','W','U','1'};
+    uint8_t header[12]; std::copy(std::begin(hello), std::end(hello), header);
+    WriteLe32(header + 4, static_cast<uint32_t>(image.size()));
+    WriteLe32(header + 8, imageCrc);
+    if (!WriteAll(h, header, sizeof(header))) {
+        std::fprintf(stderr, "Updater: failed to send image header.\n"); CloseHandle(h); return 5;
+    }
+    std::array<uint8_t, 4> reply{};
+    if (!ReadExact(h, reply.data(), reply.size(), 30000) || std::string(reply.begin(), reply.end()) != "RDY1") {
+        std::fprintf(stderr, "Updater: device rejected image header or flash erase failed.\n"); CloseHandle(h); return 5;
+    }
+
+    size_t offset = 0;
+    while (offset < image.size()) {
+        const uint16_t count = static_cast<uint16_t>(std::min(kChunk, image.size() - offset));
+        uint8_t packetHeader[14] = {'D','A','T','A'};
+        WriteLe32(packetHeader + 4, static_cast<uint32_t>(offset));
+        WriteLe16(packetHeader + 8, count);
+        uint32_t crc = Crc32Update(0xFFFFFFFFu, packetHeader + 4, 6);
+        crc = Crc32Update(crc, image.data() + offset, count) ^ 0xFFFFFFFFu;
+        WriteLe32(packetHeader + 10, crc);
+        if (!WriteAll(h, packetHeader, sizeof(packetHeader)) ||
+            !WriteAll(h, image.data() + offset, count)) {
+            std::fprintf(stderr, "Updater: USB write failed at offset 0x%zX.\n", offset);
+            CloseHandle(h); return 6;
+        }
+        uint8_t ack[8]{};
+        if (!ReadExact(h, ack, sizeof(ack), 10000) ||
+            std::string(reinterpret_cast<char*>(ack), 4) != "ACK1" ||
+            ReadLe32(ack + 4) != offset + count) {
+            std::fprintf(stderr, "Updater: device rejected data at offset 0x%zX.\n", offset);
+            CloseHandle(h); return 6;
+        }
+        offset += count;
+        std::printf("\rUpdater: flashed %zu / %zu bytes", offset, image.size());
+        std::fflush(stdout);
+    }
+    uint8_t done[8] = {'D','O','N','E'};
+    WriteLe32(done + 4, imageCrc);
+    if (!WriteAll(h, done, sizeof(done)) ||
+        !ReadExact(h, reply.data(), reply.size(), 10000) ||
+        std::string(reply.begin(), reply.end()) != "OKAY") {
+        std::fprintf(stderr, "\nUpdater: final flash verification failed. Keep power connected and retry the update.\n");
+        CloseHandle(h); return 7;
+    }
+    CloseHandle(h);
+    std::printf("\nUpdater: flash verified; board is restarting.\n");
+    return 0;
+}
