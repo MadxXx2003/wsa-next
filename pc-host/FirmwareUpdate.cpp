@@ -11,9 +11,9 @@
 #include <vector>
 
 namespace {
-constexpr uint32_t kAppAddress = 0x08005C00u;
+constexpr uint32_t kAppAddress = 0x08005800u;
 constexpr uint32_t kFlashCapacity = 64u * 1024u;
-constexpr uint32_t kBootBytes = 23552u;
+constexpr uint32_t kBootBytes = 22528u;
 constexpr uint32_t kMetadataBytes = 1024u;
 constexpr uint32_t kMaxImage = kFlashCapacity - kBootBytes - kMetadataBytes;
 constexpr size_t kChunk = 256;

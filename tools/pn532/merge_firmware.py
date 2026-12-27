@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse
 import zlib
 
-BOOT_BYTES = 23552
+BOOT_BYTES = 22528
 PAGE_BYTES = 1024
 FLASH_BYTES = 64 * 1024
 APP_START = BOOT_BYTES
@@ -29,7 +29,7 @@ def main():
     reset = int.from_bytes(app[4:8], "little")
     if not (0x20000000 <= stack <= 0x20005000):
         raise SystemExit(f"Invalid application initial stack pointer: 0x{stack:08X}")
-    if not (reset & 1 and 0x08005C00 <= (reset & ~1) < APP_START + len(app)):
+    if not (reset & 1 and 0x08005800 <= (reset & ~1) < 0x08000000 + APP_START + len(app)):
         raise SystemExit(f"Invalid application reset vector: 0x{reset:08X}")
 
     image_crc = zlib.crc32(app) & 0xFFFFFFFF
