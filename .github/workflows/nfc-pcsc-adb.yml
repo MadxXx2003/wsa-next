@@ -63,9 +63,12 @@ jobs:
           WSA-Next Blue Pill PN532 firmware package
 
           FIRST INSTALL (UART ROM bootloader):
-            Read the MCU flash-size register and select the matching 64 KiB or
-            128 KiB combined image. Flash it at 0x08000000.
-            Example for a 64 KiB part:
+            With the MCU in ROM bootloader mode, read the two-byte flash-size
+            register (the result is KiB):
+              stm32flash.exe -r flash-size.bin -S 0x1FFFF7E0:2 COM5
+              powershell -NoProfile -Command "[BitConverter]::ToUInt16([IO.File]::ReadAllBytes('flash-size.bin'),0)"
+            Select the matching 64 KiB or 128 KiB combined image and flash it
+            at 0x08000000. Example for a 64 KiB part:
               stm32flash.exe -w bluepill-first-flash-64k.bin -v -g 0x0 COM5
 
           ROUTINE UPDATE (USB CDC):

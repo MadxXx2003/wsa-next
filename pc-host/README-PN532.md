@@ -54,7 +54,12 @@ The regular NFC CI workflow publishes one ZIP artifact, `bluepill-pn532-firmware
 - `bluepill-first-flash-128k.bin`: the same layout with the validity record at the end of a 128 KiB MCU.
 - `bluepill-usb-update.bin`: application-only image linked at `0x08005800`, for routine USB CDC updates.
 
-For the one-time UART installation, read the actual flash capacity from the MCU flash-size register (do not infer it from Device ID `0x0410`), select the matching complete image, and flash it at `0x08000000` with the ordinary STM32F1 ROM USART procedure (USB-to-UART adapter, BOOT0 high). For example:
+For the one-time UART installation, read the actual flash capacity from the MCU flash-size register (do not infer it from Device ID `0x0410`). With the MCU in ROM bootloader mode, run:
+```powershell
+stm32flash.exe -r flash-size.bin -S 0x1FFFF7E0:2 COM5
+[BitConverter]::ToUInt16([IO.File]::ReadAllBytes(".\\flash-size.bin"), 0)
+```
+The returned value is the flash capacity in KiB. Select the matching complete image and flash it at `0x08000000` with the ordinary STM32F1 ROM USART procedure (USB-to-UART adapter, BOOT0 high). For example, on a confirmed 64 KiB part:
 ```powershell
 stm32flash.exe -w bluepill-first-flash-64k.bin -v -g 0x0 COM5
 ```
