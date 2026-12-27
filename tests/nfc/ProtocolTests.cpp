@@ -567,9 +567,27 @@ void NciType2FrameActivation() {
     };
     CHECK(activated == expected);
     target.sak = 0x08;
+    target.rawData[3] = 0x08;
     CHECK(!IsType2FrameTarget(target));
+    CHECK(IsMifareFrameTarget(target));
     CHECK(TypeAFrameActivatedNotificationForTarget(
         1, target.uid, target.atqa, target.sak).empty());
+    const auto mifareActivation = TypeAFrameActivatedNotificationForProtocol(
+        1, kProtocolMifare, target.uid, target.atqa, target.sak);
+    const std::vector<std::uint8_t> expectedMifare{
+        0x61, 0x05, 0x14,
+        0x01, kRfInterfaceFrame, kProtocolMifare, kRfTechModePollA,
+        0x3E, 0x01, 0x09,
+        0x00, 0x04, 0x04, 0x04, 0xA1, 0xB2, 0xC3, 0x01, 0x08,
+        kRfTechModePollA, 0x00, 0x00, 0x00
+    };
+    CHECK(mifareActivation == expectedMifare);
+    const auto discovered = Pn532DiscoveryNotificationForTarget(
+        target, 1, kDiscoverNtfLast);
+    CHECK(!discovered.empty() && discovered[4] == kProtocolMifare);
+    target.sak = 0x40;
+    target.rawData[3] = 0x40;
+    CHECK(!IsMifareFrameTarget(target));
 }
 
 void NciNativeAtsValidation() {
