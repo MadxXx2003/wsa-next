@@ -588,6 +588,8 @@ void NciType2FrameActivation() {
     target.sak = 0x40;
     target.rawData[3] = 0x40;
     CHECK(!IsMifareFrameTarget(target));
+    CHECK(Pn532DiscoveryNotificationForTarget(
+        target, 1, kDiscoverNtfLast).empty());
 }
 
 void NciNativeAtsValidation() {
