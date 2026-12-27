@@ -91,7 +91,8 @@ public:
  }
  bool ExchangeFrame(uint8_t targetNumber,const std::vector<uint8_t>& rfFrame,std::vector<uint8_t>& response){
   response.clear();
-  if(!IsOpen()||targetNumber==0||!FindTarget(targetNumber)||
+  const auto* target=FindTarget(targetNumber);
+  if(!IsOpen()||!target||targetNumber==0||target->pollType!=0x10||target->sak!=0x00||
      rfFrame.empty()||rfFrame.size()>62)return false;
   std::vector<uint8_t> payload;payload.reserve(rfFrame.size()+1);payload.push_back(targetNumber);
   payload.insert(payload.end(),rfFrame.begin(),rfFrame.end());
