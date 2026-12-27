@@ -258,16 +258,17 @@ void NciRfProtocolMapping() {
     using namespace WN::Nfc::Nci;
     std::vector<RfProtocolMapping> mappings;
     const std::vector<std::uint8_t> valid{
-        0x02,
+        0x03,
         kProtocolIsoDep, 0x01, kRfInterfaceIsoDep, // Poll only.
-        kProtocolNfcDep, 0x01, kRfInterfaceFrame  // Poll only, default Frame.
+        kProtocolUndetermined, 0x01, kRfInterfaceFrame,
+        kProtocolType2Tag, 0x01, kRfInterfaceFrame
     };
     CHECK(ParseRfProtocolMappings(valid, mappings));
-    CHECK(mappings.size() == 2);
+    CHECK(mappings.size() == 3);
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolIsoDep, true) == kRfInterfaceIsoDep);
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolIsoDep, false) == kRfInterfaceFrame);
-    CHECK(GetRfInterfaceForProtocol(mappings, kProtocolNfcDep, true) == kRfInterfaceFrame);
-    CHECK(GetRfInterfaceForProtocol(mappings, kProtocolNfcDep, false) == kRfInterfaceFrame);
+    CHECK(GetRfInterfaceForProtocol(mappings, kProtocolUndetermined, true) == kRfInterfaceFrame);
+    CHECK(GetRfInterfaceForProtocol(mappings, kProtocolType2Tag, true) == kRfInterfaceFrame);
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolType3Tag, true) == kRfInterfaceFrame);
 
     const std::vector<std::uint8_t> truncated{0x01, kProtocolIsoDep, 0x01};
