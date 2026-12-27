@@ -742,15 +742,14 @@ void Pn532AutoPollTechnologyDiscovery() {
     CHECK(packet[5] == kRfTechModePollA);
     CHECK(packet[6] == 4);
 
-    // A 0x10 MIFARE poll result must not be promoted to ISO-DEP just
-    // because the SAK has bit 0x20 set; the generic 0x00 poll must return 0x20.
+    // A 0x10 MIFARE poll result with an ISO-DEP SAK is inconsistent.
+    // Do not advertise it as MIFARE or silently promote it to ISO-DEP.
     target = {};
     target.targetNumber = 1;
     target.pollType = 0x10;
     target.rawData = {1, 0x00, 0x08, 0x20, 4, 0x11, 0x22, 0x33, 0x44};
     packet = Pn532DiscoveryNotificationForTarget(target, 1, kDiscoverNtfLast);
-    CHECK(!packet.empty());
-    CHECK(packet[4] == kProtocolMifare);
+    CHECK(packet.empty());
 
     target = {};
     target.targetNumber = 1;
