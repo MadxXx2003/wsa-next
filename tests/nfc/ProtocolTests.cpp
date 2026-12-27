@@ -201,8 +201,8 @@ void NciDynamicDiscoveryBatch() {
     const std::array<std::uint8_t, 9> ats{
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
 
-    // Activation packet construction is tested here. The HAL must still
-    // announce RF_DISCOVER_NTF and wait for RF_DISCOVER_SELECT_CMD.
+    // Activation packet construction is tested here; the HAL uses this NTF
+    // directly for a single endpoint and only uses discovery/select for batches.
     const auto singleActivation = TypeAActivatedNotificationForTarget(
         1, uidA, atqa, 0x20, ats);
     CHECK(!singleActivation.empty());
@@ -222,8 +222,8 @@ void NciDynamicDiscoveryBatch() {
     // Poll-A parameters include SEL_RES length followed by SEL_RES.
     CHECK(first[6] == 9);
     CHECK(first[7] == atqa[0] && first[8] == atqa[1]);
-    CHECK(first[9] == uid.size());
-    CHECK(std::equal(uid.begin(), uid.end(), first.begin() + 10));
+    CHECK(first[9] == uidA.size());
+    CHECK(std::equal(uidA.begin(), uidA.end(), first.begin() + 10));
     CHECK(first[14] == 0x01);
     CHECK(first[15] == 0x20);
     CHECK(first.size() == 17);
