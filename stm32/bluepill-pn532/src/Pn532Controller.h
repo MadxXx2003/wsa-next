@@ -37,7 +37,7 @@ public:
                uint8_t targetTypeCount,bool& performed,uint16_t timeoutMs=1800);
  void resetPollSchedule(){pollRound_=0;}
  bool exchangeApdu(uint8_t targetNumber,const uint8_t* command,uint8_t commandLength,uint8_t* response,uint8_t& responseLength);
- bool exchangeFrame(uint8_t targetNumber,const uint8_t* frame,uint8_t frameLength,uint8_t* response,uint8_t& responseLength);
+ bool exchangeFrame(uint8_t targetNumber,uint8_t pollType,const uint8_t* frame,uint8_t frameLength,uint8_t* response,uint8_t& responseLength);
 private:
  Adafruit_PN532 nfc_;
  bool ready_=false;
