@@ -413,26 +413,19 @@ bool PcscNfc::StartBridge() {
 
     mCardReady = cardReady;
     const std::size_t atrSize = cardAtr.size();
-    std::size_t inventoryCount = cardTargets.size();
+    const std::size_t inventoryCount = cardTargets.size();
+    const bool hasIsoDep = std::any_of(cardTargets.begin(), cardTargets.end(),
+        [](const auto& target) { return WN::Nfc::Nci::IsIsoDepTarget(target); });
     {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         mCardAtr = std::move(cardAtr);
         mTargets = std::move(cardTargets);
-        mCardUid.clear(); mCardAtqa = {}; mCardSak = 0; mCardAts.clear();
-        for (const auto& target : mTargets) {
-            if (WN::Nfc::Nci::IsIsoDepTarget(target)) {
-                mCardUid = target.uid; mCardAtqa = target.atqa;
-                mCardSak = target.sak; mCardAts = target.ats;
-                break;
-            }
-        }
-        mCardIsoDep = std::any_of(mTargets.begin(), mTargets.end(),
-            [](const auto& target) { return WN::Nfc::Nci::IsIsoDepTarget(target); });
+
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "BRIDGE[7] handshake complete; card=%s ATR=%zu PN532_targets=%zu ISO-DEP=%u",
                         mCardReady ? "present" : "absent", atrSize, inventoryCount,
-                        mCardIsoDep.load() ? 1u : 0u);
+                        hasIsoDep ? 1u : 0u);
     return true;
 }
 void PcscNfc::DropBridgeLocked() {
@@ -444,7 +437,7 @@ void PcscNfc::DropBridgeLocked() {
     mCardReady = false;
     {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
-        mCardAtr.clear(); mCardUid.clear(); mCardAtqa = {}; mCardSak = 0; mCardAts.clear(); mTargets.clear(); mAdvertisedTargets.clear(); mCardIsoDep = false; mActivePn532TargetNumber = 0;
+        mCardAtr.clear(); mTargets.clear(); mAdvertisedTargets.clear(); mActivePn532TargetNumber = 0;
     }
 }
 
@@ -466,16 +459,7 @@ bool PcscNfc::PollReaderStateLocked(bool& ready) {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         mCardAtr = std::move(atr);
         mTargets = std::move(targets);
-        mCardUid.clear(); mCardAtqa = {}; mCardSak = 0; mCardAts.clear();
-        for (const auto& target : mTargets) {
-            if (WN::Nfc::Nci::IsIsoDepTarget(target)) {
-                mCardUid = target.uid; mCardAtqa = target.atqa;
-                mCardSak = target.sak; mCardAts = target.ats;
-                break;
-            }
-        }
-        mCardIsoDep = std::any_of(mTargets.begin(), mTargets.end(),
-            [](const auto& target) { return WN::Nfc::Nci::IsIsoDepTarget(target); });
+
     }
     // Retain the last valid RF metadata across transient negative polls. The
     // poll worker clears it only after the target-loss debounce expires.
@@ -653,7 +637,7 @@ void PcscNfc::PollLoop() {
                         {
                             std::lock_guard<std::mutex> stateLock(mStateMutex);
                             mTargets.clear();
-                            mCardIsoDep = false;
+                            
                         }
                         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                             "Native NFC inventory lost after %u consecutive misses",
@@ -791,8 +775,6 @@ void PcscNfc::PollLoop() {
         } else if (!bridgeConnected && mTargetAnnounced.exchange(false)) {
             const bool wasActivated = mActivated.exchange(false);
             mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
             mActivatedTargetId = 0;
             if (wasActivated) SendDeactivation(0x03, 0x02);
         }
@@ -852,8 +834,8 @@ bool PcscNfc::StopSession(bool notifyClient) {
     mTypeAPollEnabled = false;
     mTargetAnnounced = false;
     mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
+
+
     mActivatedTargetId = 0;
     mActivated = false;
     InvalidateApduSession();
@@ -1643,8 +1625,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 mDiscoveryActive = false;
                 mTargetAnnounced = false;
                 mTargetSleepingMask = 0;
-                mUnsupportedSelectionPending = false;
-                mSelectionFallbackWindow = false;
                 {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     mAdvertisedTargets.clear();
@@ -1668,8 +1648,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 // DISCOVERY requests a fresh round of polling.
                 mTargetAnnounced = false;
                 mTargetSleepingMask = 0;
-                mUnsupportedSelectionPending = false;
-                mSelectionFallbackWindow = false;
+
+
                 {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     mAdvertisedTargets.clear();
