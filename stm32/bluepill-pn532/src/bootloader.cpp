@@ -221,8 +221,11 @@ bool ReceiveAndInstall() {
         if (!ReadExact(chunk, count)) { Reply("ERRT"); return false; }
         uint32_t crc = Crc32Update(0xFFFFFFFFu, packetHeader + 4, 6);
         crc = Crc32Update(crc, chunk, count) ^ 0xFFFFFFFFu;
-        if (crc != packetCrc || !ProgramBytes(kAppAddress + offset, chunk, count)) {
-            Reply("ERRW"); return false;
+        // Keep transport-integrity failures separate from MCU flash failures.
+        // This lets the host diagnose the first failing layer without guessing.
+        if (crc != packetCrc) { Reply("ECRC"); return false; }
+        if (!ProgramBytes(kAppAddress + offset, chunk, count)) {
+            Reply("EFLA"); return false;
         }
         offset += count;
         uint8_t ack[8] = {'A','C','K','1'};
