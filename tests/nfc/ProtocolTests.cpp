@@ -378,7 +378,7 @@ void NciT3tPollingNotification() {
         kMessageNotification, kRfGroup, kRfT3tPolling,
         std::vector<std::uint8_t>{kStatusFailed});
     CHECK(failed == expectedFailed);
-    CHECK(T3tPollingNotification({}) == expectedFailed);
+    CHECK(T3tPollingNotification(std::span<const std::uint8_t>{}) == expectedFailed);
 }
 
 void NciType3FelicaFrameActivation() {
