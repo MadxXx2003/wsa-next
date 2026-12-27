@@ -285,3 +285,9 @@ Do not change this baseline section retroactively. Append dated implementation e
 - Corrected Type-3 polling semantics: the four command bytes are preserved as opaque SENSF_REQ parameters. A valid command currently receives STATUS_SEMANTIC_ERROR because this HAL has not activated the poll-side Frame interface and the bridge cannot yet transport the SENSF_REQ. This is deliberately not acknowledged as successful.
 - These corrections supersede the earlier Stage 1 mapping-slice wording above where it described per-technology mode triples or filtering targets by the mapping table.
 - Reference check: NCI 1.0 specifies the mapping mode bits, default Frame mapping, explicit select override, and T3T polling state preconditions. No runtime build or hardware test is claimed.
+### 2026-12-27 — First full CI pass
+
+- GitHub Actions run [52052739884](https://github.com/MadxXx2003/wsa-next/actions/runs/52052739884) completed successfully on code/test commit ce7ded97fd1bba75b51e685f494f2772253f21b4.
+- Windows job: portable NFC protocol/NCI tests passed; PC/SC host compiled; artifact upload passed.
+- Android ARM64 job: Android 12L HIDL 1.2 HAL module compiled; Magisk module and vendor installer packaging passed; artifact upload passed.
+- This verifies compilation and portable tests only. It does not verify NFC RF behavior, target activation, Type-F polling, Frame/NFC-DEP exchanges, or the physical SM-T585 + PN532 setup.
