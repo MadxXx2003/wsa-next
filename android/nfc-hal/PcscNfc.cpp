@@ -674,11 +674,10 @@ void PcscNfc::PollLoop() {
                 }
                 if (discovery && !announced && !physicalTargets.empty()) {
                     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                        "PN532 inventory ready: physical=%zu valid_ISO_DEP=%zu (hardware Tg limit=%zu)",
-                                        physicalTargets.size(), isoDepTargets.size(),
-                                        WN::Nfc::Nci::kMaxPn532Targets);
+                                        "PN532 inventory ready: physical=%zu ISO-DEP-capable=%zu (all physical targets retained)",
+                                        physicalTargets.size(), isoDepTargets.size());
                 }
-                if (announced && !sameInventory(previousInventory, isoDepTargets)) {
+                if (announced && !sameInventory(previousInventory, physicalTargets)) {
                     const bool wasActivated = mActivated.exchange(false);
                     const auto oldId = mActivatedTargetId.exchange(0);
                     mActivePn532TargetNumber = 0;
@@ -691,17 +690,18 @@ void PcscNfc::PollLoop() {
                     InvalidateApduSession();
                     if (wasActivated) SendDeactivation(0x03, 0x02);
                     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                        "PN532 inventory changed: old_NCI_id=%u old_count=%zu new_physical=%zu new_ISO_DEP=%zu; old activation withdrawn",
-                                        oldId, previousInventory.size(), physicalTargets.size(),
-                                        isoDepTargets.size());
+                                        "PN532 inventory changed: old_NCI_id=%u old_count=%zu new_count=%zu; old activation withdrawn",
+                                        oldId, previousInventory.size(), physicalTargets.size());
                     announced = false;
                 }
 
-                if (discovery && !isoDepTargets.empty() && !announced &&
+                if (discovery && !physicalTargets.empty() && !announced &&
                     !mTargetAnnounced.exchange(true)) {
                     bool encodingOk = true;
-                    if (isoDepTargets.size() == 1) {
-                        const auto& target = isoDepTargets.front();
+                    // Preserve the optimized single ISO-DEP activation path only when
+                    // the complete physical inventory consists of that one supported target.
+                    if (physicalTargets.size() == 1 && isoDepTargets.size() == 1) {
+                        const auto& target = physicalTargets.front();
                         const auto activation = WN::Nfc::Nci::TypeAActivatedNotificationForTarget(
                             0x01, target.uid, target.atqa, target.sak, target.ats);
                         if (activation.empty()) {
@@ -709,7 +709,7 @@ void PcscNfc::PollLoop() {
                         } else {
                             {
                                 std::lock_guard<std::mutex> stateLock(mStateMutex);
-                                mAdvertisedTargets = isoDepTargets;
+                                mAdvertisedTargets = physicalTargets;
                             }
                             InvalidateApduSession();
                             mActivatedTargetId = 0x01;
@@ -717,21 +717,20 @@ void PcscNfc::PollLoop() {
                             mActivated = true;
                             SendNci(activation);
                             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                                "NCI discovery: PN532 reported 1 supported ISO-DEP endpoint; auto-activated directly (no RF_DISCOVER_NTF) NCI_id=1 Tg=%u UID=%s ATQA=%02X%02X SAK=%02X ATS=%zu",
+                                                "NCI discovery: one ISO-DEP target auto-activated; Tg=%u UID=%s ATS=%zu",
                                                 target.targetNumber, FormatBytes(target.uid).c_str(),
-                                                target.atqa[0], target.atqa[1], target.sak,
                                                 target.ats.size());
                         }
                     } else {
                         {
                             std::lock_guard<std::mutex> stateLock(mStateMutex);
-                            mAdvertisedTargets = isoDepTargets;
+                            mAdvertisedTargets = physicalTargets;
                         }
-                        for (std::size_t i = 0; i < isoDepTargets.size(); ++i) {
-                            const auto& target = isoDepTargets[i];
+                        for (std::size_t i = 0; i < physicalTargets.size(); ++i) {
+                            const auto& target = physicalTargets[i];
                             const std::uint8_t discoveryId = static_cast<std::uint8_t>(i + 1);
                             const std::uint8_t notificationType =
-                                (i + 1 == isoDepTargets.size())
+                                (i + 1 == physicalTargets.size())
                                     ? WN::Nfc::Nci::kDiscoverNtfLast
                                     : WN::Nfc::Nci::kDiscoverNtfMore;
                             auto notification = WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
@@ -742,10 +741,10 @@ void PcscNfc::PollLoop() {
                             }
                             SendNci(std::move(notification));
                             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                                "NCI discovery result %zu/%zu: NCI_id=%u PN532_Tg=%u protocol=ISO-DEP notification=%s UID=%s ATS=%zu",
-                                                i + 1, isoDepTargets.size(), discoveryId,
+                                                "NCI discovery result %zu/%zu: NCI_id=%u PN532_Tg=%u protocol=0x%02X UID=%s ATS=%zu",
+                                                i + 1, physicalTargets.size(), discoveryId,
                                                 target.targetNumber,
-                                                notificationType == WN::Nfc::Nci::kDiscoverNtfMore ? "MORE" : "LAST",
+                                                (target.sak & 0x20) ? WN::Nfc::Nci::kProtocolIsoDep : 0,
                                                 FormatBytes(target.uid).c_str(), target.ats.size());
                         }
                     }
@@ -755,9 +754,9 @@ void PcscNfc::PollLoop() {
                         mActivatedTargetId = 0;
                         mActivePn532TargetNumber = 0;
                         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                            "NCI discovery withheld: failed to encode actual PN532 inventory");
+                                            "NCI discovery withheld: failed to encode physical PN532 inventory");
                     }
-                } else if (discovery && isoDepTargets.empty() && mTargetAnnounced.exchange(false)) {
+                } else if (discovery && physicalTargets.empty() && mTargetAnnounced.exchange(false)) {
                     const bool wasActivated = mActivated.exchange(false);
                     mActivatedTargetId = 0;
                     mActivePn532TargetNumber = 0;
@@ -769,7 +768,7 @@ void PcscNfc::PollLoop() {
                     InvalidateApduSession();
                     if (wasActivated) SendDeactivation(0x03, 0x02);
                     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                        "PN532 inventory has no supported ISO-DEP endpoints; no NCI discovery result emitted");
+                                        "PN532 physical inventory is empty; discovery withdrawn");
                 }
             }
             nextReaderPoll = Clock::now() +
