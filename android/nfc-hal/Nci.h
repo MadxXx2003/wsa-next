@@ -346,7 +346,7 @@ inline std::vector<std::uint8_t> CoreInitResponse() {
         0x02,                         // number of supported RF interfaces
         kRfInterfaceFrame,            // Frame
         kRfInterfaceIsoDep,           // ISO-DEP
-        0x00,                         // no dynamic logical connections
+        0x01,                         // one static RF logical connection
         0x00, 0x00,                   // no listen-mode routing table
         kMaxControlPayload,           // maximum control packet payload
         0x00, 0x00,                   // large-parameter segmentation not supported
