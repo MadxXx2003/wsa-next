@@ -885,11 +885,11 @@ void NciSingleEndpointAutoActivation() {
     isoDep.targetNumber = 1;
     isoDep.pollType = 0x20;
     isoDep.rawData = {1, 0x00, 0x04, 0x20, 4,
-                      0xEF, 0x17, 0x10, 0xD6, 0x04, 0x75, 0x77, 0x81};
+                      0xEF, 0x17, 0x10, 0xD6, 0x02, 0x05};
     isoDep.uid = {0xEF, 0x17, 0x10, 0xD6};
     isoDep.atqa = {0x00, 0x04};
     isoDep.sak = 0x20;
-    isoDep.ats = {0x75, 0x77, 0x81};
+    isoDep.ats = {0x05};
 
     const std::array<RfProtocolMapping, 1> mappings{{
         {kProtocolIsoDep, static_cast<std::uint8_t>(kRfMapModePoll | kRfMapModeListen),
@@ -909,10 +909,9 @@ void NciSingleEndpointAutoActivation() {
     CHECK(activated[3] == 1);
     CHECK(activated[4] == kRfInterfaceIsoDep);
     CHECK(activated[5] == kProtocolIsoDep);
-    CHECK(activated[activated.size() - 4] == 0x03);
-    CHECK(activated[activated.size() - 3] == 0x75);
-    CHECK(activated[activated.size() - 2] == 0x77);
-    CHECK(activated.back() == 0x81);
+    CHECK(activated[activated.size() - 3] == 0x02);
+    CHECK(activated[activated.size() - 2] == 0x01);
+    CHECK(activated.back() == 0x05);
 
     // A Type-A ISO-DEP SAK without a physical ATS is not an activated ISO-DEP
     // endpoint. The NFCC must report activation failure, not send empty ATS.
