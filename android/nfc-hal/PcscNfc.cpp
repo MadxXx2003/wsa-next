@@ -2328,8 +2328,24 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                     target.ats.size());
                 return;
             }
+            const bool wasSleeping =
+                (mTargetSleepingMask.load() & static_cast<std::uint8_t>(1u << (requestedId - 1))) != 0;
+            if (wasSleeping && !ControlTarget(target.targetNumber, 4)) {
+                // NCI 1.0 requires selection failure to be reported through
+                // CORE_GENERIC_ERROR_NTF while remaining in W4_HOST_SELECT.
+                SendNci(StatusResponse(kRfGroup, packet.opcode));
+                SendNci(WN::Nfc::Nci::CoreGenericErrorNotification(
+                    WN::Nfc::Nci::kStatusActivationFailed));
+                __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                    "PN532 InSelect failed for sleeping target Tg=%u; retained discovery entry",
+                                    target.targetNumber);
+                return;
+            }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             InvalidateApduSession();
+            if (wasSleeping)
+                mTargetSleepingMask.fetch_and(static_cast<std::uint8_t>(
+                    ~(1u << (requestedId - 1))));
             mActivatedTargetId = requestedId;
             mActivePn532TargetNumber = target.targetNumber;
             mActiveRfInterface = requestedInterface;
