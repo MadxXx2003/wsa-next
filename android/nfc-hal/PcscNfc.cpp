@@ -1391,6 +1391,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
                     {0x01, {0x01}},       // CON_DEVICE_LIMIT: one concurrent RF connection (read-only)
                     {0x08, {0x00}},       // PA_BAIL_OUT: NCI 1.0 default
+                    {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
+                    {0x19, {0x00}},       // PF_RC_CODE: default SENSF_REQ request code
                 };
             }
             {
@@ -1429,8 +1431,16 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 }
 
                 const auto found = mConfigParameters.find(id);
+                const bool invalidFRate = id == 0x18 &&
+                    (length != 1 || (packet.payload[offset] != 0x01 &&
+                                     packet.payload[offset] != 0x02));
+                // PN532 InAutoPoll cannot carry a non-default SENSF_REQ
+                // request code, so reject that valid-but-unimplemented value.
+                const bool unsupportedFRequestCode = id == 0x19 &&
+                    (length != 1 || packet.payload[offset] != 0x00);
                 if (found == mConfigParameters.end() || id == 0x01 ||
-                    length != found->second.size()) {
+                    length != found->second.size() || invalidFRate ||
+                    unsupportedFRequestCode) {
                     invalidParameters.push_back(id);
                 } else {
                     found->second.assign(packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
@@ -1675,7 +1685,15 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                        WN::Nfc::Nci::kStatusInvalidParam));
                 return;
             }
-            const auto pollProfile = WN::Nfc::Nci::BuildPn532PollProfile(configurations);
+            std::uint8_t fBitRate = 0x01;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                const auto configured = mConfigParameters.find(0x18);
+                if (configured != mConfigParameters.end() && configured->second.size() == 1)
+                    fBitRate = configured->second[0];
+            }
+            const auto pollProfile =
+                WN::Nfc::Nci::BuildPn532PollProfile(configurations, fBitRate);
             std::size_t knownTargets = 0;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
