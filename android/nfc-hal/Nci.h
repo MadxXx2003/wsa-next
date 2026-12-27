@@ -371,16 +371,17 @@ inline std::vector<std::uint8_t> CoreResetResponse(std::uint8_t configStatus = 0
 }
 
 inline std::vector<std::uint8_t> CoreInitResponse() {
-    // Frame, ISO-DEP and NFC-DEP are the three implemented poll interfaces.
-    constexpr std::array<std::uint8_t, 20> payload{
+    // Advertise only RF interfaces with an implemented data and lifecycle path.
+    // NFC-DEP is deliberately omitted until ATR/PSL, DEP data exchange, LLCP,
+    // and Sleep_AF are implemented end-to-end.
+    constexpr std::array<std::uint8_t, 19> payload{
         0x00,                         // status
-        0x01, 0x00, 0x00, 0x00,       // NFCC supports RF_DISCOVER frequency configuration
-        0x03,                         // number of supported RF interfaces
+        0x01, 0x00, 0x00, 0x00,       // DH-only discovery configuration; frequency supported
+        0x02,                         // supported RF interfaces
         kRfInterfaceFrame,            // Frame
         kRfInterfaceIsoDep,           // ISO-DEP
-        kRfInterfaceNfcDep,           // NFC-DEP
-        0x01,                         // one static RF logical connection
-        0xFD, 0x00,                   // 253-byte DH routing table (fits one NCI NTF)
+        0x00,                         // no dynamic logical connections
+        0x00, 0x00,                   // no Listen Mode Routing support
         kMaxControlPayload,           // maximum control packet payload
         0x00, 0x00,                   // large-parameter segmentation not supported
         0x00,                         // manufacturer ID unavailable
