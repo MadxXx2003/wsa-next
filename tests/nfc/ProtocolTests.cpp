@@ -497,7 +497,7 @@ void NciApduReassembly() {
     packet.messageType = kMessageData;
     packet.groupOrConnection = 0;
     packet.moreFragments = false;
-    packet.payload.clear();
+    packet.payload = {}; // empty NCI DATA payload
     CHECK(reassembler.Append(packet, complete) == ReassemblyResult::Complete);
     CHECK(complete.empty());
 
