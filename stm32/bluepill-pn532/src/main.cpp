@@ -119,8 +119,11 @@ void Handle(const Pn532Wire::Frame&f){
    const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::FrameResponse,f.sequence,e,1);break;
   }
   bool targetExists=false;
-  for(uint8_t i=0;i<lastTargets.count;++i)
-   if(lastTargets.items[i].targetNumber==f.payload[0])targetExists=true;
+  for(uint8_t i=0;i<lastTargets.count;++i){
+   const Pn532Target& target=lastTargets.items[i];
+   if(target.targetNumber==f.payload[0]&&target.pollType==0x10&&
+      target.rawLength>=5&&target.rawData[3]==0x00)targetExists=true;
+  }
   if(!targetExists){
    const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::FrameResponse,f.sequence,e,1);break;
   }
