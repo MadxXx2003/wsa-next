@@ -438,13 +438,6 @@ inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.pollType == 0x20) {
         return IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0;
     }
-    if (target.pollType == 0x03) {
-        if (!IsTypeBFrameTarget(target)) return {};
-        return TypeBDiscoveryNotificationForTarget(
-            discoveryId, raw.subspan(1, 12), notificationType,
-            kProtocolUndetermined);
-    }
-
     if (target.pollType == 0x23) {
         const auto raw = std::span<const std::uint8_t>(target.rawData);
         return raw.size() >= 14 && raw[0] == target.targetNumber &&
@@ -556,6 +549,13 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
             sak == 0x00 ? kProtocolType2Tag : kProtocolMifare;
         return TypeADiscoveryNotificationForProtocol(
             discoveryId, protocol, uid, atqa, sak, notificationType);
+    }
+
+    if (target.pollType == 0x03) {
+        if (!IsTypeBFrameTarget(target)) return {};
+        return TypeBDiscoveryNotificationForTarget(
+            discoveryId, raw.subspan(1, 12), notificationType,
+            kProtocolUndetermined);
     }
 
     if (target.pollType == 0x23) {
