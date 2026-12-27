@@ -515,3 +515,6 @@ The NCI 1.0 Table 8 resource fields were also overstated. The static RF connecti
 
 - PN532 UM0701-02 §7.3.11 explicitly defines `InRelease(Tg=0x00)` as release of all known targets. The library's old guard incorrectly rejected Tg=0; it has been removed, so reset and discovery-stop cleanup now use the documented all-target operation rather than issuing repeated single-target releases.
 - **AOSP routing compatibility exception:** the HAL advertises zero Listen Mode Routing capacity, but Android builds may still send a default DH-only `RF_SET_LISTEN_MODE_ROUTING_CMD`. The current handler caches such DH-only entries for GET consistency and rejects off-host NFCEE destinations; it does not implement Listen activation or route RF traffic. This is a compatibility shim, not full Listen Mode Routing support, and must not be described as such.
+
+
+- Frame-interface activation advertises a 62-byte maximum Data packet payload (`0x3E`), while ISO-DEP advertises 240 bytes (`0xF0`). The response fragmenter now uses the active interface's advertised limit; Frame responses (including their trailing status octet) are split at 62 bytes instead of incorrectly using the ISO-DEP 240-byte default.
