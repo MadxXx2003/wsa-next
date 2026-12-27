@@ -2376,34 +2376,64 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-            const std::uint8_t type = packet.payload[0];
+            const std::uint8_t requestedType = packet.payload[0];
             const std::uint8_t activeId = mActivatedTargetId.load();
+            const std::uint8_t targetNumber = mActivePn532TargetNumber.load();
+            const std::uint8_t activeInterface = mActiveRfInterface.load();
+            const std::uint8_t activeProtocol = mActiveProtocol.load();
+            const bool wasActivated = mActivated.load();
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF_DEACTIVATE_CMD: type=%u discovery=%u announced=%u sleeping=0x%02X activated=%u activeNciId=%u activePn532Tg=%u",
-                                type, mDiscoveryActive.load() ? 1u : 0u,
+                                "RF_DEACTIVATE_CMD: type=%u discovery=%u announced=%u sleeping=0x%02X activated=%u activeNciId=%u activePn532Tg=%u interface=0x%02X protocol=0x%02X",
+                                requestedType, mDiscoveryActive.load() ? 1u : 0u,
                                 mTargetAnnounced.load() ? 1u : 0u,
-                                mTargetSleepingMask.load(), mActivated.load() ? 1u : 0u,
-                                activeId, mActivePn532TargetNumber.load());
-            if (type > 0x03) {
+                                mTargetSleepingMask.load(), wasActivated ? 1u : 0u,
+                                activeId, targetNumber, activeInterface, activeProtocol);
+            if (requestedType > 0x03) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
                 return;
             }
-            if (!mDiscoveryActive.load() || (!mActivated.load() && type != 0x00)) {
+            if (!mDiscoveryActive.load() || (!wasActivated && requestedType != 0x00)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
             }
-            if (type == 0x01 || type == 0x02) {
-                // SLEEP/SLEEP_AF require a technology-specific RF release
-                // (HLTA/HLTB/SLEEP_REQ or NFC-DEP release). The current PN532
-                // bridge does not implement those release sequences, so never
-                // acknowledge them as a successful software-only state change.
+
+            // NCI 1.0 Poll-side ISO-DEP supports Sleep Mode, but not Sleep_AF.
+            // Poll-side NFC-DEP supports Sleep_AF, but not Sleep Mode.
+            if ((requestedType == 0x01 &&
+                 (activeInterface != WN::Nfc::Nci::kRfInterfaceIsoDep ||
+                  activeProtocol != WN::Nfc::Nci::kProtocolIsoDep)) ||
+                (requestedType == 0x02 &&
+                 (activeInterface != WN::Nfc::Nci::kRfInterfaceNfcDep ||
+                  activeProtocol != WN::Nfc::Nci::kProtocolNfcDep))) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode,
                                        WN::Nfc::Nci::kStatusRejected));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                    "RF_DEACTIVATE_CMD SLEEP/SLEEP_AF rejected: PN532 RF release sequence is not implemented");
+                                    "RF_DEACTIVATE type=%u rejected for interface=0x%02X protocol=0x%02X per NCI 1.0",
+                                    requestedType, activeInterface, activeProtocol);
                 return;
             }
-            const bool wasActivated = mActivated.exchange(false);
+
+            // The bridge maps Sleep/Sleep_AF to PN532 InDeselect and Idle/
+            // Discovery to InRelease. The PN532 selects the protocol-specific
+            // RF procedure (ISO-DEP S(DESELECT), NFC-DEP DSL_REQ/RLS_REQ,
+            // Type-A HLTA, or Type-B HLTB).
+            bool protocolDeactivationOk = true;
+            if (wasActivated) {
+                protocolDeactivationOk =
+                    ControlTarget(targetNumber, requestedType);
+            }
+
+            // NCI 1.0 §7.3.2 requires a failed Sleep/Sleep_AF procedure to
+            // fall back to Idle notification and RFST_IDLE, not a false Sleep.
+            const bool sleepFailure =
+                (requestedType == 0x01 || requestedType == 0x02) &&
+                !protocolDeactivationOk;
+            const std::uint8_t effectiveType =
+                sleepFailure ? 0x00 : requestedType;
+            const std::uint8_t reason =
+                sleepFailure ? 0x02 : 0x00; // RF_Link_Loss or DH_Request.
+
+            mActivated = false;
             mActiveRfInterface = 0;
             mActiveProtocol = 0;
             mActiveRfTechMode = 0;
@@ -2412,9 +2442,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             (void)mActivatedTargetId.exchange(0);
             (void)mActivePn532TargetNumber.exchange(0);
             SendNci(StatusResponse(kRfGroup, packet.opcode));
-            if (type == 0x00) {
-                // IDLE terminates the current discovery cycle. The next
-                // RF_DISCOVER_CMD starts a fresh inventory from the PN532.
+
+            if (effectiveType == 0x00) {
                 mDiscoveryActive = false;
                 mTargetAnnounced = false;
                 mTargetSleepingMask = 0;
@@ -2422,25 +2451,41 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     mAdvertisedTargets.clear();
                 }
-                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                    "RF_DEACTIVATE IDLE: discovery batch discarded; next RF_DISCOVER starts a new PN532 inventory");
-            } else {
-                // DISCOVERY requests a fresh round of polling.
+                if (sleepFailure) {
+                    __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                        "PN532 protocol deactivation failed; falling back to NCI IDLE");
+                    // Best-effort release prevents a failed deselect from
+                    // leaving a stale PN532 target selected across reset.
+                    if (wasActivated) (void)ControlTarget(targetNumber, 0);
+                } else {
+                    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                        "RF_DEACTIVATE IDLE: PN532 target released; discovery batch discarded");
+                }
+            } else if (effectiveType == 0x03) {
                 mTargetAnnounced = false;
                 mTargetSleepingMask = 0;
-
-
                 {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     mAdvertisedTargets.clear();
                 }
                 __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                    "RF_DEACTIVATE DISCOVERY: old batch cleared; fresh PN532 inventory will be announced");
+                                    "RF_DEACTIVATE DISCOVERY: PN532 target released; fresh inventory will be announced");
+            } else {
+                // Sleep keeps the greedy collection and RF Discovery ID valid.
+                // Android can select this sleeping endpoint again; the select
+                // path performs PN532 InSelect before sending activation NTF.
+                mTargetSleepingMask.fetch_or(static_cast<std::uint8_t>(
+                    1u << (activeId - 1)));
+                mTargetAnnounced = true;
+                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                    "RF_DEACTIVATE SLEEP: target Tg=%u retained in PN532 and marked sleeping",
+                                    targetNumber);
             }
+
             if (wasActivated) {
                 InvalidateApduSession();
-                SendDeactivation(type, 0x00);
-            } else if (type == 0x00) {
+                SendDeactivation(effectiveType, reason);
+            } else if (effectiveType == 0x00) {
                 InvalidateApduSession();
             }
             return;
