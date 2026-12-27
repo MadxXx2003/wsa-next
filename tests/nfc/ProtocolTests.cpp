@@ -1087,6 +1087,13 @@ void NciApduResponseFragmentation() {
     CHECK(Parse(emptyFragments.front(), packet));
     CHECK(!packet.moreFragments && packet.payload.empty());
     CHECK(FragmentData(response, 0x10).empty());
+    const std::vector<std::uint8_t> frameResponse(63, 0xA5);
+    const auto frameFragments = FragmentData(frameResponse, 0, 0x3E);
+    CHECK(frameFragments.size() == 2);
+    CHECK(Parse(frameFragments[0], packet));
+    CHECK(packet.moreFragments && packet.payload.size() == 0x3E);
+    CHECK(Parse(frameFragments[1], packet));
+    CHECK(!packet.moreFragments && packet.payload.size() == 1);
 }
 
 }  // namespace
