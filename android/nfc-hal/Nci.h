@@ -559,9 +559,8 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     }
 
     if (target.pollType == 0x11 || target.pollType == 0x12) {
-        // POL_RES length is 18/20. Passive DEP appends the genuine ATR_RES
-        // after the same SENSF_RES fields; retain it in rawData without
-        // pretending it is part of the NCI technology parameters.
+        // Type-3 POL_RES contains the real SENSF_RES following Tg, length,
+        // and response code. No DEP extension is accepted on this path.
         if (raw.size() < 19 || raw[0] != target.targetNumber ||
             (raw[1] != 18 && raw[1] != 20) || raw[2] != 0x01) return {};
         const std::size_t pollResponseLength = raw[1];
