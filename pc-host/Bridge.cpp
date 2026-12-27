@@ -278,7 +278,7 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 if (!sendState()) { endReason = "initial reader state send failed"; return; }
                 break;
             }
-            case Type::ReaderState:
+            case Type::ReaderState: {
                 if (!greeted || frame->payload.size() < 2 ||
                     frame->payload[0] > 1 || frame->payload[1] > 15 ||
                     frame->payload.size() != 2 + static_cast<std::size_t>(frame->payload[1]) * 2) {
@@ -316,6 +316,7 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 }
                 if (!sendState()) { endReason = "reader state send failed"; return; }
                 break;
+            }
             case Type::ApduRequest: {
                 if (!greeted || (pn532Reader
                         ? (frame->payload.empty() ||
