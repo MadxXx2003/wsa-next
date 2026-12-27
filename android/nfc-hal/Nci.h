@@ -541,6 +541,12 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     const std::span<const std::uint8_t> raw(target.rawData.data(), target.rawData.size());
     if (discoveryId == 0 || raw.empty()) return {};
 
+    if (target.pollType == 0x40) {
+        // Passive NFC-DEP on NFC-A requires InJumpForDEP activation;
+        // never misreport it as MIFARE/Type-2 while that path is unavailable.
+        return {};
+    }
+
     if (target.pollType == 0x10 || target.pollType == 0x20) {
         if (raw.size() < 5 || raw[0] != target.targetNumber) return {};
         const std::size_t uidLength = raw[4];
