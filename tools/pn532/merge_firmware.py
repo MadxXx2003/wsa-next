@@ -38,9 +38,9 @@ def main():
     image_crc = zlib.crc32(app) & 0xFFFFFFFF
     metadata = b"WSA1" + len(app).to_bytes(4, "little") + image_crc.to_bytes(4, "little")
     metadata += (zlib.crc32(metadata) & 0xFFFFFFFF).to_bytes(4, "little")
-    image = (boot + b"\\xff" * (BOOT_BYTES - len(boot)) + app
-             + b"\\xff" * (metadata_offset - APP_START - len(app))
-             + metadata + b"\\xff" * (PAGE_BYTES - len(metadata)))
+    image = (boot + b"\xff" * (BOOT_BYTES - len(boot)) + app
+             + b"\xff" * (metadata_offset - APP_START - len(app))
+             + metadata + b"\xff" * (PAGE_BYTES - len(metadata)))
     if len(image) != flash_bytes:
         raise SystemExit(f"Internal layout error: expected {flash_bytes}, got {len(image)}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
