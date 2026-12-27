@@ -97,7 +97,9 @@ bool Pn532Controller::pollAuto(Pn532Targets& targets,const uint8_t* targetTypes,
    target.targetNumber=target.rawData[0];
   }
   if(target.targetNumber==0||target.targetNumber>2)return false;
-  if(target.pollType==0x10||target.pollType==0x20||target.pollType==0x40){
+  if(target.pollType==0x03){
+   if(target.rawLength!=13)return false;
+  }else if(target.pollType==0x10||target.pollType==0x20||target.pollType==0x40){
    if(target.rawLength<5||target.rawData[4]==0||
       static_cast<size_t>(5u+target.rawData[4])>target.rawLength)return false;
   }else if(target.pollType==0x11||target.pollType==0x12||
@@ -146,7 +148,7 @@ bool Pn532Controller::exchangeFrame(uint8_t targetNumber,uint8_t pollType,
   const uint8_t opcode=frame[0];
   if(opcode!=0x00&&opcode!=0x01&&opcode!=0x10&&opcode!=0x1A&&
      opcode!=0x1C&&opcode!=0x53&&opcode!=0x55&&opcode!=0x72)return false;
- }else if(pollType!=0x10&&pollType!=0x11&&pollType!=0x12){
+ }else if(pollType!=0x03&&pollType!=0x10&&pollType!=0x11&&pollType!=0x12){
   return false;
  }
  // Type-1 and Type-2 Frame-interface commands are not ISO-DEP APDUs.
