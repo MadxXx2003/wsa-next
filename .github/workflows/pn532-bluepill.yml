@@ -29,7 +29,7 @@ jobs:
       - name: Install PlatformIO
         run: python -m pip install --upgrade platformio
 
-      - name: Build PN532 AutoPoll firmware
+      - name: Build PN532 AutoPoll firmware with capability fallback
         working-directory: stm32/bluepill-pn532
         run: pio run
 
