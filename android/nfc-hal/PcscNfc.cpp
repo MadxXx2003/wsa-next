@@ -506,10 +506,20 @@ bool PcscNfc::PollReaderState(bool& ready) {
 bool PcscNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response) {
     if (apdu.size() < 4 || apdu.size() > WN::Nfc::Nci::kMaxReassembledApdu) return false;
     std::lock_guard<std::mutex> lock(mBridgeMutex);
-    if (!SendFrameLocked(Type::ApduRequest, apdu)) {
+    const std::uint8_t targetNumber = mActivePn532TargetNumber.load();
+    if (targetNumber == 0) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "APDU refused: no active PN532 target number");
+        return false;
+    }
+    std::vector<std::uint8_t> request;
+    request.reserve(apdu.size() + 1);
+    request.push_back(targetNumber);
+    request.insert(request.end(), apdu.begin(), apdu.end());
+    if (!SendFrameLocked(Type::ApduRequest, request)) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                            "Reader bridge APDU request could not be sent: command=%zu bytes",
-                            apdu.size());
+                            "Reader bridge APDU request could not be sent: Tg=%u command=%zu bytes",
+                            targetNumber, apdu.size());
         DropBridgeLocked();
         return false;
     }
@@ -538,8 +548,8 @@ bool PcscNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::
     response.assign(frame.payload.begin() + 4, frame.payload.end());
     if (response.size() >= 2) {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "Reader bridge APDU exchange completed: command=%zu bytes response=%zu bytes SW=%02X%02X",
-                            apdu.size(), response.size(),
+                            "Reader bridge APDU exchange completed: Tg=%u command=%zu bytes response=%zu bytes SW=%02X%02X",
+                            targetNumber, apdu.size(), response.size(),
                             static_cast<unsigned>(response[response.size() - 2]),
                             static_cast<unsigned>(response.back()));
     } else {
