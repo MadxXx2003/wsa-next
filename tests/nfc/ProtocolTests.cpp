@@ -239,13 +239,13 @@ void NciRfProtocolMapping() {
     std::vector<RfProtocolMapping> mappings;
     const std::vector<std::uint8_t> valid{
         0x02,
-        kProtocolIsoDep, 0x03, kRfInterfaceIsoDep, // Poll + Listen.
+        kProtocolIsoDep, 0x01, kRfInterfaceIsoDep, // Poll only.
         kProtocolNfcDep, 0x01, kRfInterfaceFrame  // Poll only, default Frame.
     };
     CHECK(ParseRfProtocolMappings(valid, mappings));
     CHECK(mappings.size() == 2);
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolIsoDep, true) == kRfInterfaceIsoDep);
-    CHECK(GetRfInterfaceForProtocol(mappings, kProtocolIsoDep, false) == kRfInterfaceIsoDep);
+    CHECK(GetRfInterfaceForProtocol(mappings, kProtocolIsoDep, false) == kRfInterfaceFrame);
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolNfcDep, true) == kRfInterfaceFrame);
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolNfcDep, false) == kRfInterfaceFrame);
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolType3Tag, true) == kRfInterfaceFrame);
