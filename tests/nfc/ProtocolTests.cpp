@@ -448,6 +448,8 @@ void NciCoreInitCapabilities() {
     CHECK(response[10] == kRfInterfaceIsoDep);
     CHECK(response[11] == 0x00); // No dynamic logical connections.
     CHECK(response[12] == 0x00 && response[13] == 0x00); // No listen routing.
+    CHECK(response[14] == kMaxControlPayload);
+    CHECK(response[15] == 0x00 && response[16] == 0x00); // No large-parameter segmentation.
 }
 
 void NciTypeBFrameParameters() {
