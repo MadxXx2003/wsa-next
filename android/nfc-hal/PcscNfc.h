@@ -88,7 +88,7 @@ private:
                         std::vector<std::uint8_t>& atrResponse);
     bool ExchangeNfcDep(std::span<const std::uint8_t> data,
                         std::vector<std::uint8_t>& response);
-    bool ReleaseNfcDep();
+    bool DeactivateTarget(std::uint8_t targetNumber, std::uint8_t deactivationType);
     void PollLoop();
     void NciLoop();
     void ApduLoop();
