@@ -127,21 +127,25 @@ std::vector<std::uint8_t> State(const Connection* card, LONG error) {
 }
 std::vector<std::uint8_t> State(Pn532Serial& reader) {
     reader.Pump();
-    const auto& target = reader.CurrentTarget();
-    const bool isoDep = target.present && (target.sak & 0x20) != 0;
+    const auto& targets = reader.CurrentTargets();
+    const bool anyIsoDep = std::any_of(targets.begin(), targets.end(),
+        [](const Pn532Serial::Target& target) { return target.present && (target.sak & 0x20) != 0; });
     std::vector<std::uint8_t> payload{
-        static_cast<std::uint8_t>(target.present ? 1 : 0),
-        static_cast<std::uint8_t>(isoDep ? 2 : 0),
-        0x00, 0x00,             // no PC/SC ATR; this is a native NFC-A target
-        0x01,                   // metadata extension version
-        static_cast<std::uint8_t>(target.uid.size())
+        static_cast<std::uint8_t>(targets.empty() ? 0 : 1),
+        static_cast<std::uint8_t>(anyIsoDep ? 2 : 0),
+        0x00, 0x00,
+        0x02,
+        static_cast<std::uint8_t>(targets.size())
     };
-    payload.insert(payload.end(), target.uid.begin(), target.uid.end());
-    payload.push_back(target.atqa[0]);
-    payload.push_back(target.atqa[1]);
-    payload.push_back(target.sak);
-    payload.push_back(static_cast<std::uint8_t>(target.ats.size()));
-    payload.insert(payload.end(), target.ats.begin(), target.ats.end());
+    for (const auto& target : targets) {
+        payload.push_back(target.targetNumber);
+        payload.push_back(static_cast<std::uint8_t>(target.uid.size()));
+        payload.insert(payload.end(), target.uid.begin(), target.uid.end());
+        payload.push_back(target.atqa[0]); payload.push_back(target.atqa[1]);
+        payload.push_back(target.sak);
+        payload.push_back(static_cast<std::uint8_t>(target.ats.size()));
+        payload.insert(payload.end(), target.ats.begin(), target.ats.end());
+    }
     return payload;
 }
 void Refresh(std::unique_ptr<Connection>& card, LONG& error, std::uint64_t id, const char* reason) {
@@ -199,10 +203,18 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
         const bool changed = payload != lastSentState;
         if (changed) {
             if (pn532Reader) {
-                const auto& target = pn532Reader->CurrentTarget();
-                Log("STATE", id, "PN532 -> Android HAL: card=%s UID=%zu ATQA=%02X%02X SAK=%02X",
-                    target.present ? "present" : "absent", target.uid.size(),
-                    target.atqa[0], target.atqa[1], target.sak);
+                const auto& targets = pn532Reader->CurrentTargets();
+                Log("STATE", id, "PN532 -> Android HAL: inventory count=%zu", targets.size());
+                for (const auto& target : targets) {
+                    std::ostringstream uid;
+                    for (std::size_t i = 0; i < target.uid.size(); ++i) {
+                        if (i) uid << ':';
+                        uid << std::hex << std::uppercase << static_cast<unsigned>(target.uid[i]);
+                    }
+                    Log("TARGET", id, "PN532 Tg=%u UID=%s ATQA=%02X%02X SAK=%02X ATS=%zu protocol=%s",
+                        target.targetNumber, uid.str().c_str(), target.atqa[0], target.atqa[1],
+                        target.sak, target.ats.size(), (target.sak & 0x20) ? "ISO-DEP" : "Type-A-non-ISO-DEP");
+                }
             } else {
                 Log("STATE", id, "PC/SC -> Android HAL: card=%s protocol=0x%02lX ATR=%zu error=0x%08lX",
                     card ? "present" : Absent(error) ? "absent" : "unknown",
@@ -295,27 +307,31 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 TransmitResult result;
                 const auto transmitStart = GetTickCount64();
                 if (pn532Reader) {
-                    if (pn532Reader->CurrentTarget().present &&
-                        (pn532Reader->CurrentTarget().sak & 0x20) != 0) {
-                        // Apply the same narrowly scoped SELECT-by-name Le
-                        // workaround used by the PC/SC reader path. This exact
-                        // command is known to fail with trailing Le on this
-                        // card/reader combination and succeed without it.
-                        std::vector<std::uint8_t> pn532Command(frame->payload);
-                        if (NeedsKnownSelectLeWorkaround(pn532Command)) {
-                            pn532Command.pop_back();
-                            Log("APDU", id,
-                                "#%llu applied known SELECT compatibility workaround to PN532 path: omitted trailing Le (13 -> 12 bytes)",
-                                static_cast<unsigned long long>(number));
+                    if (frame->payload.size() >= 5) {
+                        const std::uint8_t targetNumber = frame->payload[0];
+                        const auto* target = pn532Reader->FindTarget(targetNumber);
+                        if (target && (target->sak & 0x20) != 0) {
+                            std::vector<std::uint8_t> pn532Command(frame->payload.begin() + 1, frame->payload.end());
+                            if (NeedsKnownSelectLeWorkaround(pn532Command)) {
+                                pn532Command.pop_back();
+                                Log("APDU", id, "#%llu applied known SELECT compatibility workaround to Tg=%u",
+                                    static_cast<unsigned long long>(number), targetNumber);
+                            }
+                            const bool ok = pn532Reader->Exchange(targetNumber, pn532Command, result.response);
+                            result.error = ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED;
+                            Log(ok ? "APDU" : "ERROR", id,
+                                "#%llu PN532 InDataExchange Tg=%u %s command=%zu response=%zu bytes",
+                                static_cast<unsigned long long>(number), targetNumber,
+                                ok ? "completed" : "failed", pn532Command.size(), result.response.size());
+                        } else {
+                            result.error = SCARD_E_NO_SMARTCARD;
+                            Log("ERROR", id, "#%llu APDU target Tg=%u is absent or not ISO-DEP",
+                                static_cast<unsigned long long>(number), targetNumber);
                         }
-                        const bool ok = pn532Reader->Exchange(pn532Command, result.response);
-                        result.error = ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED;
-                        Log(ok ? "APDU" : "ERROR", id,
-                            "#%llu PN532 InDataExchange %s response=%zu bytes",
-                            static_cast<unsigned long long>(number), ok ? "completed" : "failed",
-                            result.response.size());
                     } else {
-                        result.error = SCARD_E_NO_SMARTCARD;
+                        result.error = SCARD_E_INVALID_PARAMETER;
+                        Log("ERROR", id, "#%llu malformed PN532 APDU request: missing Tg prefix",
+                            static_cast<unsigned long long>(number));
                     }
                 } else if (card) {
                     std::vector<std::uint8_t> rewrittenCommand;
