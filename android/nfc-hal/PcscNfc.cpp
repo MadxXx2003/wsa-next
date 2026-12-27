@@ -2151,6 +2151,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
                 return;
             }
+            if (!mDiscoveryActive.load() || (!mActivated.load() && type != 0x00)) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
+                return;
+            }
             if (type == 0x01 || type == 0x02) {
                 // SLEEP/SLEEP_AF require a technology-specific RF release
                 // (HLTA/HLTB/SLEEP_REQ or NFC-DEP release). The current PN532
@@ -2160,10 +2164,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                        WN::Nfc::Nci::kStatusRejected));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                     "RF_DEACTIVATE_CMD SLEEP/SLEEP_AF rejected: PN532 RF release sequence is not implemented");
-                return;
-            }
-            if (!mDiscoveryActive.load() || (!mActivated.load() && type != 0x00)) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
             }
             const bool wasActivated = mActivated.exchange(false);
