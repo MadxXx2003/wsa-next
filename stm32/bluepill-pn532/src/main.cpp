@@ -49,7 +49,7 @@ void SendTargets(const Pn532Targets& targets){
 void SendLost(){Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,nullptr,0);}
 void Probe(){
  pn532Ready=pn532.begin();lastProbeAt=millis();nextHealthCheckAt=lastProbeAt+3000;
- targetsPresent=false;lastTargets={};missedPolls=0;pollEnabled=false;pollTypeCount=0;
+ targetsPresent=false;lastTargets={};missedPolls=0;pn532.resetPollSchedule();
  if(pn532Ready)SendDeviceInfo(txSequence++);
  else {const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,txSequence++,e,1);}
 }
