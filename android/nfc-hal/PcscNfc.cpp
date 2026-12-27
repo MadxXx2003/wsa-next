@@ -845,6 +845,7 @@ void PcscNfc::PollLoop() {
                     }
                 } else if (discovery && physicalTargets.empty() && mTargetAnnounced.exchange(false)) {
                     const bool wasActivated = mActivated.exchange(false);
+                    mActiveRfInterface = 0;
                     mActivatedTargetId = 0;
                     mActivePn532TargetNumber = 0;
                     mTargetSleepingMask = 0;
@@ -862,6 +863,7 @@ void PcscNfc::PollLoop() {
                 (discovery ? std::chrono::milliseconds(350) : std::chrono::seconds(1));
         } else if (!bridgeConnected && mTargetAnnounced.exchange(false)) {
             const bool wasActivated = mActivated.exchange(false);
+            mActiveRfInterface = 0;
             mTargetSleepingMask = 0;
             mActivatedTargetId = 0;
             mActivePn532TargetNumber = 0;
