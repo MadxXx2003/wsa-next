@@ -139,12 +139,13 @@ bool Pn532Controller::exchangeFrame(uint8_t targetNumber,uint8_t pollType,
  if(!ready_||targetNumber==0||targetNumber>2||!frame||frameLength==0||
     frameLength>62||!response)return false;
  if(pollType==0x04){
-  // The PN532 implements the standard Jewel RID/RALL/READ8/WRITE-E8/
-  // WRITE-NE8 commands internally. Other Type-1 commands require raw CIU
-  // register/bit framing and are not falsely forwarded as byte exchanges.
+  // UM0701-02 defines the Jewel command set accepted by InDataExchange:
+  // RALL, READ, RSEG, WRITE-NE, WRITE-NE8, WRITE-E, WRITE-E8, and RID.
+  // These commands are forwarded byte-for-byte; proprietary bit framing is
+  // not claimed by this transport.
   const uint8_t opcode=frame[0];
-  if(opcode!=0x00&&opcode!=0x01&&opcode!=0x1A&&
-     opcode!=0x53&&opcode!=0x72)return false;
+  if(opcode!=0x00&&opcode!=0x01&&opcode!=0x10&&opcode!=0x1A&&
+     opcode!=0x1C&&opcode!=0x53&&opcode!=0x55&&opcode!=0x72)return false;
  }else if(pollType!=0x10&&pollType!=0x11&&pollType!=0x12){
   return false;
  }
