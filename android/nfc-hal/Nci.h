@@ -505,13 +505,15 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
     if (protocol == kProtocolIsoDep && (sak & 0x20) == 0) return {};
     if (protocol != kProtocolIsoDep && protocol != kProtocolType2Tag &&
         protocol != kProtocolMifare && protocol != kProtocolNfcDep) return {};
-    const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
+    // NCI 1.0 Poll-A technology-specific parameters are exactly:
+    // SENS_RES[2], NFCID1 length[1], NFCID1[N], SEL_RES[1].
+    // SEL_RES is a single byte; there is no length octet before it.
+    const auto techParamsLength = static_cast<std::uint8_t>(4 + nfcid1.size());
     std::vector<std::uint8_t> payload{
         discoveryId, protocol, kRfTechModePollA, techParamsLength,
         atqa[0], atqa[1], static_cast<std::uint8_t>(nfcid1.size())
     };
     payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
-    payload.push_back(0x01);
     payload.push_back(sak);
     payload.push_back(notificationType);
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
