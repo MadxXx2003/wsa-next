@@ -978,7 +978,9 @@ void PcscNfc::PollLoop() {
                         } else {
                             {
                                 std::lock_guard<std::mutex> stateLock(mStateMutex);
-                                mAdvertisedTargets.clear();
+                                // Retain the observed inventory even on activation failure so
+                                // the same failed endpoint does not trigger an error every poll.
+                                mAdvertisedTargets.assign(1, target);
                             }
                             SendNci(WN::Nfc::Nci::CoreGenericErrorNotification(
                                 WN::Nfc::Nci::kStatusActivationFailed));
