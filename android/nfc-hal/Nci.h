@@ -217,11 +217,13 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
     std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
     std::uint8_t notificationType) {
-    if (discoveryId == 0 || !IsValidNfcId1Length(nfcid1.size()) ||
+    if (discoveryId == 0 || nfcid1.empty() || nfcid1.size() > 10 ||
         notificationType > kDiscoverNtfMore) return {};
+    // Protocol 0x00 is deliberately retained as an undetermined NFC-A target.
+    // The discovery layer must not guess Type 2 or discard a technology it cannot activate.
     if (protocol == kProtocolIsoDep && (sak & 0x20) == 0) return {};
     if (protocol == kProtocolType2Tag && (sak & 0x20) != 0) return {};
-    if (protocol != kProtocolIsoDep && protocol != kProtocolType2Tag) return {};
+    if (protocol != 0x00 && protocol != kProtocolIsoDep && protocol != kProtocolType2Tag) return {};
     const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
     std::vector<std::uint8_t> payload{
         discoveryId, protocol, kRfTechModePollA, techParamsLength,
@@ -239,7 +241,8 @@ inline std::vector<std::uint8_t> TypeADiscoveryNotificationForTarget(
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak,
     std::uint8_t notificationType) {
     return TypeADiscoveryNotificationForProtocol(
-        discoveryId, kProtocolIsoDep, nfcid1, atqa, sak, notificationType);
+        discoveryId, (sak & 0x20) != 0 ? kProtocolIsoDep : 0x00,
+        nfcid1, atqa, sak, notificationType);
 }
 
 inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
