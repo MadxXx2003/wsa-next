@@ -240,10 +240,24 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
     }
     uint8_t done[8] = {'D','O','N','E'};
     WriteLe32(done + 4, imageCrc);
-    if (!WriteAll(h, done, sizeof(done)) ||
-        !ReadExact(h, reply.data(), reply.size(), 10000) ||
-        std::string(reply.begin(), reply.end()) != "OKAY") {
-        std::fprintf(stderr, "\nUpdater: final flash verification failed. Keep power connected and retry the update.\n");
+    if (!WriteAll(h, done, sizeof(done))) {
+        std::fprintf(stderr, "\nUpdater: failed to send DONE finalization record (Windows error %lu).\n",
+                     GetLastError());
+        CloseHandle(h); return 7;
+    }
+    if (!ReadExact(h, reply.data(), reply.size(), 10000)) {
+        std::fprintf(stderr,
+            "\nUpdater: no complete final response received; partial bytes %02X %02X %02X %02X. "
+            "The device may have reset or disconnected before replying.\n",
+            reply[0], reply[1], reply[2], reply[3]);
+        CloseHandle(h); return 7;
+    }
+    if (std::string(reply.begin(), reply.end()) != "OKAY") {
+        std::fprintf(stderr,
+            "\nUpdater: device rejected final verification; response '%c%c%c%c' "
+            "(hex %02X %02X %02X %02X).\n",
+            reply[0], reply[1], reply[2], reply[3],
+            reply[0], reply[1], reply[2], reply[3]);
         CloseHandle(h); return 7;
     }
     CloseHandle(h);
