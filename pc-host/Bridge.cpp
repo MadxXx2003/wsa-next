@@ -301,7 +301,10 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 if (!sendState()) { endReason = "reader state send failed"; return; }
                 break;
             case Type::ApduRequest: {
-                if (!greeted || frame->payload.size() < 4) {
+                if (!greeted || (pn532Reader
+                        ? (frame->payload.empty() ||
+                           (frame->payload.size() > 1 && frame->payload.size() < 5))
+                        : frame->payload.size() < 4)) {
                     endReason = "invalid APDU request";
                     Log("ERROR", id, "invalid APDU request greeted=%d bytes=%zu", greeted, frame->payload.size());
                     return;
@@ -327,7 +330,7 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 TransmitResult result;
                 const auto transmitStart = GetTickCount64();
                 if (pn532Reader) {
-                    if (frame->payload.size() >= 5) {
+                    if (frame->payload.size() >= 1) {
                         const std::uint8_t targetNumber = frame->payload[0];
                         const auto* target = pn532Reader->FindTarget(targetNumber);
                         const bool isoDepTarget = target &&
