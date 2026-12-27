@@ -126,11 +126,23 @@ struct RfDiscoveryConfiguration {
     std::uint8_t frequency = 1;
 };
 
-inline constexpr std::uint8_t kRfTechModePollActive = 0x05;
+inline constexpr std::uint8_t kRfTechModePollActive = 0x03;
 
-// NCI 1.0 RF_DISCOVER_CMD uses (technology/mode, discovery frequency)
-// pairs. This PN532 implementation currently supports passive A/B/F polling;
-// listen and active-P2P modes are rejected rather than silently approximated.
+// NCI 1.0 RF_DISCOVER_CMD carries standard and proprietary technology/mode
+// values, including listen modes. Validate the complete NCI command here, but
+// retain valid modes that this PN532 reader cannot execute: BuildPn532PollProfile
+// deliberately translates only passive A/B/F polling and leaves the other
+// valid modes unserviced. Rejecting the whole command would prevent Android's
+// normal NFC Forum profile (poll plus listen) from starting at all.
+inline bool IsValidRfDiscoveryTechnologyMode(std::uint8_t mode) noexcept {
+    return mode == kRfTechModePollA || mode == kRfTechModePollB ||
+           mode == kRfTechModePollF || mode == kRfTechModePollActive ||
+           mode == 0x06 ||                         // NFC-V passive poll
+           (mode >= 0x70 && mode <= 0x7F) ||      // Proprietary poll
+           (mode >= 0x80 && mode <= 0x83) ||      // NFC-A/B/F and active listen
+           (mode >= 0xF0 && mode <= 0xFF);        // Proprietary listen
+}
+
 inline bool ParseRfDiscoveryConfigurations(
     std::span<const std::uint8_t> payload,
     std::vector<RfDiscoveryConfiguration>& configurations) {
@@ -141,10 +153,8 @@ inline bool ParseRfDiscoveryConfigurations(
     for (std::size_t i = 0; i < count; ++i) {
         const auto mode = payload[1 + i * 2];
         const auto frequency = payload[2 + i * 2];
-        if (mode > kRfTechModePollF || frequency < 0x01 || frequency > 0x0A)
-            return false;
-        if (mode != kRfTechModePollA && mode != kRfTechModePollB &&
-            mode != kRfTechModePollF)
+        if (!IsValidRfDiscoveryTechnologyMode(mode) ||
+            frequency < 0x01 || frequency > 0x0A)
             return false;
         for (const auto& previous : configurations)
             if (previous.technologyMode == mode) return false;
