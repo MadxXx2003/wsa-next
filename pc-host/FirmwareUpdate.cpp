@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -17,7 +18,21 @@ constexpr uint32_t kFlashCapacity = 64u * 1024u;
 constexpr uint32_t kBootBytes = 22528u;
 constexpr uint32_t kMetadataBytes = 1024u;
 constexpr uint32_t kMaxImage = kFlashCapacity - kBootBytes - kMetadataBytes;
-constexpr size_t kChunk = 256;
+constexpr size_t kDefaultChunk = 64;
+constexpr size_t kMinChunk = 16;
+constexpr size_t kMaxChunk = 256;
+
+unsigned ReadUpdateSetting(const char* name, unsigned fallback,
+                           unsigned minimum, unsigned maximum) {
+    char value[32]{};
+    const DWORD length = GetEnvironmentVariableA(name, value, sizeof(value));
+    if (length == 0 || length >= sizeof(value)) return fallback;
+    char* end = nullptr;
+    const unsigned long parsed = std::strtoul(value, &end, 10);
+    if (end == value || *end != 0 || parsed < minimum || parsed > maximum)
+        return fallback;
+    return static_cast<unsigned>(parsed);
+}
 
 uint32_t ReadLe32(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
@@ -155,18 +170,28 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
         std::fprintf(stderr, "Updater: device rejected image header or flash erase failed.\n"); CloseHandle(h); return 5;
     }
 
+    // USB CDC is a byte stream; its DCB baud rate does not set USB signaling speed.
+    size_t chunkSize = ReadUpdateSetting("WSA_UPDATE_CHUNK", kDefaultChunk, kMinChunk, kMaxChunk);
+    chunkSize &= ~size_t(1);
+    if (chunkSize < kMinChunk) chunkSize = kMinChunk;
+    const unsigned packetDelayMs = ReadUpdateSetting("WSA_UPDATE_DELAY_MS", 2, 0, 1000);
+    std::printf("Updater: USB packet size %zu bytes, inter-packet delay %u ms\n", chunkSize, packetDelayMs);
+
     size_t offset = 0;
     while (offset < image.size()) {
-        const uint16_t count = static_cast<uint16_t>(std::min(kChunk, image.size() - offset));
+        const uint16_t count = static_cast<uint16_t>(std::min(chunkSize, image.size() - offset));
         uint8_t packetHeader[14] = {'D','A','T','A'};
         WriteLe32(packetHeader + 4, static_cast<uint32_t>(offset));
         WriteLe16(packetHeader + 8, count);
         uint32_t crc = Crc32Update(0xFFFFFFFFu, packetHeader + 4, 6);
         crc = Crc32Update(crc, image.data() + offset, count) ^ 0xFFFFFFFFu;
         WriteLe32(packetHeader + 10, crc);
-        if (!WriteAll(h, packetHeader, sizeof(packetHeader)) ||
-            !WriteAll(h, image.data() + offset, count)) {
-            std::fprintf(stderr, "Updater: USB write failed at offset 0x%zX.\n", offset);
+        // Send the header and payload as one contiguous USB CDC write.
+        std::vector<uint8_t> packet(sizeof(packetHeader) + count);
+        std::memcpy(packet.data(), packetHeader, sizeof(packetHeader));
+        std::memcpy(packet.data() + sizeof(packetHeader), image.data() + offset, count);
+        if (!WriteAll(h, packet.data(), packet.size())) {
+            std::fprintf(stderr, "Updater: USB write failed at offset 0x%zX.\\n", offset);
             CloseHandle(h); return 6;
         }
         // The updater returns four-byte ERR* status codes on failure, but
@@ -190,7 +215,20 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
             else if (std::strcmp(code, "ERRW") == 0) reason = "legacy updater reported packet CRC mismatch or flash programming failure";
             else if (std::strcmp(code, "ERRD") == 0) reason = "invalid finalization record";
             else if (std::strcmp(code, "ERRV") == 0) reason = "final image verification failed";
-            std::fprintf(stderr, "Updater: device returned %s at offset 0x%zX (%s).\\n", code, offset, reason);
+            if (std::strcmp(code, "ECRC") == 0) {
+                uint8_t crcDetail[8]{};
+                if (ReadExact(h, crcDetail, sizeof(crcDetail), 1200)) {
+                    std::fprintf(stderr,
+                        "Updater: ECRC at offset 0x%zX, length %u; device calculated %08X, host supplied %08X.\\n",
+                        offset, count, ReadLe32(crcDetail), ReadLe32(crcDetail + 4));
+                } else {
+                    std::fprintf(stderr,
+                        "Updater: ECRC at offset 0x%zX, length %u; no CRC detail received (older updater or truncated reply).\\n",
+                        offset, count);
+                }
+            } else {
+                std::fprintf(stderr, "Updater: device returned %s at offset 0x%zX (%s).\\n", code, offset, reason);
+            }
             CloseHandle(h); return 6;
         }
         uint8_t nextOffset[4]{};
@@ -200,6 +238,7 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
             CloseHandle(h); return 6;
         }
         offset += count;
+        if (packetDelayMs) Sleep(packetDelayMs);
         std::printf("\rUpdater: flashed %zu / %zu bytes", offset, image.size());
         std::fflush(stdout);
     }
