@@ -5,7 +5,7 @@
 
 namespace {
 Pn532Controller pn532;
-bool pn532Ready=false,targetsPresent=false;
+bool pn532Ready=false,targetsPresent=false,pollEnabled=true;
 Pn532Targets lastTargets{};
 uint8_t missedPolls=0;
 uint32_t lastProbeAt=0,nextPollAt=0,nextHealthCheckAt=0;
@@ -50,7 +50,7 @@ void SendTargets(const Pn532Targets& targets){
 void SendLost(){Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,nullptr,0);}
 void Probe(){
  pn532Ready=pn532.begin();lastProbeAt=millis();nextHealthCheckAt=lastProbeAt+3000;
- targetsPresent=false;lastTargets={};missedPolls=0;
+ targetsPresent=false;lastTargets={};missedPolls=0;pollEnabled=true;
  if(pn532Ready)SendDeviceInfo(txSequence++);
  else {const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,txSequence++,e,1);}
 }
@@ -63,6 +63,17 @@ void Handle(const Pn532Wire::Frame&f){
  case Pn532Wire::Type::Ping:
   Pn532Wire::Send(Serial,Pn532Wire::Type::Pong,f.sequence,f.payload,f.length);
   break;
+ case Pn532Wire::Type::PollControl:{
+  if(f.length!=1||f.payload[0]>1){const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;}
+  const bool enable=f.payload[0]!=0;
+  if(enable&&!pollEnabled){
+   if(targetsPresent)SendLost();
+   targetsPresent=false;lastTargets={};missedPolls=0;pollEnabled=true;nextPollAt=millis();
+  }else if(!enable){pollEnabled=false;}
+  const uint8_t ack[]={static_cast<uint8_t>(pollEnabled?1:0)};
+  Pn532Wire::Send(Serial,Pn532Wire::Type::PollControlAck,f.sequence,ack,1);
+  break;
+ }
  case Pn532Wire::Type::ApduRequest:{
   // Payload: PN532 Tg followed by one short APDU.
   if(!pn532Ready||!targetsPresent||f.length<5||f.length>63||f.payload[0]==0||f.payload[0]>2){
@@ -86,7 +97,7 @@ void PollCard(){
  if(pn532.pollTypeA(observed,500)){
   missedPolls=0;
   if(!targetsPresent||!SameTargets(observed,lastTargets)){
-   lastTargets=observed;targetsPresent=true;SendTargets(lastTargets);
+   lastTargets=observed;targetsPresent=true;SendTargets(lastTargets);\n   // Freeze the initialized RF inventory until the DH finishes this activation.\n   pollEnabled=false;
   }
   return;
  }
@@ -113,5 +124,5 @@ void loop(){
  }
  now=millis();
  if(!pn532Ready&&static_cast<uint32_t>(now-lastProbeAt)>=3000)Probe();
- else if(pn532Ready&&static_cast<int32_t>(now-nextPollAt)>=0){PollCard();nextPollAt=millis()+200;}
+ else if(pn532Ready&&pollEnabled&&static_cast<int32_t>(now-nextPollAt)>=0){PollCard();nextPollAt=millis()+200;}
 }
