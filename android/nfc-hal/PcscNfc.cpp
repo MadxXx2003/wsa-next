@@ -1030,12 +1030,9 @@ void PcscNfc::PollLoop() {
                         // Track this physical state before exposing NCI IDs.
                         const std::uint8_t pn532ActiveTarget =
                             physicalTargets.empty() ? 0 : physicalTargets.back().targetNumber;
-                        std::uint8_t sleepingMask = 0;
-                        for (std::size_t index = 0; index < mappedTargets.size(); ++index) {
-                            if (mappedTargets[index].targetNumber != pn532ActiveTarget)
-                                sleepingMask |= static_cast<std::uint8_t>(1u << index);
-                        }
-                        mTargetSleepingMask = sleepingMask;
+                        mTargetSleepingMask =
+                            WN::Nfc::Nci::BuildPn532SleepingTargetMask(
+                                mappedTargets, pn532ActiveTarget);
                         mActivePn532TargetNumber = pn532ActiveTarget;
                         if (notifications.empty()) {
                             mTargetAnnounced = false;
