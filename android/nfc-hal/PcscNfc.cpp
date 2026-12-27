@@ -1539,7 +1539,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             mPollingEnabled = pollRequested;
             mDiscoveryActive = true;
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF discovery started; waiting for PN532 inventory (0..2 hardware targets; all AutoPoll technologies are retained for HAL policy)");
+                                "RF discovery started; waiting for PN532 inventory (0..2 hardware targets; all returned AutoPoll records are retained for HAL policy)");
             return;
         }
         case kRfDiscoverSelect: {
