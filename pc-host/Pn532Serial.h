@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 class Pn532Serial {
@@ -50,18 +51,21 @@ public:
   for(const auto& target:targets_)if(target.targetNumber==targetNumber)return &target;
   return nullptr;
  }
- bool SetPolling(bool enabled){
-  if(!IsOpen())return false;
-  if(pollingKnown_&&polling_==enabled)return true;
+ bool SetPolling(bool enabled,const std::vector<std::pair<uint8_t,uint8_t>>& profile){
+  if(!IsOpen()||profile.size()>15)return false;
+  for(const auto& entry:profile)
+   if(entry.first==0||entry.second<1||entry.second>10)return false;
+  if(pollingKnown_&&polling_==enabled&&pollProfile_==profile)return true;
+  std::vector<uint8_t> payload{static_cast<uint8_t>(enabled?1:0),static_cast<uint8_t>(profile.size())};
+  for(const auto& entry:profile){payload.push_back(entry.first);payload.push_back(entry.second);}
   const uint16_t seq=++sequence_;
-  const std::vector<uint8_t> payload{static_cast<uint8_t>(enabled?1:0)};
   if(!Send(0x05,seq,payload))return false;
   const ULONGLONG deadline=GetTickCount64()+1000;
   while(GetTickCount64()<deadline){
    Frame f{};if(!ReadFrame(f,50))continue;
    if(f.type==0x06&&f.sequence==seq){
-    if(f.payload.size()!=1||f.payload[0]!=(enabled?1:0))return false;
-    polling_=enabled;pollingKnown_=true;return true;
+    if(f.payload.size()!=2||f.payload[0]!=(enabled?1:0)||f.payload[1]!=profile.size())return false;
+    polling_=enabled;pollingKnown_=true;pollProfile_=profile;return true;
    }
    Process(f);
   }
@@ -210,4 +214,5 @@ private:
  uint16_t sequence_=100;
  bool polling_=false;
  bool pollingKnown_=false;
+ std::vector<std::pair<uint8_t,uint8_t>> pollProfile_;
 };
