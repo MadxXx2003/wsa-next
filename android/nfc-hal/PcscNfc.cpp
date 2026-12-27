@@ -597,6 +597,54 @@ bool PcscNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::
     return apdu.empty() || !response.empty();
 }
 
+bool PcscNfc::ExchangeFrame(std::span<const std::uint8_t> rfFrame,
+                                 std::vector<std::uint8_t>& response) {
+    // Frame-interface payloads are raw NFC-A frames, not ISO-DEP APDUs.
+    // The current PN532 serial envelope is limited to one 62-byte RF frame.
+    if (rfFrame.empty() || rfFrame.size() > 62) return false;
+    std::lock_guard<std::mutex> lock(mBridgeMutex);
+    const std::uint8_t targetNumber = mActivePn532TargetNumber.load();
+    if (targetNumber == 0 || mActiveRfInterface.load() !=
+            WN::Nfc::Nci::kRfInterfaceFrame) return false;
+    std::vector<std::uint8_t> request;
+    request.reserve(rfFrame.size() + 1);
+    request.push_back(targetNumber);
+    request.insert(request.end(), rfFrame.begin(), rfFrame.end());
+    if (!SendFrameLocked(Type::FrameRequest, request)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "Reader bridge Frame request could not be sent: Tg=%u frame=%zu bytes",
+                            targetNumber, rfFrame.size());
+        DropBridgeLocked();
+        return false;
+    }
+    Frame frame;
+    if (!ReceiveFrameLocked(frame, 2000)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "Reader bridge Frame response timed out or disconnected");
+        DropBridgeLocked();
+        return false;
+    }
+    if (frame.type != Type::FrameResponse || frame.payload.size() < 4) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "Invalid reader bridge Frame response: type=%u payload=%zu",
+                            static_cast<unsigned>(frame.type), frame.payload.size());
+        DropBridgeLocked();
+        return false;
+    }
+    const std::uint32_t bridgeStatus = ReadU32(frame.payload);
+    if (bridgeStatus != 0) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "PN532 raw Frame exchange failed: status=0x%08X",
+                            bridgeStatus);
+        return false;
+    }
+    response.assign(frame.payload.begin() + 4, frame.payload.end());
+    __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
+                        "PN532 raw Frame exchange completed: Tg=%u tx=%zu rx=%zu",
+                        targetNumber, rfFrame.size(), response.size());
+    return true;
+}
+
 void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
     if (packet.empty()) return;
     LogNciPacket("TX", packet);
