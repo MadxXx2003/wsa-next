@@ -97,7 +97,8 @@ HANDLE OpenCom(const std::string& port) {
     timeouts.WriteTotalTimeoutMultiplier = 10;
     if (!SetCommTimeouts(h, &timeouts)) { CloseHandle(h); return INVALID_HANDLE_VALUE; }
     SetupComm(h, 4096, 4096);
-    PurgeComm(h, PURGE_RXCLEAR | PURGE_TXCLEAR);
+    // Do not purge RX after enabling DTR: the resident updater may send
+    // its UPD1 banner immediately when this COM port opens.
     return h;
 }
 bool WaitForUpdaterPort(const std::string& port, HANDLE& handle, DWORD timeoutMs) {
@@ -105,15 +106,21 @@ bool WaitForUpdaterPort(const std::string& port, HANDLE& handle, DWORD timeoutMs
     while (GetTickCount64() < deadline) {
         HANDLE candidate = OpenCom(port);
         if (candidate != INVALID_HANDLE_VALUE) {
-            uint8_t banner[4]{};
-            if (ReadExact(candidate, banner, sizeof(banner), 1400) &&
-                std::memcmp(banner, "UPD1", 4) == 0) {
-                handle = candidate;
-                return true;
+            // Keep the same handle open while waiting. Repeatedly closing and
+            // reopening toggles USB CDC DTR and can race the device's banner.
+            while (GetTickCount64() < deadline) {
+                uint8_t banner[4]{};
+                const DWORD remaining = static_cast<DWORD>(
+                    std::min<ULONGLONG>(500, deadline - GetTickCount64()));
+                if (ReadExact(candidate, banner, sizeof(banner), remaining) &&
+                    std::memcmp(banner, "UPD1", 4) == 0) {
+                    handle = candidate;
+                    return true;
+                }
             }
             CloseHandle(candidate);
         }
-        Sleep(200);
+        Sleep(100);
     }
     return false;
 }
