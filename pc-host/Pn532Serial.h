@@ -99,10 +99,13 @@ public:
   const auto* target=FindTarget(targetNumber);
   const bool type1=target&&target->pollType==0x04&&target->rawData.size()==7&&
                    target->rawData[0]==targetNumber;
-  const bool type2=target&&target->pollType==0x10&&target->sak==0x00;
+  const bool type2=target&&target->pollType==0x10&&target->sak==0x00&&
+                   target->rawData.size()==5+target->uid.size()&&
+                   target->rawData[0]==targetNumber&&target->rawData[4]==target->uid.size();
   const bool mifare=target&&target->pollType==0x10&&target->sak!=0x00&&
                     (target->sak&0x60)==0&&target->rawData.size()==5+target->uid.size()&&
-                    target->rawData[3]==target->sak&&target->rawData[4]==target->uid.size();
+                    target->rawData[0]==targetNumber&&target->rawData[3]==target->sak&&
+                    target->rawData[4]==target->uid.size();
   const bool type3=target&&(target->pollType==0x11||target->pollType==0x12)&&
                    (target->rawData.size()==19||target->rawData.size()==21)&&
                    target->rawData[0]==targetNumber;
