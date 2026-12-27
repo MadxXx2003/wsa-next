@@ -10,6 +10,7 @@ namespace {
 constexpr uint32_t kAppAddress = WSA_UPDATE_APP_ADDRESS;
 constexpr uint32_t kBootBytes = WSA_UPDATE_BOOT_BYTES;
 constexpr uint32_t kPageBytes = 1024;
+constexpr uint32_t kMetadataBytes = kPageBytes;
 constexpr uint32_t kMaxChunk = 256;
 constexpr uint32_t kIoTimeoutMs = 15000;
 constexpr uint32_t kFlashSizeRegister = 0x1FFFF7E0u;
@@ -61,13 +62,31 @@ uint32_t FlashBytes() {
     const uint16_t kib = *reinterpret_cast<volatile const uint16_t*>(kFlashSizeRegister);
     return static_cast<uint32_t>(kib) * 1024u;
 }
-bool ValidApplication() {
-    const uint32_t flashEnd = 0x08000000u + FlashBytes();
+uint32_t FlashCrc(uint32_t address, uint32_t length);
+bool ValidVectorTable(uint32_t flashEnd, uint32_t imageSize) {
+    const uint32_t appEnd = flashEnd - kMetadataBytes;
+    if (imageSize < 8u || imageSize > appEnd - kAppAddress) return false;
     const uint32_t stack = *reinterpret_cast<volatile const uint32_t*>(kAppAddress);
     const uint32_t reset = *reinterpret_cast<volatile const uint32_t*>(kAppAddress + 4u);
     return stack >= 0x20000000u && stack <= 0x20005000u &&
            (reset & 1u) != 0 && (reset & ~1u) >= kAppAddress &&
-           (reset & ~1u) < flashEnd;
+           (reset & ~1u) < kAppAddress + imageSize;
+}
+bool ValidApplication() {
+    const uint32_t flashEnd = 0x08000000u + FlashBytes();
+    if (FlashBytes() < kBootBytes + kMetadataBytes) return false;
+    const uint32_t metadataAddress = flashEnd - kMetadataBytes;
+    const volatile uint8_t* metadata =
+        reinterpret_cast<volatile const uint8_t*>(metadataAddress);
+    if (metadata[0] != 'W' || metadata[1] != 'S' ||
+        metadata[2] != 'A' || metadata[3] != '1') return false;
+    uint8_t header[12];
+    for (uint8_t i = 0; i < sizeof(header); ++i) header[i] = metadata[i];
+    const uint32_t imageSize = ReadLe32(header + 4);
+    const uint32_t imageCrc = ReadLe32(header + 8);
+    if (ReadLe32(metadata + 12) != Crc32(header, sizeof(header))) return false;
+    return ValidVectorTable(flashEnd, imageSize) &&
+           FlashCrc(kAppAddress, imageSize) == imageCrc;
 }
 void JumpToApplication() {
     if (!ValidApplication()) return;
@@ -100,18 +119,25 @@ bool UnlockFlash() {
     }
     return (FLASH->CR & FLASH_CR_LOCK) == 0;
 }
+bool ErasePage(uint32_t address) {
+    if (!WaitFlash()) return false;
+    FLASH->CR |= FLASH_CR_PER;
+    FLASH->AR = address;
+    FLASH->CR |= FLASH_CR_STRT;
+    const bool ok = WaitFlash();
+    FLASH->CR &= ~FLASH_CR_PER;
+    return ok;
+}
 bool EraseApplication(uint32_t flashEnd) {
-    if (!UnlockFlash()) return false;
+    if (!UnlockFlash() || flashEnd < kAppAddress + kMetadataBytes) return false;
     FLASH->SR = FLASH_SR_EOP | FLASH_SR_PGERR | FLASH_SR_WRPRTERR;
-    for (uint32_t address = kAppAddress; address < flashEnd; address += kPageBytes) {
-        if (!WaitFlash()) return false;
-        FLASH->CR |= FLASH_CR_PER;
-        FLASH->AR = address;
-        FLASH->CR |= FLASH_CR_STRT;
-        if (!WaitFlash()) { FLASH->CR &= ~FLASH_CR_PER; return false; }
-        FLASH->CR &= ~FLASH_CR_PER;
-    }
-    return true;
+    const uint32_t appEnd = flashEnd - kMetadataBytes;
+    for (uint32_t address = kAppAddress; address < appEnd; address += kPageBytes)
+        if (!ErasePage(address)) return false;
+    // Erase the validity record before touching application flash. If power
+    // fails mid-update, startup will stay in this updater instead of jumping
+    // into a partially written image.
+    return ErasePage(appEnd);
 }
 bool ProgramBytes(uint32_t address, const uint8_t* data, uint16_t length) {
     if (!UnlockFlash()) return false;
@@ -136,6 +162,13 @@ uint32_t FlashCrc(uint32_t address, uint32_t length) {
             crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
     }
     return crc ^ 0xFFFFFFFFu;
+}
+bool WriteValidityRecord(uint32_t flashEnd, uint32_t imageSize, uint32_t imageCrc) {
+    uint8_t record[16] = {'W','S','A','1'};
+    WriteLe32(record + 4, imageSize);
+    WriteLe32(record + 8, imageCrc);
+    WriteLe32(record + 12, Crc32(record, 12));
+    return ProgramBytes(flashEnd - kMetadataBytes, record, sizeof(record));
 }
 void ClearUpdateRequest() { WsaClearUpdateRequest(); }
 

@@ -223,7 +223,7 @@ void Handle(const Pn532Wire::Frame&f){
   WsaRequestUpdate();
   const uint8_t ack[]={0x00};
   Pn532Wire::Send(Serial,Pn532Wire::Type::BootloaderResponse,f.sequence,ack,sizeof(ack));
-  Serial.flush();delay(150);NVIC_SystemReset();
+  Serial.flush();delay(150);Serial.end();delay(100);NVIC_SystemReset();
   break;
  }
  case Pn532Wire::Type::DepReleaseRequest:{

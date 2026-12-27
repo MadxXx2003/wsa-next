@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Merge the custom USB updater and offset application into one UART-flashable image."""
+"""Merge updater + offset application + validity record into one UART-flashable image."""
 from pathlib import Path
 import argparse
+import zlib
 
 BOOT_BYTES = 8192
+PAGE_BYTES = 1024
 FLASH_BYTES = 64 * 1024
-APP_BYTES = FLASH_BYTES - BOOT_BYTES
+APP_START = BOOT_BYTES
+METADATA_OFFSET = FLASH_BYTES - PAGE_BYTES
+APP_BYTES = METADATA_OFFSET - APP_START
 
 def main():
     parser = argparse.ArgumentParser()
@@ -18,14 +22,27 @@ def main():
     app = args.application.read_bytes()
     if not boot or len(boot) > BOOT_BYTES:
         raise SystemExit(f"Updater must be 1..{BOOT_BYTES} bytes; got {len(boot)}")
-    if len(app) < 8 or len(app) > APP_BYTES:
-        raise SystemExit(f"Application must be 8..{APP_BYTES} bytes; got {len(app)}")
-    image = boot + b"\xff" * (BOOT_BYTES - len(boot)) + app
-    if len(image) > FLASH_BYTES:
-        raise SystemExit("Combined image exceeds configured 64 KiB STM32F103C8 flash")
+    if len(app) < 8 or len(app) > APP_BYTES or len(app) & 1:
+        raise SystemExit(f"Application must be even-sized, 8..{APP_BYTES} bytes; got {len(app)}")
+
+    stack = int.from_bytes(app[0:4], "little")
+    reset = int.from_bytes(app[4:8], "little")
+    if not (0x20000000 <= stack <= 0x20005000):
+        raise SystemExit(f"Invalid application initial stack pointer: 0x{stack:08X}")
+    if not (reset & 1 and 0x08002000 <= (reset & ~1) < 0x08000000 + FLASH_BYTES):
+        raise SystemExit(f"Invalid application reset vector: 0x{reset:08X}")
+
+    image_crc = zlib.crc32(app) & 0xFFFFFFFF
+    metadata = b"WSA1" + len(app).to_bytes(4, "little") + image_crc.to_bytes(4, "little")
+    metadata += (zlib.crc32(metadata) & 0xFFFFFFFF).to_bytes(4, "little")
+    image = (boot + b"\xff" * (BOOT_BYTES - len(boot)) + app
+             + b"\xff" * (METADATA_OFFSET - APP_START - len(app))
+             + metadata + b"\xff" * (PAGE_BYTES - len(metadata)))
+    if len(image) != FLASH_BYTES:
+        raise SystemExit(f"Internal layout error: expected {FLASH_BYTES}, got {len(image)}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(image)
-    print(f"Created {args.output}: updater={len(boot)} B, app={len(app)} B, total={len(image)} B")
+    print(f"Created {args.output}: updater={len(boot)} B, app={len(app)} B, metadata=16 B, total={len(image)} B")
 
 if __name__ == "__main__":
     main()
