@@ -344,7 +344,8 @@ bool PcscNfc::ReceiveFrameLocked(Frame& frame, int timeoutMs) {
     std::array<std::uint8_t, WN::Nfc::Wire::kHeaderSize> header{};
     if (!ReceiveAll(mBridgeFd, header, timeoutMs)) return false;
     if (!std::equal(WN::Nfc::Wire::kMagic.begin(), WN::Nfc::Wire::kMagic.end(), header.begin()) ||
-        header[4] != WN::Nfc::Wire::kVersion || header[5] < 1 || header[5] > 6) return false;
+        header[4] != WN::Nfc::Wire::kVersion || header[5] < 1 ||
+        header[5] > static_cast<std::uint8_t>(Type::DepReleaseResponse)) return false;
 
     const std::size_t length = (static_cast<std::size_t>(header[6]) << 24) |
                                (static_cast<std::size_t>(header[7]) << 16) |
