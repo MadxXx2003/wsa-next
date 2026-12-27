@@ -155,7 +155,11 @@ public:
  bool ControlTarget(uint8_t targetNumber,uint8_t operation,uint8_t* failureCode=nullptr){
   // Codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS, 6 LINK.
   if(failureCode)*failureCode=0;
-  if(!IsOpen()||targetNumber>2||(targetNumber==0&&operation!=0)||operation>4){
+  if(!IsOpen()){
+   if(failureCode)*failureCode=6;
+   return false;
+  }
+  if(targetNumber>2||(targetNumber==0&&operation!=0)||operation>4){
    if(failureCode)*failureCode=1;
    return false;
   }

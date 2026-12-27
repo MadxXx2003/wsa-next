@@ -173,7 +173,8 @@ bool Pn532Controller::exchangeNfcDep(const uint8_t* data,uint8_t dataLength,
 
 bool Pn532Controller::controlTarget(uint8_t targetNumber,uint8_t operation,uint8_t* failureCode){
  if(failureCode)*failureCode=0;
- if(!ready_||targetNumber>2||(targetNumber==0&&operation!=0)||operation>4){if(failureCode)*failureCode=1;return false;}
+ if(!ready_){if(failureCode)*failureCode=6;return false;}
+ if(targetNumber>2||(targetNumber==0&&operation!=0)||operation>4){if(failureCode)*failureCode=1;return false;}
  // Operation 4 reselects one retained target. InRelease Tg=0 is the PN532
  // specified all-target cleanup used during NCI reset/stop-discovery.
  bool ok=false;
