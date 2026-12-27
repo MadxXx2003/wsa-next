@@ -102,13 +102,8 @@ private:
     // prevents a delayed death notification for an old callback killing a new session.
     std::uint64_t mCallbackGeneration = 0;  // Protected by mStateMutex.
     std::vector<std::uint8_t> mCardAtr;  // Optional reader metadata; never treated as NFC ATS.
-    std::vector<std::uint8_t> mCardUid;  // Native NFC-A UID; empty means no advertisable RF target.
-    std::array<std::uint8_t, 2> mCardAtqa{};
-    std::uint8_t mCardSak = 0;
-    std::vector<std::uint8_t> mCardAts;
     std::vector<WN::Nfc::Nci::NativeTarget> mTargets;  // Exact PN532 inventory, up to two Tg entries.
     std::vector<WN::Nfc::Nci::NativeTarget> mAdvertisedTargets;  // ISO-DEP endpoints in current NCI batch.
-    std::atomic_bool mCardIsoDep{false};
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
     bool mOpened = false;
@@ -119,8 +114,6 @@ private:
     std::atomic_bool mDiscoveryActive{false};
     std::atomic_bool mTypeAPollEnabled{false};
     std::atomic_bool mTargetAnnounced{false};
-    std::atomic_bool mUnsupportedSelectionPending{false};
-    std::atomic_bool mSelectionFallbackWindow{false};
     std::atomic<std::uint8_t> mTargetSleepingMask{0};
     std::atomic<std::uint8_t> mActivatedTargetId{0};
     std::atomic<std::uint8_t> mActivePn532TargetNumber{0};
