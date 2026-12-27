@@ -29,7 +29,7 @@ def main():
     reset = int.from_bytes(app[4:8], "little")
     if not (0x20000000 <= stack <= 0x20005000):
         raise SystemExit(f"Invalid application initial stack pointer: 0x{stack:08X}")
-    if not (reset & 1 and 0x08005C00 <= (reset & ~1) < 0x08000000 + FLASH_BYTES):
+    if not (reset & 1 and 0x08005C00 <= (reset & ~1) < APP_START + len(app)):
         raise SystemExit(f"Invalid application reset vector: 0x{reset:08X}")
 
     image_crc = zlib.crc32(app) & 0xFFFFFFFF
