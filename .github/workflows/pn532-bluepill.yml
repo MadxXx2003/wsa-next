@@ -8,6 +8,7 @@ on:
       - pn532-bluepill-firmware
       - pn532-driven-nci-discovery
       - pn532-iso-dep-aosp12l-fix
+      - pn532-aosp12-completion
     paths:
       - "stm32/bluepill-pn532/**"
       - ".github/workflows/pn532-bluepill.yml"
@@ -32,7 +33,7 @@ jobs:
 
       - name: Build firmware
         working-directory: stm32/bluepill-pn532
-        run: pio run
+        run: pio run -e bluepill_f103c8
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
