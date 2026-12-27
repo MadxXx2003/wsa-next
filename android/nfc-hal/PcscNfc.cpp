@@ -2229,6 +2229,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             const auto pollProfile =
                 WN::Nfc::Nci::BuildPn532PollProfile(configurations, fBitRate);
+            if (pollProfile.empty()) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusRejected));
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "RF_DISCOVER_CMD rejected: no supported passive A/B/F poll technologies");
+                return;
+            }
             std::uint16_t totalDurationMs = 1000;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
