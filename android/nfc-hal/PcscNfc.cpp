@@ -600,6 +600,7 @@ void PcscNfc::InvalidateApduSession() {
 void PcscNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
     mActivated = false;
     mActivatedTargetId = 0;
+            mActivePn532TargetNumber = 0;
     InvalidateApduSession();
     SendNci(WN::Nfc::Nci::DeactivationNotification(type, reason));
 }
@@ -1754,7 +1755,7 @@ void PcscNfc::HandleData(const PacketView& packet) {
     SendNci(ConnectionCreditsNotification(packet.groupOrConnection, 1));
 
     const std::uint8_t activeId = mActivatedTargetId.load();
-    if (activeId != WN::Nfc::Nci::kPhysicalDiscoveryId) {
+    if (activeId == 0 || mActivePn532TargetNumber.load() == 0) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                             "NCI DATA ignored for unknown discovery endpoint id=%u",
                             activeId);
@@ -1823,7 +1824,7 @@ void PcscNfc::ApduLoop() {
         }
 
         if (!mActivated.load() ||
-            mActivatedTargetId.load() != WN::Nfc::Nci::kPhysicalDiscoveryId ||
+            mActivatedTargetId.load() == 0 || mActivePn532TargetNumber.load() == 0 ||
             work.activationEpoch != mActivationEpoch.load()) continue;
 
         std::vector<std::uint8_t> response;
