@@ -121,20 +121,23 @@ void Handle(const Pn532Wire::Frame&f){
      f.payload[0]==0||f.payload[0]>2){
    const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::FrameResponse,f.sequence,e,1);break;
   }
-  bool targetExists=false;
+  uint8_t selectedPollType=0;
   for(uint8_t i=0;i<lastTargets.count;++i){
    const Pn532Target& target=lastTargets.items[i];
-   if(target.targetNumber==f.payload[0]&&target.pollType==0x10&&
+   if(target.targetNumber!=f.payload[0]||target.rawData[0]!=target.targetNumber)continue;
+   if(target.pollType==0x10&&
       (target.rawLength==9||target.rawLength==12||target.rawLength==15)&&
-      target.rawData[0]==target.targetNumber&&target.rawData[3]==0x00&&
-      target.rawData[4]+5u==target.rawLength)targetExists=true;
+      target.rawData[3]==0x00&&target.rawData[4]+5u==target.rawLength)
+    selectedPollType=0x10;
+   else if(target.pollType==0x04&&target.rawLength==9)
+    selectedPollType=0x04;
   }
-  if(!targetExists){
+  if(selectedPollType==0){
    const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::FrameResponse,f.sequence,e,1);break;
   }
   uint8_t response[255]{};uint8_t responseLength=0;
-  const bool ok=pn532.exchangeFrame(f.payload[0],f.payload+1,
-                                    static_cast<uint8_t>(f.length-1),
+  const bool ok=pn532.exchangeFrame(f.payload[0],selectedPollType,
+                                    f.payload+1,static_cast<uint8_t>(f.length-1),
                                     response,responseLength);
   uint8_t payload[256]{};payload[0]=ok?0:1;
   for(uint8_t i=0;ok&&i<responseLength;++i)payload[1+i]=response[i];
