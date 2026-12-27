@@ -130,7 +130,12 @@ std::vector<std::uint8_t> State(Pn532Serial& reader) {
     const auto& targets = reader.CurrentTargets();
     const bool anyIsoDep = std::any_of(targets.begin(), targets.end(),
         [](const Pn532Serial::Target& target) {
-            return target.present && target.pollType == 0x20 && (target.sak & 0x20) != 0;
+            if (!target.present) return false;
+            if (target.pollType == 0x20) return (target.sak & 0x20) != 0;
+            // Type-B ISO-DEP is identified by the PN532's specific 0x23 poll
+            // result and its retained ATQB/ATTRIB_RES record.
+            return target.pollType == 0x23 && target.rawData.size() >= 14 &&
+                   static_cast<std::size_t>(14 + target.rawData[13]) == target.rawData.size();
         });
     std::vector<std::uint8_t> payload{
         static_cast<std::uint8_t>(targets.empty() ? 0 : 1),
@@ -325,7 +330,12 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                     if (frame->payload.size() >= 5) {
                         const std::uint8_t targetNumber = frame->payload[0];
                         const auto* target = pn532Reader->FindTarget(targetNumber);
-                        if (target && (target->sak & 0x20) != 0) {
+                        const bool isoDepTarget = target &&
+                            ((target->pollType == 0x20 && (target->sak & 0x20) != 0) ||
+                             (target->pollType == 0x23 && target->rawData.size() >= 14 &&
+                              static_cast<std::size_t>(14 + target->rawData[13]) ==
+                                  target->rawData.size()));
+                        if (isoDepTarget) {
                             std::vector<std::uint8_t> pn532Command(frame->payload.begin() + 1, frame->payload.end());
                             if (NeedsKnownSelectLeWorkaround(pn532Command)) {
                                 pn532Command.pop_back();
