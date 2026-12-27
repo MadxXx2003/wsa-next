@@ -43,7 +43,7 @@ public:
                      uint8_t* atrResponse,uint8_t& atrResponseLength);
  bool exchangeNfcDep(const uint8_t* data,uint8_t dataLength,uint8_t* response,uint8_t& responseLength);
  bool releaseNfcDep();
- bool controlTarget(uint8_t targetNumber,uint8_t operation);
+ bool controlTarget(uint8_t targetNumber,uint8_t operation,uint8_t* failureCode=nullptr);
  bool nfcDepActive() const{return depActive_;}
 private:
  Adafruit_PN532 nfc_;
