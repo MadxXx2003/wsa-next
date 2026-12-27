@@ -143,7 +143,9 @@ private:
     std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
         {0x01, {0x02}},       // CON_DEVICE_LIMIT: two PN532 AutoPoll targets (read-only)
+        {0x08, {0x00}},       // PA_BAIL_OUT: no early bail-out
         {0x10, {0x00}},       // PB_AFI: all application families
+        {0x11, {0x00}},       // PB_BAIL_OUT: no early bail-out
         {0x12, {0x00}},       // PB_ATTRIB_PARAM1: PN532 default ATTRIB parameter (read-only)
         {0x13, {0x00}},       // PB_SENSB_REQ_PARAM: no advanced features
         {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
@@ -154,7 +156,9 @@ private:
         {0x28, {0x00}},       // PN_NFC_DEP_SPEED: highest available rate
         {0x29, {}},           // PN_ATR_REQ_GEN_BYTES: empty by default
         {0x2A, {0x30}},       // PN_ATR_REQ_CONFIG: NCI 1.0 default
-        {0x52, {0x00}},       // LF_T3T_MAX: no local Type-3 emulation IDs
+        {0x4E, {0x00}},       // LF_T3T_MAX: no local Type-3 emulation IDs (read-only)
+        {0x80, {0x00}},       // RF_FIELD_INFO: disabled; field sensing is not implemented
+        {0x81, {0x00}},       // RF_NFCEE_ACTION: disabled; no NFCEEs are attached
     };
     std::atomic_bool mActivated{false};
     std::atomic<std::uint64_t> mActivationEpoch{0};
