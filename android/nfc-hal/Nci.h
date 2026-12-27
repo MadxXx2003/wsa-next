@@ -58,6 +58,20 @@ inline constexpr std::uint8_t kProtocolMifare = 0x80;
 inline constexpr std::uint8_t kRfInterfaceFrame = 0x01;
 inline constexpr std::uint8_t kRfInterfaceIsoDep = 0x02;
 inline constexpr std::uint8_t kRfInterfaceNfcDep = 0x03;
+inline bool IsPollDeactivationSupported(std::uint8_t deactivationType,
+                                        std::uint8_t protocol,
+                                        std::uint8_t rfInterface) noexcept {
+    if (deactivationType == 0x00 || deactivationType == 0x03) return true;
+    if (deactivationType == 0x01) {
+        return (rfInterface == kRfInterfaceIsoDep && protocol == kProtocolIsoDep) ||
+               (rfInterface == kRfInterfaceFrame &&
+                (protocol == kProtocolType2Tag || protocol == kProtocolType3Tag));
+    }
+    if (deactivationType == 0x02)
+        return rfInterface == kRfInterfaceNfcDep && protocol == kProtocolNfcDep;
+    return false;
+}
+
 inline constexpr std::uint8_t kRfTechModePollA = 0x00;
 inline constexpr std::uint8_t kRfTechModePollB = 0x01;
 inline constexpr std::uint8_t kRfTechModePollF = 0x02;
