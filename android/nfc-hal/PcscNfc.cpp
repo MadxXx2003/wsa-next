@@ -2516,7 +2516,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             const std::uint8_t effectiveType =
                 sleepFailure ? 0x00 : requestedType;
             const std::uint8_t reason =
-                sleepFailure ? 0x02 : 0x00; // RF_Link_Loss or DH_Request.
+                0x00; // The host issued RF_DEACTIVATE_CMD: reason is always DH_Request, even when Sleep falls back to Idle.
             // Preserve the active target identity until the best-effort
             // InRelease fallback has been attempted.
             const bool fallbackReleaseOk =
