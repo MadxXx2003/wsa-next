@@ -335,6 +335,30 @@ void NciT3tPollingParameters() {
     CHECK(!ParseT3tPollingParameters(shortCommand, parameters));
 }
 
+void NciType2FrameActivation() {
+    using namespace WN::Nfc::Nci;
+    NativeTarget target{};
+    target.targetNumber = 1;
+    target.pollType = 0x10;
+    target.uid = {0x04, 0xA1, 0xB2, 0xC3};
+    target.atqa = {0x00, 0x04};
+    target.sak = 0x00;
+    CHECK(IsType2FrameTarget(target));
+    const auto activated = TypeAFrameActivatedNotificationForTarget(
+        1, target.uid, target.atqa, target.sak);
+    const std::vector<std::uint8_t> expected{
+        0x61, 0x05, 0x16,
+        0x01, 0x01, 0x02, 0x00, 0xF0, 0x01, 0x09,
+        0x00, 0x04, 0x04, 0x04, 0xA1, 0xB2, 0xC3, 0x01, 0x00,
+        0x00, 0x00, 0x00, 0x00
+    };
+    CHECK(activated == expected);
+    target.sak = 0x08;
+    CHECK(!IsType2FrameTarget(target));
+    CHECK(TypeAFrameActivatedNotificationForTarget(
+        1, target.uid, target.atqa, target.sak).empty());
+}
+
 void NciNativeAtsValidation() {
     using namespace WN::Nfc::Nci;
     // PN532 AutoPoll ISO14443-4A returns ATS beginning at T0; TL is not stored.
@@ -644,6 +668,7 @@ int main() {
     NciT3tPollingParameters();
     NciRfDiscoveryConfigurations();
     NciNativeAtsValidation();
+    NciType2FrameActivation();
     NciDiscoveryPackets();
     NciDynamicDiscoveryBatch();
     Pn532AutoPollTechnologyDiscovery();
