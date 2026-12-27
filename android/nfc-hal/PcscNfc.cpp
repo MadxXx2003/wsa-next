@@ -1589,22 +1589,54 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
             const bool resetConfig = packet.payload[0] == 0x01;
+
+            // Stop queued/in-flight work first. The activation epoch prevents
+            // an old RF exchange from delivering a response after re-init.
+            InvalidateApduSession();
+
+            // Release all PN532 logical targets before forgetting their Tg
+            // identities. A failed best-effort release is logged, never hidden.
+            std::vector<std::uint8_t> targetsToRelease;
+            const std::uint8_t activeTarget = mActivePn532TargetNumber.load();
+            if (activeTarget != 0) targetsToRelease.push_back(activeTarget);
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                for (const auto& target : mAdvertisedTargets) {
+                    if (target.targetNumber != 0 &&
+                        std::find(targetsToRelease.begin(), targetsToRelease.end(),
+                                  target.targetNumber) == targetsToRelease.end())
+                        targetsToRelease.push_back(target.targetNumber);
+                }
+            }
+            for (const auto targetNumber : targetsToRelease) {
+                if (!ControlTarget(targetNumber, 0)) {
+                    __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                        "CORE_RESET: PN532 InRelease failed for retained Tg=%u",
+                                        targetNumber);
+                }
+            }
+
             mDiscoveryActive = false;
             mPollingEnabled = false;
             mTargetAnnounced = false;
             mTargetSleepingMask = 0;
             mActivatedTargetId = 0;
+            mActivePn532TargetNumber = 0;
             mActivated = false;
-    mActiveRfInterface = 0;
-    mActiveProtocol = 0;
-    mActiveRfTechMode = 0;
-    mActiveTxBitRate = 0;
-    mActiveRxBitRate = 0;
+            mActiveRfInterface = 0;
+            mActiveProtocol = 0;
+            mActiveRfTechMode = 0;
+            mActiveTxBitRate = 0;
+            mActiveRxBitRate = 0;
             {
-                std::lock_guard<std::mutex> lock(mStateMutex);
-                mListenRoutingTable.clear();
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
                 mPendingListenRoutingTable.clear();
+                mAdvertisedTargets.clear();
+                mPn532PollProfile.clear();
                 if (resetConfig) {
+                    // NCI Reset Type 0 keeps RF configuration, including the
+                    // committed Listen Routing Table. Reset Type 1 clears it.
+                    mListenRoutingTable.clear();
                     mConfigParameters = {
                         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
                         {0x01, {0x02}},       // CON_DEVICE_LIMIT: two PN532 AutoPoll targets (read-only)
@@ -1629,7 +1661,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     mRfProtocolMappingValid = true;
                     mEffectiveTotalDurationMs = 1000;
                 }
-                mPendingData.Reset();
             }
             SendNci(CoreResetResponse(resetConfig ? 0x01 : 0x00));
             return;
