@@ -1427,7 +1427,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 if (resetConfig) {
                     mConfigParameters = {
                         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
-                        {0x01, {0x01}},       // CON_DEVICE_LIMIT: one concurrent RF connection (read-only)
+                        {0x01, {0x02}},       // CON_DEVICE_LIMIT: two PN532 AutoPoll targets (read-only)
                         {0x08, {0x00}},       // PA_BAIL_OUT: no bailout
                         {0x10, {0x00}},       // PB_AFI: all application families
                         {0x11, {0x00}},       // PB_BAIL_OUT: no bailout
