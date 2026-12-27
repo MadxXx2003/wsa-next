@@ -48,6 +48,23 @@ public:
   for(const auto& target:targets_)if(target.targetNumber==targetNumber)return &target;
   return nullptr;
  }
+ bool SetPolling(bool enabled){
+  if(!IsOpen())return false;
+  if(polling_==enabled)return true;
+  const uint16_t seq=++sequence_;
+  const std::vector<uint8_t> payload{static_cast<uint8_t>(enabled?1:0)};
+  if(!Send(0x05,seq,payload))return false;
+  const ULONGLONG deadline=GetTickCount64()+1000;
+  while(GetTickCount64()<deadline){
+   Frame f{};if(!ReadFrame(f,50))continue;
+   if(f.type==0x06&&f.sequence==seq){
+    if(f.payload.size()!=1||f.payload[0]!=(enabled?1:0))return false;
+    polling_=enabled;return true;
+   }
+   Process(f);
+  }
+  return false;
+ }
  void Pump(){Frame f{};while(ReadFrame(f,2))Process(f);}
  bool Exchange(uint8_t targetNumber,const std::vector<uint8_t>& apdu,std::vector<uint8_t>& response){
   response.clear();if(!IsOpen()||targetNumber==0||!FindTarget(targetNumber)||apdu.size()<4||apdu.size()>62)return false;
@@ -127,5 +144,5 @@ private:
  HANDLE handle_=INVALID_HANDLE_VALUE;
  std::vector<uint8_t> buffer_;
  std::vector<Target> targets_;
- uint16_t sequence_=100;
+ uint16_t sequence_=100;\n bool polling_=true;
 };
