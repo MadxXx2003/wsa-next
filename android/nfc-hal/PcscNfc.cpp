@@ -2081,6 +2081,17 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
                 return;
             }
+            if (type == 0x01 || type == 0x02) {
+                // SLEEP/SLEEP_AF require a technology-specific RF release
+                // (HLTA/HLTB/SLEEP_REQ or NFC-DEP release). The current PN532
+                // bridge does not implement those release sequences, so never
+                // acknowledge them as a successful software-only state change.
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusRejected));
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "RF_DEACTIVATE_CMD SLEEP/SLEEP_AF rejected: PN532 RF release sequence is not implemented");
+                return;
+            }
             if (!mDiscoveryActive.load() || (!mActivated.load() && type != 0x00)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
@@ -2106,19 +2117,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 }
                 __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                     "RF_DEACTIVATE IDLE: discovery batch discarded; next RF_DISCOVER starts a new PN532 inventory");
-            } else if (type == 0x01 || type == 0x02) {
-                // SLEEP / SLEEP_AF keeps the completed multi-target batch so
-                // Android can select another endpoint without inventing one.
-                if (activeId > 0 && activeId < 8)
-                    mTargetSleepingMask.fetch_or(static_cast<std::uint8_t>(1u << activeId));
-                std::size_t preservedCount = 0;
-                {
-                    std::lock_guard<std::mutex> stateLock(mStateMutex);
-                    preservedCount = mAdvertisedTargets.size();
-                }
-                __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                    "RF_DEACTIVATE SLEEP: preserving %zu advertised PN532-backed endpoints",
-                                    preservedCount);
             } else {
                 // DISCOVERY requests a fresh round of polling.
                 mTargetAnnounced = false;
