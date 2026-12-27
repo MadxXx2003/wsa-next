@@ -342,11 +342,11 @@ inline std::vector<std::uint8_t> CoreInitResponse() {
     // remains advertised for the implemented Type-A/Type-B APDU paths.
     constexpr std::array<std::uint8_t, 19> payload{
         0x00,                         // status
-        0x00, 0x00, 0x00, 0x00,       // NFCC features (no optional features)
+        0x01, 0x00, 0x00, 0x00,       // NFCC supports RF_DISCOVER frequency configuration
         0x02,                         // number of supported RF interfaces
         kRfInterfaceFrame,            // Frame
         kRfInterfaceIsoDep,           // ISO-DEP
-        0x01,                         // maximum logical connections
+        0x00,                         // no dynamic logical connections
         0x00, 0x00,                   // no listen-mode routing table
         kMaxControlPayload,           // maximum control packet payload
         0xFF, 0xFF,                   // maximum size for large parameters
