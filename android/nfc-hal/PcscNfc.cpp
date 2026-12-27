@@ -2780,7 +2780,12 @@ void PcscNfc::HandleData(const PacketView& packet) {
                         frameInterface ? "Frame" : "ISO-DEP APDU", apdu.size());
     if (frameInterface && apdu.empty()) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                            "Empty Frame-interface DATA packet rejected; it is not an ISO-DEP presence check");
+                            "Empty Frame-interface DATA packet rejected with RF_FRAME_CORRUPTED status");
+        const auto failurePayload = WN::Nfc::Nci::FrameDataPayload(
+            std::span<const std::uint8_t>{},
+            WN::Nfc::Nci::kStatusRfFrameCorrupted);
+        for (auto& fragment : WN::Nfc::Nci::FragmentData(failurePayload, 0, 0x3E))
+            SendNci(std::move(fragment));
         return;
     }
     if (!frameInterface && apdu.empty()) {
