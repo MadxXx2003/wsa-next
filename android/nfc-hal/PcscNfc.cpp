@@ -2721,6 +2721,11 @@ void PcscNfc::ApduLoop() {
             continue;
         }
         if (!exchanged) {
+            // An RF command can finish after Android has already deactivated
+            // or selected another target. Never emit an interface error for
+            // an obsolete activation epoch.
+            if (mStopApdu.load() || !mActivated.load() ||
+                work.activationEpoch != mActivationEpoch.load()) continue;
             if (work.frameInterface) {
                 // NCI Frame-interface errors are reported by the DH's own RF
                 // protocol timeout/error handling; never fabricate APDU 6F00.
