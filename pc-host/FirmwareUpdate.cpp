@@ -218,6 +218,7 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
             else if (std::strcmp(code, "ERRW") == 0) reason = "legacy updater reported packet CRC mismatch or flash programming failure";
             else if (std::strcmp(code, "ERRD") == 0) reason = "invalid finalization record";
             else if (std::strcmp(code, "ERRV") == 0) reason = "final image verification failed";
+            else if (std::strcmp(code, "ERRM") == 0) reason = "could not clear the updater request marker";
             if (std::strcmp(code, "ECRC") == 0) {
                 uint8_t crcDetail[8]{};
                 if (ReadExact(h, crcDetail, sizeof(crcDetail), 1200)) {
