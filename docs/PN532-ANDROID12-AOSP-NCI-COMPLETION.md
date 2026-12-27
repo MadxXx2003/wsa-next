@@ -540,3 +540,20 @@ PN532 UM0701-02 §7.3.13 also specifies that InAutoPoll stops the current poll s
 ### Remaining multi-protocol endpoint limitation
 
 AOSP's NFA/NfcTag path also handles a single physical tag that exposes multiple RF protocols: it can receive multiple discovery notifications for the same discovery ID, deactivate the currently selected protocol to Sleep, and select the next protocol. The current PN532 inventory model exposes one protocol per returned Tg and does not synthesize multiple NCI protocol entries for one physical endpoint. Because InAutoPoll exits on the first matching technology, full multi-protocol enumeration (for example, a tag exposing both a Type-2/Frame and ISO-DEP interface) remains outstanding. The implemented Sleep/reselect lifecycle is a prerequisite, not proof that this multi-protocol discovery feature is complete.
+
+
+### PN532 target-control diagnostics
+
+The Blue Pill keeps USB CDC binary-only. Target-control failures are returned in the existing DepReleaseResponse as two bytes: success flag and diagnostic code. The Windows bridge consumes the second byte and emits exactly one diagnostic word:
+
+| Word | Meaning |
+|---|---|
+| OK | PN532 target operation completed |
+| ARG | Invalid target number or operation |
+| ACK | PN532 command ACK was not received |
+| TIME | PN532 did not become ready, or the host timed out waiting for the response |
+| FRAME | PN532 response did not match the expected response frame |
+| STATUS | PN532 returned a non-zero command status |
+| LINK | Host serial transport could not send the request or the backend was unavailable |
+
+Both InDeselect (Sleep) and InRelease (Idle/Discovery cleanup) use a 1000 ms PN532 command timeout and preserve their distinct ACK, readiness, response-frame, and PN532-status failure classes. This instrumentation is diagnostic only: it does not convert a failed RF operation into success and does not fabricate tag metadata or APDU responses. Reproduce the Sleep/Idle sequence and record the single word printed after Tg=<n> operation=<n> before changing RF state handling again.

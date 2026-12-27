@@ -179,7 +179,7 @@ bool Pn532Controller::controlTarget(uint8_t targetNumber,uint8_t operation,uint8
  bool ok=false;
  if(operation==4)ok=nfc_.inSelect(targetNumber,1000);
  else if(operation==1||operation==2)ok=nfc_.inDeselect(targetNumber,1000,failureCode);
- else ok=nfc_.inRelease(targetNumber,1000);
+ else ok=nfc_.inRelease(targetNumber,1000,failureCode);
  if(ok)depActive_=false;
  else if(failureCode&&*failureCode==0)*failureCode=4;
  return ok;

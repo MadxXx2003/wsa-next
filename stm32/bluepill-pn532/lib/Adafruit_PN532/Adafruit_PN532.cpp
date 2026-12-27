@@ -861,16 +861,25 @@ bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout) {
          pn532_packetbuffer[7] == 0x00;
 }
 
-bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout) {
+bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout, uint8_t* failureCode) {
+  // Failure codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS.
   // Tg=0 is the PN532-defined all-target release operation.
+  if (failureCode) *failureCode = 0;
+  if (targetNumber > 2) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x52; // InRelease
   pn532_packetbuffer[1] = targetNumber;
-  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout) ||
-      !waitready(timeout)) return false;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout)) {
+    if (failureCode) *failureCode = 2;
+    return false;
+  }
+  if (!waitready(timeout)) { if (failureCode) *failureCode = 3; return false; }
   readdata(pn532_packetbuffer, 9);
-  return pn532_packetbuffer[5] == PN532_PN532TOHOST &&
-         pn532_packetbuffer[6] == 0x53 &&
-         pn532_packetbuffer[7] == 0x00;
+  if (pn532_packetbuffer[5] != PN532_PN532TOHOST || pn532_packetbuffer[6] != 0x53) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
+  if (pn532_packetbuffer[7] != 0) { if (failureCode) *failureCode = 5; return false; }
+  return true;
 }
 
 /**************************************************************************/

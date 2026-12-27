@@ -153,20 +153,29 @@ public:
   return false;
  }
  bool ControlTarget(uint8_t targetNumber,uint8_t operation,uint8_t* failureCode=nullptr){
-  if(!IsOpen()||targetNumber>2||(targetNumber==0&&operation!=0)||operation>4)return false;
+  // Codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS, 6 LINK.
+  if(failureCode)*failureCode=0;
+  if(!IsOpen()||targetNumber>2||(targetNumber==0&&operation!=0)||operation>4){
+   if(failureCode)*failureCode=1;
+   return false;
+  }
   const uint16_t seq=++sequence_;
-  if(!Send(0x38,seq,std::vector<uint8_t>{targetNumber,operation}))return false;
+  if(!Send(0x38,seq,std::vector<uint8_t>{targetNumber,operation})){
+   if(failureCode)*failureCode=6;
+   return false;
+  }
   const ULONGLONG deadline=GetTickCount64()+2500;
   while(GetTickCount64()<deadline){
    Frame f{};if(!ReadFrame(f,50))continue;
    if(f.type==0x39&&f.sequence==seq){
-    if(f.payload.size()!=2)return false;
+    if(f.payload.size()!=2){if(failureCode)*failureCode=4;return false;}
     if(failureCode)*failureCode=f.payload[1];
     if(f.payload[0]!=0)return false;
     depActive_=false;return true;
    }
    Process(f);
   }
+  if(failureCode)*failureCode=3;
   return false;
  }
  bool ExchangeFrame(uint8_t targetNumber,const std::vector<uint8_t>& rfFrame,std::vector<uint8_t>& response){
