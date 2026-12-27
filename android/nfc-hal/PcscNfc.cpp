@@ -785,7 +785,7 @@ void PcscNfc::PollLoop() {
                         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                                             "NCI discovery withheld: no physical target has a supported NCI discovery encoder");
                     } else {
-                        notifications.back().second.back() = WN::Nfc::Nci::kDiscoverNtfLast;
+                        notifications.back().back() = WN::Nfc::Nci::kDiscoverNtfLast;
                         for (std::size_t i = 0; i < notifications.size(); ++i) {
                             const auto& target = mappedTargets[i];
                             SendNci(std::move(notifications[i]));
