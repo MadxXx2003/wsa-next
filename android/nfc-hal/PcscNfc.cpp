@@ -2472,6 +2472,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 sleepFailure ? 0x00 : requestedType;
             const std::uint8_t reason =
                 sleepFailure ? 0x02 : 0x00; // RF_Link_Loss or DH_Request.
+            // Preserve the active target identity until the best-effort
+            // InRelease fallback has been attempted.
+            const bool fallbackReleaseOk =
+                sleepFailure && ControlTarget(targetNumber, 0);
 
             mActivated = false;
             mActiveRfInterface = 0;
@@ -2494,9 +2498,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 if (sleepFailure) {
                     __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                                         "PN532 protocol deactivation failed; falling back to NCI IDLE");
-                    // Best-effort release prevents a failed deselect from
-                    // leaving a stale PN532 target selected across reset.
-                    if (wasActivated) (void)ControlTarget(targetNumber, 0);
+                    // The best-effort InRelease fallback was attempted before
+                    // clearing the active target identity.
+                    __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                        "PN532 fallback InRelease after failed sleep success=%u",
+                                        fallbackReleaseOk ? 1u : 0u);
                 } else {
                     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                         "RF_DEACTIVATE IDLE: PN532 target released; discovery batch discarded");
