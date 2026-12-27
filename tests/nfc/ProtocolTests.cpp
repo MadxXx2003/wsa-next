@@ -328,10 +328,30 @@ void NciRfDiscoveryConfigurations() {
 
     const std::vector<std::uint8_t> badFrequency{0x01, kRfTechModePollA, 0x00};
     CHECK(!ParseRfDiscoveryConfigurations(badFrequency, configs));
-    const std::vector<std::uint8_t> unsupportedListen{0x01, 0x80, 0x01};
-    CHECK(!ParseRfDiscoveryConfigurations(unsupportedListen, configs));
-    const std::vector<std::uint8_t> unsupportedActive{0x01, kRfTechModePollActive, 0x01};
-    CHECK(!ParseRfDiscoveryConfigurations(unsupportedActive, configs));
+    // Android 12 sends a normal mixed poll/listen profile, including
+    // NFC-V and a proprietary listen slot. Accept all valid NCI modes while
+    // only translating the PN532-supported passive A/B/F poll entries.
+    const std::vector<std::uint8_t> android12Profile{
+        0x06,
+        kRfTechModePollA, 0x01,
+        kRfTechModePollB, 0x01,
+        kRfTechModePollF, 0x01,
+        0x80, 0x01, // NFC-A passive listen
+        0x06, 0x01, // NFC-V passive poll
+        0xFF, 0x01  // Proprietary listen mode
+    };
+    CHECK(ParseRfDiscoveryConfigurations(android12Profile, configs));
+    CHECK(configs.size() == 6);
+    CHECK(BuildPn532PollProfile(configs).size() == 5);
+
+    const std::vector<std::uint8_t> validButUnimplementedActive{
+        0x01, kRfTechModePollActive, 0x01
+    };
+    CHECK(ParseRfDiscoveryConfigurations(validButUnimplementedActive, configs));
+    CHECK(BuildPn532PollProfile(configs).empty());
+
+    const std::vector<std::uint8_t> reservedMode{0x01, 0x04, 0x01};
+    CHECK(!ParseRfDiscoveryConfigurations(reservedMode, configs));
     const std::vector<std::uint8_t> duplicateMode{
         0x02, kRfTechModePollA, 0x01, kRfTechModePollA, 0x02
     };
