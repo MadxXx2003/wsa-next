@@ -409,7 +409,6 @@ int main() {
     NciInitializationPackets();
     NciNativeAtsValidation();
     NciDiscoveryPackets();
-    NciIsoDepHostSelection();
     NciDynamicDiscoveryBatch();
     NciDataPacketFragmentation();
     NciApduReassembly();
