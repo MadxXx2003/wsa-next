@@ -14,6 +14,20 @@
 
 namespace WN::Nfc::Nci {
 
+inline constexpr std::uint8_t kStatusOk = 0x00;
+inline constexpr std::uint8_t kStatusRejected = 0x01;
+inline constexpr std::uint8_t kStatusMessageCorrupted = 0x02;
+inline constexpr std::uint8_t kStatusFailed = 0x03;
+inline constexpr std::uint8_t kStatusNotInitialized = 0x04;
+inline constexpr std::uint8_t kStatusSyntaxError = 0x05;
+inline constexpr std::uint8_t kStatusSemanticError = 0x06;
+inline constexpr std::uint8_t kStatusUnknownGid = 0x07;
+inline constexpr std::uint8_t kStatusUnknownOid = 0x08;
+inline constexpr std::uint8_t kStatusInvalidParam = 0x09;
+inline constexpr std::uint8_t kStatusMessageSizeTooBig = 0x0A;
+inline constexpr std::uint8_t kStatusDiscoveryAlreadyStarted = 0xA0;
+inline constexpr std::uint8_t kStatusActivationFailed = 0xA1;
+
 inline constexpr std::uint8_t kMessageData = 0x00;
 inline constexpr std::uint8_t kMessageCommand = 0x20;
 inline constexpr std::uint8_t kMessageResponse = 0x40;
