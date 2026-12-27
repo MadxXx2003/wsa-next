@@ -403,7 +403,7 @@ inline bool IsType1FrameTarget(const NativeTarget& target) noexcept {
     // PN532 AutoPoll Jewel records are Tg + SENS_RES + six-byte RID_RES.
     const auto raw = std::span<const std::uint8_t>(target.rawData);
     return target.pollType == 0x04 && target.targetNumber >= 1 &&
-           target.targetNumber <= 2 && raw.size() == 9 &&
+           target.targetNumber <= 2 && raw.size() == 7 &&
            raw[0] == target.targetNumber;
 }
 
