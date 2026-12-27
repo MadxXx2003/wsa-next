@@ -1428,9 +1428,15 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     mConfigParameters = {
                         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
                         {0x01, {0x01}},       // CON_DEVICE_LIMIT: one concurrent RF connection (read-only)
-                        {0x08, {0x00}},       // PA_BAIL_OUT: NCI 1.0 default
+                        {0x08, {0x00}},       // PA_BAIL_OUT: no bailout
+                        {0x10, {0x00}},       // PB_AFI: all application families
+                        {0x11, {0x00}},       // PB_BAIL_OUT: no bailout
+                        {0x13, {0x00}},       // PB_SENSB_REQ_PARAM: no advanced features
                         {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
                         {0x19, {0x00}},       // PF_RC_CODE: default SENSF_REQ request code
+                        {0x20, {}},           // PB_H_INFO: empty higher-layer INF
+                        {0x21, {0x00}},       // PI_BIT_RATE: 106 kbps
+                        {0x22, {0x00}},       // PA_ADV_FEAT: no advanced features
                     };
                     mRfProtocolMappings.clear();
                     mRfProtocolMappingValid = true;
@@ -1491,7 +1497,17 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 const bool invalidTotalDuration = id == 0x00 && length == 2 &&
                     packet.payload[offset] == 0x00 && packet.payload[offset + 1] == 0x00;
                 const bool invalidPaBailOut = id == 0x08 && length != 0 &&
-                    (length != 1 || packet.payload[offset] > 0x01);
+                    (length != 1 || packet.payload[offset] != 0x00);
+                const bool invalidPbAfi = id == 0x10 && length != 0 &&
+                    (length != 1 || packet.payload[offset] != 0x00);
+                const bool invalidPbBailOut = id == 0x11 && length != 0 &&
+                    (length != 1 || packet.payload[offset] != 0x00);
+                const bool invalidPbSensbParam = id == 0x13 && length != 0 &&
+                    (length != 1 || packet.payload[offset] != 0x00);
+                const bool invalidPiBitRate = id == 0x21 && length != 0 &&
+                    (length != 1 || packet.payload[offset] != 0x00);
+                const bool invalidPaAdvanced = id == 0x22 && length != 0 &&
+                    (length != 1 || packet.payload[offset] != 0x00);
                 const bool invalidFRate = id == 0x18 && length != 0 &&
                     (length != 1 || (packet.payload[offset] != 0x01 &&
                                      packet.payload[offset] != 0x02));
@@ -1506,16 +1522,23 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     invalid = found == mConfigParameters.end() || id == 0x01 ||
                         (found != mConfigParameters.end() && length != 0 &&
                          length != found->second.size()) ||
-                        invalidTotalDuration || invalidPaBailOut ||
-                        invalidFRate || unsupportedFRequestCode;
+                        invalidTotalDuration || invalidPaBailOut || invalidPbAfi ||
+                        invalidPbBailOut || invalidPbSensbParam || invalidPiBitRate ||
+                        invalidPaAdvanced || invalidFRate || unsupportedFRequestCode;
                     if (!invalid && length == 0) {
                         // NCI 1.0 defines Len=0 as restoring the parameter's
                         // default value, not as an empty value.
                         switch (id) {
                         case 0x00: found->second = {0xE8, 0x03}; break;
                         case 0x08: found->second = {0x00}; break;
+                        case 0x10: found->second = {0x00}; break;
+                        case 0x11: found->second = {0x00}; break;
+                        case 0x13: found->second = {0x00}; break;
                         case 0x18: found->second = {0x01}; break;
                         case 0x19: found->second = {0x00}; break;
+                        case 0x20: found->second.clear(); break;
+                        case 0x21: found->second = {0x00}; break;
+                        case 0x22: found->second = {0x00}; break;
                         default: invalid = true; break;
                         }
                     } else if (!invalid) {
