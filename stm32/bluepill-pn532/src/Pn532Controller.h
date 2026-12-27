@@ -1,7 +1,8 @@
 #pragma once
 #include <Arduino.h>
 #include <Adafruit_PN532.h>
-struct Pn532Target { uint8_t targetNumber=0; uint8_t uid[10]{}; uint8_t uidLength=0; uint8_t atqa[2]{}; uint8_t sak=0; uint8_t ats[20]{}; uint8_t atsLength=0; };\nstruct Pn532Targets { Pn532Target items[2]{}; uint8_t count=0; };
+struct Pn532Target { uint8_t targetNumber=0; uint8_t uid[10]{}; uint8_t uidLength=0; uint8_t atqa[2]{}; uint8_t sak=0; uint8_t ats[20]{}; uint8_t atsLength=0; };
+struct Pn532Targets { Pn532Target items[2]{}; uint8_t count=0; };
 class Pn532Controller {
 public:
  Pn532Controller();
