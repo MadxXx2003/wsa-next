@@ -47,13 +47,12 @@ bool Pn532Controller::pollTypeA(Pn532Targets& targets,uint16_t timeoutMs){
   target.atqa[1]=pn532_packetbuffer[offset++];
   target.sak=pn532_packetbuffer[offset++];
   target.uidLength=pn532_packetbuffer[offset++];
-  if(target.uidLength!=4 && target.uidLength!=7 && target.uidLength!=10) return false;
+  if(target.uidLength==0 || target.uidLength>sizeof(target.uid)) return false;
   if(offset+target.uidLength>dataEnd) return false;
   for(uint8_t i=0;i<target.uidLength;++i) target.uid[i]=pn532_packetbuffer[offset++];
   // ISO-DEP targets include TL followed by ATS. TL includes itself; NCI uses
   // ATS response parameters beginning at T0, with TL omitted.
-  if((target.sak&0x20)!=0){
-   if(offset>=dataEnd) return false;
+  if((target.sak&0x20)!=0 && offset<dataEnd){
    const uint8_t tl=pn532_packetbuffer[offset++];
    if(tl<2 || tl>21 || offset+(tl-1)>dataEnd) return false;
    target.atsLength=static_cast<uint8_t>(tl-1);
