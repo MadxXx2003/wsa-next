@@ -744,11 +744,6 @@ void PcscNfc::PollLoop() {
                     std::vector<std::vector<std::uint8_t>> notifications;
                     mappedTargets.reserve(physicalTargets.size());
                     notifications.reserve(physicalTargets.size());
-                    std::vector<WN::Nfc::Nci::RfProtocolMapping> mappings;
-                    {
-                        std::lock_guard<std::mutex> stateLock(mStateMutex);
-                        mappings = mRfProtocolMappings;
-                    }
                     for (const auto& target : physicalTargets) {
                         const auto discoveryId = static_cast<std::uint8_t>(mappedTargets.size() + 1);
                         auto notification = WN::Nfc::Nci::Pn532DiscoveryNotificationForTarget(
@@ -759,22 +754,9 @@ void PcscNfc::PollLoop() {
                                                 target.targetNumber, target.pollType, target.rawData.size());
                             continue;
                         }
-                        // RF_DISCOVER_MAP is authoritative: do not advertise a
-                        // protocol/mode unless its configured interface matches.
-                        const auto protocol = notification[4];
-                        const auto mode = notification[5];
-                        const auto interface = protocol == WN::Nfc::Nci::kProtocolIsoDep
-                            ? WN::Nfc::Nci::kRfInterfaceIsoDep
-                            : protocol == WN::Nfc::Nci::kProtocolNfcDep
-                                ? WN::Nfc::Nci::kRfInterfaceNfcDep
-                                : WN::Nfc::Nci::kRfInterfaceFrame;
-                        if (!WN::Nfc::Nci::IsRfProtocolMapped(
-                                mappings, protocol, mode, interface)) {
-                            __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
-                                                "PN532 target withheld by RF_DISCOVER_MAP: Tg=%u protocol=0x%02X mode=0x%02X interface=0x%02X",
-                                                target.targetNumber, protocol, mode, interface);
-                            continue;
-                        }
+                        // RF_DISCOVER_MAP selects the default interface for automatic
+                        // activation; it does not hide endpoints. An explicit
+                        // RF_DISCOVER_SELECT_CMD interface overrides this mapping.
                         mappedTargets.push_back(target);
                         notifications.push_back(std::move(notification));
                     }
@@ -1649,16 +1631,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                     requestedId, advertisedCount);
                 return;
             }
-            const std::uint8_t targetMode = target.pollType == 0x23
-                ? WN::Nfc::Nci::kRfTechModePollB
-                : WN::Nfc::Nci::kRfTechModePollA;
-            bool targetMapped = false;
-            {
-                std::lock_guard<std::mutex> stateLock(mStateMutex);
-                targetMapped = WN::Nfc::Nci::IsRfProtocolMapped(
-                    mRfProtocolMappings, requestedProtocol, targetMode, requestedInterface);
-            }
-            if (!targetMapped || !WN::Nfc::Nci::IsIsoDepTarget(target)) {
+            // NCI explicitly lets RF_DISCOVER_SELECT_CMD override the stored
+            // default mapping. Validate the requested protocol/interface against
+            // the physical endpoint and CORE_INIT capabilities, not the map entry.
+            if (!WN::Nfc::Nci::IsIsoDepTarget(target)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                                     "Discovery ID=%u no longer maps to a valid ISO-DEP PN532 target",
