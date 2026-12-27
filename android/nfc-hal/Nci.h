@@ -42,6 +42,7 @@ inline constexpr std::uint8_t kRfDiscover = 0x03;
 inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
 inline constexpr std::uint8_t kRfIntfActivated = 0x05;
 inline constexpr std::uint8_t kRfDeactivate = 0x06;
+inline constexpr std::uint8_t kRfT3tPolling = 0x08;
 inline constexpr std::uint8_t kProtocolType1Tag = 0x01;
 inline constexpr std::uint8_t kProtocolType2Tag = 0x02;
 inline constexpr std::uint8_t kProtocolType3Tag = 0x03;
