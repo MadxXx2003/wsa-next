@@ -269,6 +269,26 @@ void NciRfProtocolMapping() {
     CHECK(!ParseRfProtocolMappings(excessive, mappings));
 }
 
+void NciT3tPollingParameters() {
+    using namespace WN::Nfc::Nci;
+    T3tPollingParameters parameters{};
+    const std::vector<std::uint8_t> valid{0x12, 0x34, 0x01, 0x07};
+    CHECK(ParseT3tPollingParameters(valid, parameters));
+    CHECK(parameters.systemCode == 0x1234);
+    CHECK(parameters.requestCode == 0x01);
+    CHECK(parameters.timeSlotNumber == 0x07);
+
+    const std::vector<std::uint8_t> noRequest{0xFF, 0xFF, 0x00, 0x00};
+    CHECK(ParseT3tPollingParameters(noRequest, parameters));
+    CHECK(parameters.systemCode == 0xFFFF);
+    const std::vector<std::uint8_t> badRequest{0xFF, 0xFF, 0x03, 0x00};
+    CHECK(!ParseT3tPollingParameters(badRequest, parameters));
+    const std::vector<std::uint8_t> badSlots{0xFF, 0xFF, 0x00, 0x02};
+    CHECK(!ParseT3tPollingParameters(badSlots, parameters));
+    const std::vector<std::uint8_t> shortCommand{0xFF, 0xFF, 0x00};
+    CHECK(!ParseT3tPollingParameters(shortCommand, parameters));
+}
+
 void NciNativeAtsValidation() {
     using namespace WN::Nfc::Nci;
     // PN532 AutoPoll ISO14443-4A returns ATS beginning at T0; TL is not stored.
@@ -575,6 +595,7 @@ int main() {
     NciCommandParsing();
     NciInitializationPackets();
     NciRfProtocolMapping();
+    NciT3tPollingParameters();
     NciNativeAtsValidation();
     NciDiscoveryPackets();
     NciDynamicDiscoveryBatch();
