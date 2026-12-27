@@ -1,5 +1,5 @@
 // WSA-Next © 2026 Marek Wesołowski
-// Android-side framing for the Windows PC/SC bridge. Keep in sync with src/nfc/Protocol.h.
+// Android-side framing for the Windows bridge. Keep in sync with pc-host/Protocol.h.
 #pragma once
 
 #include <array>
@@ -9,7 +9,7 @@
 
 namespace WN::Nfc::Wire {
 inline constexpr std::array<std::uint8_t, 4> kMagic{'W', 'S', 'N', 'F'};
-inline constexpr std::uint8_t kVersion = 1;
+inline constexpr std::uint8_t kVersion = 2;
 inline constexpr std::size_t kHeaderSize = 10;
 inline constexpr std::size_t kMaxPayload = 1024 * 1024;
 
