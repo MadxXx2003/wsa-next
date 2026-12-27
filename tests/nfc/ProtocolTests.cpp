@@ -449,7 +449,7 @@ void NciCoreInitCapabilities() {
     CHECK(response[10] == kRfInterfaceIsoDep);
     CHECK(response[11] == kRfInterfaceNfcDep);
     CHECK(response[12] == 0x01); // One mandatory static RF logical connection.
-    CHECK(response[13] == 0xFF && response[14] == 0x00); // 255-byte DH routing table.
+    CHECK(response[13] == 0xFD && response[14] == 0x00); // 253-byte DH routing table.
     CHECK(response[15] == kMaxControlPayload);
     CHECK(response[16] == 0x00 && response[17] == 0x00); // No large-parameter segmentation.
 }
