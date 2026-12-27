@@ -162,6 +162,66 @@ void Handle(const Pn532Wire::Frame&f){
                   static_cast<uint16_t>(1+(ok?responseLength:0)));
   break;
  }
+ case Pn532Wire::Type::DepActivateRequest:{
+  // Payload: Tg, PN532 poll type, NFCID1 length/data (A only), Gi length/data.
+  if(!pn532Ready||!targetsPresent||f.length<4||f.payload[0]==0||f.payload[0]>2){
+   const uint8_t e[]={0x01,0x00};Pn532Wire::Send(Serial,Pn532Wire::Type::DepActivateResponse,f.sequence,e,2);break;
+  }
+  const uint8_t targetNumber=f.payload[0],pollType=f.payload[1],uidLength=f.payload[2];
+  uint16_t offset=3;
+  if(uidLength>10||offset+uidLength+1>f.length){
+   const uint8_t e[]={0x01,0x00};Pn532Wire::Send(Serial,Pn532Wire::Type::DepActivateResponse,f.sequence,e,2);break;
+  }
+  const uint8_t* uid=f.payload+offset;offset+=uidLength;
+  const uint8_t generalLength=f.payload[offset++];
+  if(generalLength>48||offset+generalLength!=f.length){
+   const uint8_t e[]={0x01,0x00};Pn532Wire::Send(Serial,Pn532Wire::Type::DepActivateResponse,f.sequence,e,2);break;
+  }
+  const uint8_t* generalBytes=f.payload+offset;
+  bool targetValid=false;
+  for(uint8_t i=0;i<lastTargets.count;++i){
+   const Pn532Target& target=lastTargets.items[i];
+   if(target.targetNumber!=targetNumber||target.rawLength==0||
+      target.rawData[0]!=target.targetNumber)continue;
+   if(pollType==0x40&&target.pollType==0x40&&uidLength==4&&
+      target.rawLength==9&&(target.rawData[3]&0x40)!=0&&
+      target.rawData[4]==4&&memcmp(target.rawData+5,uid,4)==0)
+    targetValid=true;
+   else if((pollType==0x41||pollType==0x42)&&target.pollType==pollType&&
+           uidLength==0&&lastTargets.count==1&&
+           (target.rawLength==19||target.rawLength==21)&&
+           target.rawData[1]+1u==target.rawLength&&target.rawData[2]==0x01)
+    targetValid=true;
+  }
+  uint8_t atr[255]{};uint8_t atrLength=255;
+  const bool ok=targetValid&&pn532.activateNfcDep(targetNumber,pollType,uid,uidLength,
+                                                  generalBytes,generalLength,atr,atrLength);
+  uint8_t response[256]{};response[0]=ok?0:1;response[1]=ok?atrLength:0;
+  for(uint8_t i=0;ok&&i<atrLength;++i)response[2+i]=atr[i];
+  Pn532Wire::Send(Serial,Pn532Wire::Type::DepActivateResponse,f.sequence,response,
+                  static_cast<uint16_t>(2+(ok?atrLength:0)));
+  break;
+ }
+ case Pn532Wire::Type::DepDataRequest:{
+  if(!pn532Ready||!pn532.nfcDepActive()||f.length<2||f.payload[0]!=1||
+     f.length>253){
+   const uint8_t e[]={0x01,0x00};Pn532Wire::Send(Serial,Pn532Wire::Type::DepDataResponse,f.sequence,e,2);break;
+  }
+  uint8_t response[255]{};uint8_t responseLength=255;
+  const bool ok=pn532.exchangeNfcDep(f.payload+1,static_cast<uint8_t>(f.length-1),
+                                     response,responseLength);
+  uint8_t payload[256]{};payload[0]=ok?0:1;payload[1]=ok?responseLength:0;
+  for(uint8_t i=0;ok&&i<responseLength;++i)payload[2+i]=response[i];
+  Pn532Wire::Send(Serial,Pn532Wire::Type::DepDataResponse,f.sequence,payload,
+                  static_cast<uint16_t>(2+(ok?responseLength:0)));
+  break;
+ }
+ case Pn532Wire::Type::DepReleaseRequest:{
+  const bool ok=pn532Ready&&f.length==1&&f.payload[0]==1&&pn532.releaseNfcDep();
+  const uint8_t response[]={static_cast<uint8_t>(ok?0:1)};
+  Pn532Wire::Send(Serial,Pn532Wire::Type::DepReleaseResponse,f.sequence,response,1);
+  break;
+ }
  default:{const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,txSequence++,e,1);break;}
  }
 }
