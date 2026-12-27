@@ -676,3 +676,18 @@ image must still be installed at `0x08000000`; the application-only update
 binary is linked at `0x08005800`. After installing a new updater build, capture
 the `DBG1` record and the first `UPD1` banner to confirm the board actually
 reached the resident updater.
+
+
+### Released-target inventory coherence fix
+
+The STM32 now updates its cached inventory after a successful PN532
+`InRelease`. Releasing Tg=0 clears the cached inventory; releasing an
+individual Tg removes only that target. This prevents a later HELLO or reader
+state exchange from re-advertising a target handle that the PN532 has already
+released, including after the HAL's best-effort all-target fallback.
+
+`InDeselect` is intentionally different: it retains the target context because
+NCI Sleep must allow a later `InSelect` to reactivate that same physical target.
+Failed release commands do not alter the cache. The fix changes only firmware
+bookkeeping after a confirmed successful command; it does not reinterpret
+PN532 status 0x27 or turn a failed `InDeselect` into success.
