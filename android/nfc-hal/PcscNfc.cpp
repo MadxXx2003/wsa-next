@@ -43,6 +43,8 @@ using WN::Nfc::Wire::Frame;
 using WN::Nfc::Wire::Type;
 
 constexpr char kBridgeSocketName[] = "nfc-pcsc";
+// Logged at every HIDL open so device logs can prove which HAL artifact is installed.
+constexpr char kHalBuildId[] = "pn532-aosp12-completion-target-cache-fix-1";
 constexpr std::uint8_t kCoreSetConfig = 0x02;
 constexpr std::uint8_t kCoreGetConfig = 0x03;
 constexpr std::uint8_t kCoreConnCreate = 0x04;
@@ -1247,7 +1249,7 @@ NfcStatus PcscNfc::OpenSession(
     const android::sp<INfcClientCallback>& clientCallback,
     const android::sp<INfcClientCallback11>& clientCallback11) {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "HIDL OpenSession entered");
+                        "HIDL OpenSession entered; build=%s", kHalBuildId);
     std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "HIDL open session called; callback=%s callback11=%s",
