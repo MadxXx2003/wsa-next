@@ -41,7 +41,7 @@ public:
   if(!gotCaps||!gotInfo){error="PN32 handshake timed out";Close();return false;}
   return true;
  }
- void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();targets_.clear();polling_=false;}
+ void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();targets_.clear();polling_=false;pollingKnown_=false;}
  bool IsOpen()const{return handle_!=INVALID_HANDLE_VALUE;}
  const std::vector<Target>& CurrentTargets()const{return targets_;}
  const Target* FindTarget(uint8_t targetNumber)const{
@@ -50,7 +50,7 @@ public:
  }
  bool SetPolling(bool enabled){
   if(!IsOpen())return false;
-  if(polling_==enabled)return true;
+  if(pollingKnown_&&polling_==enabled)return true;
   const uint16_t seq=++sequence_;
   const std::vector<uint8_t> payload{static_cast<uint8_t>(enabled?1:0)};
   if(!Send(0x05,seq,payload))return false;
@@ -59,7 +59,7 @@ public:
    Frame f{};if(!ReadFrame(f,50))continue;
    if(f.type==0x06&&f.sequence==seq){
     if(f.payload.size()!=1||f.payload[0]!=(enabled?1:0))return false;
-    polling_=enabled;return true;
+    polling_=enabled;pollingKnown_=true;return true;
    }
    Process(f);
   }
@@ -145,5 +145,5 @@ private:
  std::vector<uint8_t> buffer_;
  std::vector<Target> targets_;
  uint16_t sequence_=100;
- bool polling_=false;
+ bool polling_=false;\n bool pollingKnown_=false;
 };
