@@ -28,74 +28,77 @@ bool Pn532Controller::checkConnection(){
  firmwareVersion_=detected;
  return true;
 }
-bool Pn532Controller::pollAuto(Pn532Targets& targets,uint16_t timeoutMs){
- targets={}; if(!ready_) return false;
- // One native AutoPoll transaction covers generic Type-A/FeliCa/DEP, Type-B ISO-DEP and Jewel.
- // Generic passive poll types are intentional: 0x00 lets the PN532 distinguish
- // MIFARE (0x10), ISO14443-4A (0x20), and passive DEP (0x40) itself.
- // 0x01/0x02 similarly cover FeliCa and passive DEP at 212/424 kbps.
- // Do not poll 0x10 before 0x20: a dual-capable card would be claimed as MIFARE
- // before the PN532 performs the ISO14443-4 RATS/ATS activation.
- static const uint8_t targetTypes[]={0x00,0x23,0x03,0x01,0x02,0x04,0x80,0x81,0x82};
- static const uint8_t targetTypesWithoutB[]={0x00,0x01,0x02,0x04,0x80,0x81,0x82};
- bool commandRejected=false;
- if(!nfc_.inAutoPoll(targetTypes,static_cast<uint8_t>(sizeof(targetTypes)),timeoutMs,&commandRejected)){
-  // Some PN532 revisions do not implement Type-B PCD polling. Retry the same
-  // AutoPoll inventory without 0x23 only when the chip explicitly rejects the
-  // command; transport failures/timeouts remain failures, not silent fallbacks.
-  if(!commandRejected ||
-     !nfc_.inAutoPoll(targetTypesWithoutB,
-                      static_cast<uint8_t>(sizeof(targetTypesWithoutB)),timeoutMs)) return false;
+bool Pn532Controller::pollAuto(Pn532Targets& targets,const uint8_t* targetTypes,
+                                  const uint8_t* frequencies,uint8_t targetTypeCount,
+                                  bool& performed,uint16_t timeoutMs){
+ targets={};performed=false;if(!ready_)return false;
+ if(!targetTypes||!frequencies||targetTypeCount==0||targetTypeCount>15)return false;
+ // NCI discovery frequency is "every Nth discovery period". One firmware
+ // discovery period is one scheduling round; each due set is sent as a real
+ // PN532 InAutoPoll list. A skipped round is not an empty RF observation.
+ ++pollRound_;
+ uint8_t dueTypes[15]{};uint8_t dueCount=0;
+ for(uint8_t i=0;i<targetTypeCount;++i){
+  if(frequencies[i]<1||frequencies[i]>10)return false;
+  if((pollRound_%frequencies[i])==0)dueTypes[dueCount++]=targetTypes[i];
  }
-
+ if(dueCount==0)return true;
+ performed=true;
+ // The PN532 owns technology-specific activation and returns raw records.
+ // Do not poll 0x10 before generic A (0x00), which would claim dual-mode
+ // ISO-DEP cards as MIFARE before RATS/ATS.
+ bool commandRejected=false;
+ if(!nfc_.inAutoPoll(dueTypes,dueCount,timeoutMs,&commandRejected)){
+  // Some PN532 revisions reject Type-B PCD polling. Retry without both B
+  // variants only after an explicit PN532 command rejection, never a timeout.
+  if(!commandRejected)return false;
+  uint8_t withoutB[15]{};uint8_t withoutBCount=0;
+  for(uint8_t i=0;i<dueCount;++i)
+   if(dueTypes[i]!=0x03&&dueTypes[i]!=0x23)withoutB[withoutBCount++]=dueTypes[i];
+  if(withoutBCount==0||
+     !nfc_.inAutoPoll(withoutB,withoutBCount,timeoutMs))return false;
+ }
  const uint8_t frameLength=pn532_packetbuffer[3];
  const uint8_t reportedCount=pn532_packetbuffer[7];
- if(frameLength<3 || frameLength>123 || reportedCount>kPn532MaxAutoPollTargets) return false;
+ if(frameLength<3||frameLength>123||reportedCount>kPn532MaxAutoPollTargets)return false;
  const size_t dataEnd=static_cast<size_t>(frameLength)+5u;
  size_t offset=8;
  for(uint8_t index=0;index<reportedCount;++index){
-  if(offset+2>dataEnd) return false;
+  if(offset+2>dataEnd)return false;
   Pn532Target target{};
   target.pollType=pn532_packetbuffer[offset++];
   target.rawLength=pn532_packetbuffer[offset++];
-  if(target.rawLength==0 || target.rawLength>kPn532MaxAutoPollRecord ||
-     offset+target.rawLength>dataEnd) return false;
-  for(uint8_t i=0;i<target.rawLength;++i) target.rawData[i]=pn532_packetbuffer[offset++];
-
-  // Type B prepends ATTRIB_RES length before Tg; all other passive records
-  // begin with Tg. Keep the entire record unchanged after extracting identity.
+  if(target.rawLength==0||target.rawLength>kPn532MaxAutoPollRecord||
+     offset+target.rawLength>dataEnd)return false;
+  for(uint8_t i=0;i<target.rawLength;++i)target.rawData[i]=pn532_packetbuffer[offset++];
   if(target.pollType==0x23){
-   // PN532 Type-B TargetData: Tg, 12-byte ATQB, ATTRIB_RES length, ATTRIB_RES.
-   if(target.rawLength<14) return false;
+   if(target.rawLength<14)return false;
    const uint8_t attribLength=target.rawData[13];
-   if(static_cast<size_t>(14u+attribLength)!=target.rawLength) return false;
+   if(static_cast<size_t>(14u+attribLength)!=target.rawLength)return false;
    target.targetNumber=target.rawData[0];
   }else{
    target.targetNumber=target.rawData[0];
   }
-  if(target.targetNumber==0 || target.targetNumber>2) return false;
-
-  // Validate record envelopes, but do not reject a future poll type merely
-  // because this firmware does not yet know how to interpret its payload.
-  if(target.pollType==0x10 || target.pollType==0x20 || target.pollType==0x40){
-   if(target.rawLength<5 || target.rawData[4]==0 ||
-      static_cast<size_t>(5u+target.rawData[4])>target.rawLength) return false;
-  }else if(target.pollType==0x11 || target.pollType==0x12 ||
-           target.pollType==0x41 || target.pollType==0x42){
+  if(target.targetNumber==0||target.targetNumber>2)return false;
+  if(target.pollType==0x10||target.pollType==0x20||target.pollType==0x40){
+   if(target.rawLength<5||target.rawData[4]==0||
+      static_cast<size_t>(5u+target.rawData[4])>target.rawLength)return false;
+  }else if(target.pollType==0x11||target.pollType==0x12||
+           target.pollType==0x41||target.pollType==0x42){
    const uint8_t polLength=target.rawData[1];
-   if(target.rawLength<19 || (polLength!=18 && polLength!=20) ||
-      target.rawData[2]!=0x01 ||
-      static_cast<size_t>(1u+polLength)>target.rawLength) return false;
-   if((target.pollType==0x11 || target.pollType==0x12) &&
-      static_cast<size_t>(1u+polLength)!=target.rawLength) return false;
+   if(target.rawLength<19||(polLength!=18&&polLength!=20)||
+      target.rawData[2]!=0x01||
+      static_cast<size_t>(1u+polLength)>target.rawLength)return false;
+   if((target.pollType==0x11||target.pollType==0x12)&&
+      static_cast<size_t>(1u+polLength)!=target.rawLength)return false;
   }else if(target.pollType==0x04){
-   if(target.rawLength!=7) return false;
+   if(target.rawLength!=7)return false;
   }
   for(uint8_t previous=0;previous<index;++previous)
-   if(targets.items[previous].targetNumber==target.targetNumber) return false;
+   if(targets.items[previous].targetNumber==target.targetNumber)return false;
   targets.items[index]=target;
  }
- if(offset!=dataEnd) return false;
+ if(offset!=dataEnd)return false;
  targets.count=reportedCount;
  return true;
 }
