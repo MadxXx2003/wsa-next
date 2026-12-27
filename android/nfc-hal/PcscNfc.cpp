@@ -1492,14 +1492,19 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kRfT3tPolling: {
-            // PN532 AutoPoll performs real FeliCa discovery. This NCI command's
-            // identifier list is accepted for compatibility; only actual AutoPoll
-            // response bytes are used to create a Type-F target.
-            if (packet.payload.size() != 4) {
+            WN::Nfc::Nci::T3tPollingParameters parameters{};
+            if (!WN::Nfc::Nci::ParseT3tPollingParameters(packet.payload, parameters)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            // The current PN532 AutoPoll transport cannot pass System Code,
+            // Request Code, or TSN to the RF poller. Reject this valid request
+            // rather than falsely acknowledging it and silently polling 0xFFFF.
+            SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                "RF_T3T_POLLING_CMD rejected: parameterized PN532 Type-F polling is not wired through the bridge (system_code=0x%04X request=0x%02X tsn=0x%02X)",
+                                parameters.systemCode, parameters.requestCode,
+                                parameters.timeSlotNumber);
             return;
         }
         case kRfSetListenModeRouting: {
