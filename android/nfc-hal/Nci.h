@@ -349,7 +349,7 @@ inline std::vector<std::uint8_t> CoreInitResponse() {
         0x00,                         // no dynamic logical connections
         0x00, 0x00,                   // no listen-mode routing table
         kMaxControlPayload,           // maximum control packet payload
-        0xFF, 0xFF,                   // maximum size for large parameters
+        0x00, 0x00,                   // large-parameter segmentation not supported
         0x00,                         // manufacturer ID unavailable
         0x00, 0x00, 0x00, 0x00        // fixed manufacturer-specific information
     };
