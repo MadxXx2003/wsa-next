@@ -273,7 +273,7 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
             case Type::ReaderState:
                 if (!greeted ||
                     (pn532Reader && (frame->payload.size() != 1 || frame->payload[0] > 1)) ||
-                    (!pn532Reader && !frame->payload.empty())) {
+                    (!pn532Reader && (frame->payload.size() > 1 || (!frame->payload.empty() && frame->payload[0] > 1)))) {
                     endReason = "invalid READER_STATE request";
                     Log("ERROR", id, "invalid READER_STATE request greeted=%d payload=%zu backend=%s",
                         greeted, frame->payload.size(), pn532Reader ? "PN532" : "PCSC");
