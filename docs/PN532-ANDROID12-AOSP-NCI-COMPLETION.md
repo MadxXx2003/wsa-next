@@ -557,3 +557,25 @@ The Blue Pill keeps USB CDC binary-only. Target-control failures are returned in
 | LINK | Host serial transport could not send the request or the backend was unavailable |
 
 Both InDeselect (Sleep) and InRelease (Idle/Discovery cleanup) use a 1000 ms PN532 command timeout and preserve their distinct ACK, readiness, response-frame, and PN532-status failure classes. This instrumentation is diagnostic only: it does not convert a failed RF operation into success and does not fabricate tag metadata or APDU responses. Reproduce the Sleep/Idle sequence and record the single word printed after Tg=<n> operation=<n> before changing RF state handling again.
+
+## Resident USB updater diagnostics
+
+The updater's DATA-packet failure responses are intentionally distinct:
+
+- `ECRC`: the packet arrived, but its CRC over the six-byte offset/length
+  header plus payload did not match. Investigate USB CDC transport or host/device
+  packet framing before changing flash programming.
+- `EFLA`: packet CRC validation passed, but the STM32 flash programming routine
+  failed. Investigate flash status/protection and the target address before
+  retrying.
+- `ERRP`, `ERRT`, `ERRD`, and `ERRV` retain their packet-format, receive-timeout,
+  finalization, and whole-image verification meanings.
+- Older updater builds may still return `ERRW`, which combines packet CRC and
+  flash-programming failures and is not sufficiently diagnostic.
+
+A DATA-packet failure occurs after the updater has erased the application region.
+The resident updater remains available; do not use the PN532 application command
+or repeat UART flashing merely because the application no longer starts. First
+build and install a diagnostic updater/host pair, then interpret the specific
+error code. UART is reserved for first installation or recovery if the resident
+updater itself cannot be reached.
