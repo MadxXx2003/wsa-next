@@ -172,16 +172,17 @@ void NciInitializationPackets() {
     const std::vector<std::uint8_t> resetConfig{0x40, 0x00, 0x03, 0x00, 0x10, 0x01};
     CHECK(CoreResetResponse(0x01) == resetConfig);
 
-    // CORE_INIT_RSP advertises Frame and ISO-DEP RF interfaces.
+    // CORE_INIT_RSP advertises Frame, ISO-DEP and RF frequency configuration,
+    // but no dynamic connections, listen routing or large-parameter segmentation.
     const std::vector<std::uint8_t> init{
         0x40, 0x01, 0x13,
         0x00,
-        0x00, 0x00, 0x00, 0x00,
+        0x01, 0x00, 0x00, 0x00,
         0x02, 0x01, 0x02,
-        0x01,
+        0x00,
         0x00, 0x00,
         0xFF,
-        0xFF, 0xFF,
+        0x00, 0x00,
         0x00,
         0x00, 0x00, 0x00, 0x00
     };
