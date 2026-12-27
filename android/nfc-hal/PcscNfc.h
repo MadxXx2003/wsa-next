@@ -104,7 +104,8 @@ private:
     std::vector<std::uint8_t> mCardAtr;  // Optional reader metadata; never treated as NFC ATS.
     std::vector<WN::Nfc::Nci::NativeTarget> mTargets;  // Exact PN532 inventory, up to two Tg entries.
     std::vector<WN::Nfc::Nci::NativeTarget> mAdvertisedTargets;
-    std::vector<WN::Nfc::Nci::RfProtocolMapping> mRfProtocolMappings;  // RF_DISCOVER_MAP_CMD state.  // ISO-DEP endpoints in current NCI batch.
+    std::vector<WN::Nfc::Nci::RfProtocolMapping> mRfProtocolMappings;
+    std::vector<std::pair<std::uint8_t, std::uint8_t>> mPn532PollProfile; // PN532 type, NCI discovery frequency.  // RF_DISCOVER_MAP_CMD state.  // ISO-DEP endpoints in current NCI batch.
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
     bool mOpened = false;
