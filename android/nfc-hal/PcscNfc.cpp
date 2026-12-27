@@ -2773,7 +2773,7 @@ void PcscNfc::ApduLoop() {
                 const auto errorPayload = WN::Nfc::Nci::FrameDataPayload(
                     std::span<const std::uint8_t>{},
                     WN::Nfc::Nci::kStatusRfFrameCorrupted);
-                for (auto& fragment : WN::Nfc::Nci::FragmentData(errorPayload, 0))
+                for (auto& fragment : WN::Nfc::Nci::FragmentData(errorPayload, 0, 0x3E))
                     SendNci(std::move(fragment));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                     "Raw Frame exchange failed: command=%zu bytes; sent RF_FRAME_CORRUPTED status",
@@ -2809,7 +2809,10 @@ void PcscNfc::ApduLoop() {
         if (mStopApdu.load() || !mActivated.load() ||
             work.activationEpoch != mActivationEpoch.load()) continue;
 
-        for (auto& fragment : WN::Nfc::Nci::FragmentData(response, 0)) {
+        const std::size_t maxDataPayload = work.frameInterface
+            ? 0x3E : WN::Nfc::Nci::kMaxDataPacketPayload;
+        for (auto& fragment : WN::Nfc::Nci::FragmentData(
+                 response, 0, maxDataPayload)) {
             SendNci(std::move(fragment));
         }
     }
