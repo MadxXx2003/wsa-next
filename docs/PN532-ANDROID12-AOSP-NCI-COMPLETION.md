@@ -1,0 +1,269 @@
+# PN532 / Android 12 AOSP NCI completion plan
+
+This document is the implementation map for the `pn532-aosp12-completion` branch.
+It is deliberately written as an engineering checklist: each stage identifies the
+protocol contract, the source files that own it, the tests required, and the evidence
+needed before calling the stage complete.
+
+## Compatibility target and rules
+
+- Android framework/HIDL target: Android 12 NFC HAL 1.2.
+- Controller protocol target: NCI 1.0 as currently advertised by `CORE_RESET_RSP`.
+  Do not silently mix NCI 2.x packet layouts or status semantics into this controller.
+- Primary behavioral reference: Android 12 `system/nfc` and `external/libnfc-nci`
+  implementations, including the NCI packet definitions and RF discovery state machine.
+- Hardware RF frontend: PN532. Its AutoPoll result types and InDataExchange limitations
+  are not interchangeable with NCI protocol/interface identifiers.
+- Preserve physical evidence exactly: UID/NFCID, ATQA/SENS_RES, SAK/SEL_RES, ATQB,
+  ATS, ATTRIB_RES, FeliCa SENSF_RES, Jewel data, raw AutoPoll bytes, and PN532 Tg.
+  Never fabricate a missing value or infer a protocol from a convenient but unrelated
+  field. Discovery must not discard a physical target merely because one activation
+  path is not yet implemented.
+- Keep the existing working Type-A/Type-B ISO-DEP APDU route regression-tested.
+- A successful NCI command response is not proof that the requested behavior exists.
+  Unsupported features must be rejected or reported accurately, not acknowledged as
+  successful no-ops.
+- Every implementation stage must build, pass portable tests, and be reviewed against
+  the pinned AOSP Android 12 source before it is marked complete. Physical reader tests
+  are tracked separately from CI.
+
+## Source ownership map
+
+| Component | Responsibility |
+|---|---|
+| `android/nfc-hal/Nci.h` | Portable NCI constants, packet encoders/decoders, target metadata, protocol-level validation helpers |
+| `android/nfc-hal/PcscNfc.h` | HAL controller state: RF mapping, requested discovery configuration, target lifecycle, activation/interface state |
+| `android/nfc-hal/PcscNfc.cpp` | HIDL callbacks, NCI command state machine, RF discovery scheduling, interface activation and data dispatch |
+| `pc-host/Protocol.h` | Versioned host/Android bridge message contract |
+| `pc-host/Bridge.cpp` | Windows bridge command handling and translation to PN532 operations |
+| `pc-host/Pn532Serial.h` | Host-side serial framing and PN532 command transport |
+| `stm32/bluepill-pn532/src/Pn532Controller.h/.cpp` | PN532 inventory, target lifecycle, RF exchange and raw response extraction |
+| `stm32/bluepill-pn532/src/SerialProtocol.h/.cpp` | Firmware-to-host wire protocol and payload validation |
+| `tests/nfc/ProtocolTests.cpp` | Portable packet, parser, state-transition, and regression tests |
+
+## Stage 0 — Establish the baseline
+
+Status: baseline inspected; completion evidence still to be recorded on this branch.
+
+- [ ] Record the base commit and current PR relationship.
+- [ ] Run the existing Windows NCI tests and bridge build.
+- [ ] Run the Android ARM64 HIDL 1.2 HAL build.
+- [ ] Run the Blue Pill firmware build.
+- [ ] Save the exact workflow run URLs and artifact identifiers.
+- [ ] Add regression fixtures for the known-good Type-A ISO-DEP path and Type-B activation
+      packet layout before changing shared discovery state.
+- [ ] Capture a hardware baseline showing discovery, selection, activation, and APDU exchange.
+
+Exit criteria: reproducible clean baseline and known-good regression tests. No protocol
+feature is changed in this stage.
+
+## Stage 1 — NCI configuration and discovery semantics
+
+### 1A. RF_DISCOVER_MAP
+
+Implement the NCI 1.0 mapping table as controller state, not a no-op.
+
+- Parse the count and every three-byte mapping entry:
+  `RF_PROTOCOL, MODE, RF_INTERFACE`.
+- Validate packet length, legal protocol/interface combinations, mode bits, duplicate
+  entries, and the NCI maximum entry count according to the Android 12 NCI definitions.
+- Store the mapping atomically only after the complete command validates.
+- Apply mappings when constructing discovery notifications and validating
+  `RF_DISCOVER_SELECT_CMD`. A selection must match a supported protocol/interface
+  mapping for the selected target and polling/listen mode.
+- Preserve NCI's default Frame mapping semantics where no explicit mapping exists.
+- Do not advertise an interface that has no implemented activation and data path.
+- Return the correct command response status for malformed, unsupported, or
+  state-inappropriate commands.
+
+Tests:
+- Zero entries, maximum entries, truncated entries, extra bytes, invalid mode bits,
+  invalid protocol/interface pairs, duplicate entries, valid replacement, failed
+  replacement preserving the previous table, and selection against mapped/unmapped pairs.
+- Compare encoded response and state transitions with Android 12 NCI code.
+
+### 1B. RF_T3T_POLLING
+
+Implement the actual NCI 1.0 command semantics.
+
+- Parse the complete four-byte payload: big-endian System Code, Request Code, Time Slot
+  Number.
+- Validate values and command state per NCI 1.0.
+- Translate the requested polling parameters into a PN532 FeliCa polling operation only
+  when the PN532 backend can honor them exactly.
+- Preserve the complete SENSF_RES bytes and parsed IDm/PMm/System Code as supplied;
+  do not invent a response when no FeliCa target answers.
+- Emit the matching NCI response and notification format, including the actual target
+  result data. If the PN532 API cannot honor a requested parameter, return an accurate
+  unsupported/failed status instead of pretending the poll happened.
+- Define timeout, no-target, malformed-response, and multiple-target behavior explicitly.
+
+Tests:
+- Byte-order tests for System Code, all Request Code values supported by the controller,
+  time-slot boundaries, malformed lengths, no target, valid SENSF_RES, and invalid/truncated
+  SENSF_RES.
+- Cross-check command and notification layouts against Android 12 NCI packet definitions
+  and the NFA T3T polling implementation.
+
+### 1C. RF_DISCOVER_CMD and technology scheduler
+
+- Parse every `RF_TECH_AND_MODE` and frequency entry; retain the requested ordered set.
+- Validate legal poll/listen modes and frequency values instead of reducing them to a
+  single boolean.
+- Build the PN532 AutoPoll technology list from the requested technologies only.
+- Define how NCI frequency weights map to PN532 AutoPoll's fixed polling cadence. If exact
+  weighting cannot be represented, document the deterministic approximation and do not
+  claim exact timing equivalence.
+- Reconfigure or stop the current poll loop safely when a new discovery cycle starts.
+- Preserve raw inventory records, including technologies that currently have no activation
+  path. Filter only when creating an NCI notification for a supported and mapped path.
+- Handle empty discovery configuration, unsupported technology, duplicate modes,
+  discovery already active, and deactivation/restart transitions consistently.
+
+Tests:
+- A-only, B-only, F-only, mixed A/B/F, empty, unsupported, listen-only, invalid frequency,
+  duplicate entries, reconfiguration, and target discovery while each configuration is active.
+- Verify that the PN532 command actually receives the expected technology list.
+
+Stage 1 exit criteria: mapping and discovery commands alter real controller/backend behavior;
+all parser and state tests pass; Android 12 NCI behavior is source-reviewed; ISO-DEP regression
+tests remain green.
+
+## Stage 2 — Frame interface (Type 1 / Type 2 / Type 3)
+
+Do not implement this as an alias for ISO-DEP. Frame RF uses raw technology-specific frames.
+
+### 2A. Frame activation and NCI notifications
+
+- Add explicit per-target activation capability metadata derived from the physical inventory.
+- Implement `RF_DISCOVER_SELECT_CMD` for valid Frame mappings and protocol values.
+- Build the appropriate `RF_INTF_ACTIVATED_NTF` technology parameters for Type 1, Type 2,
+  and Type 3 using the AOSP NCI 1.0 field ordering and lengths.
+- Preserve the exact poll response bytes required by each technology.
+- Keep the current ISO-DEP activation builder unchanged unless a regression test proves a
+  shared correction is required.
+
+### 2B. Raw frame exchange
+
+- Extend the bridge wire protocol with explicit frame exchange request/response messages.
+- Firmware must select the right PN532 operation for each technology. Do not assume
+  `InDataExchange` is interchangeable with Type-1/T2T/T3T raw-frame operations.
+- Define timeout, CRC/parity, framing, retry, chaining, and error behavior per PN532 command.
+- Keep APDU messages and frame messages separate in the wire protocol and HAL dispatch.
+- Bound payload sizes at every boundary and reject malformed lengths before touching RF.
+
+### 2C. Per-technology support
+
+- Type 1 / Jewel: implement only operations supported by the PN532 firmware API and validate
+  response framing against the NCI Frame interface.
+- Type 2 / MIFARE Ultralight-compatible: support raw frame commands; do not claim proprietary
+  MIFARE Classic authentication or sector operations unless explicitly implemented.
+- Type 3 / FeliCa: implement raw frame exchange and the NCI Frame activation path; keep
+  `RF_T3T_POLLING` discovery semantics distinct from generic frame transceive.
+- Unsupported commands must return truthful failures. No synthetic success frames.
+
+Tests:
+- Exact NCI activation fixtures per technology; frame request/response round trips;
+  zero-length and maximum payloads; timeout; CRC/parity errors; malformed firmware frames;
+  target loss during exchange; deactivation while a request is queued; and ISO-DEP isolation.
+
+Stage 2 exit criteria: each advertised Frame technology can be selected, activated, exchanged,
+and deactivated on the actual PN532 hardware. If any technology is incomplete, do not advertise
+it as supported in CORE_INIT.
+
+## Stage 3 — NFC-DEP and complete Type-B behavior
+
+### 3A. NFC-DEP capability and mapping
+
+- Advertise NFC-DEP only after the complete activation and data path exists.
+- Implement the correct protocol/interface mapping and selection combinations.
+- Preserve ATR_REQ/ATR_RES bytes and negotiated parameters exactly.
+- Support passive A and passive F paths only when the PN532 returns the required DEP
+  information. Active mode/listen mode must not be advertised unless implemented.
+
+### 3B. NFC-DEP data transport
+
+- Implement NCI data packet transport to the PN532 DEP exchange operation.
+- Handle DEP packet chaining, MI/NAK, timeout, target loss, and deactivation semantics.
+- Keep NFC-DEP transport independent from ISO-DEP APDU reassembly and Frame raw exchange.
+
+### 3C. Type-B ISO-DEP completeness
+
+- Validate the exact SENSB_RES and ATTRIB_RES source offsets and lengths from PN532 AutoPoll.
+- Build discovery and activation notifications matching AOSP's Type-B parser.
+- Preserve all 12 SENSB_RES bytes and the complete ATTRIB_RES response.
+- Route ISO-DEP APDUs through the same well-tested APDU path without translating Type-B
+  metadata into Type-A fields.
+- Test absent, zero-length, truncated, and maximum-length ATTRIB_RES responses according to
+  the actual NCI and PN532 contracts.
+
+Tests:
+- AOSP parser-compatible byte fixtures for passive DEP A/F, DEP activation, Type-B discovery,
+  Type-B activation, data chaining, error/deactivation, and the existing Type-A ISO-DEP flow.
+- Hardware traces must demonstrate select response, activation notification, at least one
+  successful exchange, and clean deactivation.
+
+Stage 3 exit criteria: all advertised DEP and Type-B combinations are protocol-tested and
+hardware-tested. Anything not implemented remains unadvertised and is documented as unsupported.
+
+## Stage 4 — Final compatibility and regression gate
+
+- Rebuild Android ARM64 HIDL 1.2, Windows bridge, portable NCI tests, and all firmware variants.
+- Run static analysis or compiler warnings with the repository's configured warning policy.
+- Review every command against the Android 12 NCI 1.0 definitions and AOSP state machine.
+- Run a full hardware matrix: Type-A ISO-DEP, Type-B ISO-DEP, Type-1, Type-2, Type-3,
+  passive DEP A/F, target removal, multiple targets, reconnect, Android NFC service restart,
+  and repeated open/close.
+- Record each result as one of: code-reviewed, unit-tested, build-tested,
+  protocol-tested, or hardware-tested. Never conflate these evidence levels.
+- Update this document with commit IDs, CI run URLs, test output, and known limitations.
+
+## Required implementation notes in source
+
+New state fields and non-obvious packet handlers must have short comments explaining:
+1. which NCI/AOSP state or field they represent;
+2. which source bytes they preserve or transform;
+3. which component owns the next operation (HAL, Windows bridge, or PN532 firmware);
+4. what happens for unsupported or malformed input.
+
+Comments should explain intent and invariants, not restate the code line-by-line.
+
+## Reference sources
+
+- Android NCI packet definitions: https://android.googlesource.com/platform/system/nfc/+/android-12.0.0_r1/src/nci_packets.pdl
+- Android NCI native implementation: https://android.googlesource.com/platform/system/nfc/+/android-12.0.0_r1/src/nfc/nfc/nfc_ncif.cc
+- Android NFA RF discovery state machine: https://android.googlesource.com/platform/external/libnfc-nci/+/android-12.0.0_r1/src/nfa/dm/nfa_dm_act.cc
+- Android NFA Type 3 polling implementation: https://android.googlesource.com/platform/external/libnfc-nci/+/android-12.0.0_r1/src/nfc/nci/nci_hmsgs.cc
+- Android 12 NFC application/native manager: https://android.googlesource.com/platform/packages/apps/Nfc/+/android-12.0.0_r1/nci/jni/NativeNfcManager.cpp
+- NXP PN7160 Android 12 reference delivery: https://github.com/NXPNFCLinux/nxpnfc_android12
+- PN532 User Manual UM0701-02: https://www.nxp.com/docs/en/user-guide/141520.pdf
+
+## Current implementation baseline (before this plan)
+
+The inherited branch has:
+- a workingly structured NCI 1.0 command/data packet parser and ISO-DEP APDU reassembly;
+- Type-A and Type-B ISO-DEP discovery/activation packet builders;
+- a PN532 AutoPoll inventory parser retaining raw target records;
+- an existing Windows bridge and Blue Pill PN532 firmware transport;
+- existing tests for NCI framing, discovery packets, activation layouts, and APDU fragmentation.
+
+Known incomplete behavior at branch creation:
+- RF_DISCOVER_MAP validates only the outer payload length and does not store/apply mappings;
+- RF_T3T_POLLING validates only the payload length and does not perform requested polling;
+- RF_DISCOVER_CMD reduces all requested modes/frequencies to a boolean;
+- Frame is advertised in CORE_INIT although Frame selection/activation/data exchange is incomplete;
+- NFC-DEP discovery encoders exist but full activation/data exchange is incomplete;
+- Type-B requires end-to-end hardware proof.
+
+Do not change this baseline section retroactively. Append dated implementation entries below.
+
+## Implementation log
+
+### 2026-12-27 — Plan and source map created
+
+- Created the dedicated `pn532-aosp12-completion` branch from
+  `pn532-iso-dep-aosp12l-fix`.
+- Added this document before feature implementation so every later code change has a
+  traceable stage, owner, protocol contract, and acceptance test.
+- No runtime code has been changed in this commit.
+- Evidence: branch creation succeeded; no build or hardware claim is made by this planning commit.
