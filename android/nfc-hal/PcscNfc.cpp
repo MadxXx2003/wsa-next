@@ -2539,8 +2539,14 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             // Type-A HLTA, or Type-B HLTB).
             bool protocolDeactivationOk =
                 activeId != 0 && activeId <= 2 && targetNumber != 0;
-            if (protocolDeactivationOk)
-                protocolDeactivationOk = ControlTarget(targetNumber, requestedType);
+            if (protocolDeactivationOk) {
+                // Idle and Discovery release the complete PN532 inventory,
+                // including targets left in HALT/SLEEP by a multi-target poll.
+                protocolDeactivationOk =
+                    (requestedType == 0x00 || requestedType == 0x03)
+                        ? ControlTarget(0, 0)
+                        : ControlTarget(targetNumber, requestedType);
+            }
 
             const bool protocolFailure = !protocolDeactivationOk;
             const bool sleepFailure = protocolFailure &&
@@ -2565,7 +2571,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             // Preserve the active target identity until the best-effort
             // InRelease fallback has been attempted.
             const bool fallbackReleaseOk =
-                sleepFailure && ControlTarget(targetNumber, 0);
+                sleepFailure && ControlTarget(0, 0);
 
             mActivated = false;
             mActiveRfInterface = 0;
