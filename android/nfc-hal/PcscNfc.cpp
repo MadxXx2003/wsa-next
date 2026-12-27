@@ -684,6 +684,7 @@ void PcscNfc::InvalidateApduSession() {
 
 void PcscNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
     mActivated = false;
+    mActiveRfInterface = 0;
     mActivatedTargetId = 0;
             mActivePn532TargetNumber = 0;
     InvalidateApduSession();
@@ -1677,12 +1678,17 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-            if (requestedProtocol != WN::Nfc::Nci::kProtocolIsoDep ||
-                requestedInterface != WN::Nfc::Nci::kRfInterfaceIsoDep ||
+            const bool isoDepSelection =
+                requestedProtocol == WN::Nfc::Nci::kProtocolIsoDep &&
+                requestedInterface == WN::Nfc::Nci::kRfInterfaceIsoDep;
+            const bool type2FrameSelection =
+                requestedProtocol == WN::Nfc::Nci::kProtocolType2Tag &&
+                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
+            if ((!isoDepSelection && !type2FrameSelection) ||
                 requestedId == 0 || !mTargetAnnounced.load() || !mCardReady.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                    "Rejected selection: not a currently advertised ISO-DEP endpoint");
+                                    "Rejected selection: protocol/interface pair is not a supported advertised endpoint");
                 return;
             }
             if (mActivated.load()) {
@@ -1713,15 +1719,21 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             // NCI explicitly lets RF_DISCOVER_SELECT_CMD override the stored
             // default mapping. Validate the requested protocol/interface against
             // the physical endpoint and CORE_INIT capabilities, not the map entry.
-            if (!WN::Nfc::Nci::IsIsoDepTarget(target)) {
+            const bool targetSupported = isoDepSelection
+                ? WN::Nfc::Nci::IsIsoDepTarget(target)
+                : WN::Nfc::Nci::IsType2FrameTarget(target);
+            if (!targetSupported) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                    "Discovery ID=%u no longer maps to a valid ISO-DEP PN532 target",
-                                    requestedId);
+                                    "Discovery ID=%u no longer maps to a valid physical endpoint for interface=0x%02X",
+                                    requestedId, requestedInterface);
                 return;
             }
             std::vector<std::uint8_t> activation;
-            if (target.pollType == 0x20) {
+            if (type2FrameSelection) {
+                activation = WN::Nfc::Nci::TypeAFrameActivatedNotificationForTarget(
+                    requestedId, target.uid, target.atqa, target.sak);
+            } else if (target.pollType == 0x20) {
                 activation = WN::Nfc::Nci::TypeAActivatedNotificationForTarget(
                     requestedId, target.uid, target.atqa, target.sak, target.ats);
             } else if (target.pollType == 0x23) {
@@ -1744,11 +1756,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             InvalidateApduSession();
             mActivatedTargetId = requestedId;
             mActivePn532TargetNumber = target.targetNumber;
+            mActiveRfInterface = requestedInterface;
             mActivated = true;
             SendNci(activation);
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "Selected NCI discovery ID=%u -> PN532 Tg=%u UID=%s ATS=%zu; RF_INTF_ACTIVATED_NTF sent",
-                                requestedId, target.targetNumber, FormatBytes(target.uid).c_str(),
+                                "Selected NCI discovery ID=%u -> PN532 Tg=%u protocol=0x%02X interface=0x%02X UID=%s ATS=%zu; RF_INTF_ACTIVATED_NTF sent",
+                                requestedId, target.targetNumber, requestedProtocol,
+                                requestedInterface, FormatBytes(target.uid).c_str(),
                                 target.ats.size());
             return;
         }
