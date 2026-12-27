@@ -2429,13 +2429,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
 
             // NCI 1.0 §7.3.2 requires a failed Sleep/Sleep_AF procedure to
             // fall back to Idle notification and RFST_IDLE, not a false Sleep.
-            const bool sleepFailure =
-                (requestedType == 0x01 || requestedType == 0x02) &&
-                !protocolDeactivationOk;
+            const bool protocolFailure = wasActivated && !protocolDeactivationOk;
             const std::uint8_t effectiveType =
-                sleepFailure ? 0x00 : requestedType;
+                protocolFailure ? 0x00 : requestedType;
             const std::uint8_t reason =
-                sleepFailure ? 0x02 : 0x00; // RF_Link_Loss or DH_Request.
+                protocolFailure ? 0x02 : 0x00; // RF_Link_Loss or DH_Request.
 
             mActivated = false;
             mActiveRfInterface = 0;
@@ -2455,7 +2453,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     mAdvertisedTargets.clear();
                 }
-                if (sleepFailure) {
+                if (protocolFailure) {
                     __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                                         "PN532 protocol deactivation failed; falling back to NCI IDLE");
                     // Best-effort release prevents a failed deselect from
