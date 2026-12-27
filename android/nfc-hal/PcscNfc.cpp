@@ -1590,7 +1590,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             };
             bool queued = false;
             {
-                std::lock_guard<std::mutex> lock(mApduMutex);
+                std::lock_guard<std::mutex> lock(mApduQueueMutex);
                 if (mApduQueue.size() < 32) {
                     mApduQueue.emplace_back(ApduWorkItem{
                         std::move(sensfRequest), mActivationEpoch.load(), true, true
@@ -1599,7 +1599,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 }
             }
             if (queued) {
-                mApduCv.notify_one();
+                mApduQueueCondition.notify_one();
             } else {
                 SendNci(WN::Nfc::Nci::T3tPollingNotification(std::span<const std::uint8_t>{}));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
