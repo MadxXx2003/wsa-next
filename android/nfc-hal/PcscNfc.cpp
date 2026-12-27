@@ -1482,9 +1482,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             // The current PN532 AutoPoll transport cannot pass System Code,
             // Request Code, or TSN to the RF poller. Reject this valid request
             // rather than falsely acknowledging it and silently polling 0xFFFF.
-            SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
+            SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                "RF_T3T_POLLING_CMD rejected: parameterized PN532 Type-F polling is not wired through the bridge (system_code=0x%04X request=0x%02X tsn=0x%02X)",
+                                "RF_T3T_POLLING_CMD semantic error: the poll-side Frame interface is not active and parameterized PN532 Type-F polling is not wired through the bridge (system_code=0x%04X request=0x%02X tsn=0x%02X)",
                                 parameters.systemCode, parameters.requestCode,
                                 parameters.timeSlotNumber);
             return;
