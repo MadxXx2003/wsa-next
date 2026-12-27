@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - pn532-bluepill-firmware
+      - pn532-driven-nci-discovery
     paths:
       - "stm32/bluepill-pn532/**"
       - ".github/workflows/pn532-bluepill.yml"
