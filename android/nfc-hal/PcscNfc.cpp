@@ -2397,9 +2397,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
             }
-            if (!wasActivated && mTargetAnnounced.load()) {
-                // NCI 1.0 RFST_W4_HOST_SELECT: ignore Deactivation Type,
-                // stop discovery and return to RFST_IDLE with only RSP (no NTF).
+            if (!wasActivated) {
+                // NCI 1.0 RFST_DISCOVERY, RFST_W4_ALL_DISCOVERIES and
+                // RFST_W4_HOST_SELECT all ignore Deactivation Type, stop
+                // discovery and return to RFST_IDLE with only RSP (no NTF).
                 std::vector<WN::Nfc::Nci::NativeTarget> retained;
                 {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
@@ -2418,15 +2419,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 }
                 InvalidateApduSession();
                 __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                    "RF_DEACTIVATE while waiting for host selection: stopped discovery, released retained PN532 targets, no NTF per NCI 1.0");
+                                    "RF_DEACTIVATE outside POLL_ACTIVE: stopped discovery, released retained PN532 targets, no NTF per NCI 1.0");
                 return;
             }
             if (requestedType > 0x03) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x09));
-                return;
-            }
-            if (!wasActivated && requestedType != 0x00) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
             }
 
@@ -2450,19 +2447,31 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             // Discovery to InRelease. The PN532 selects the protocol-specific
             // RF procedure (ISO-DEP S(DESELECT), NFC-DEP DSL_REQ/RLS_REQ,
             // Type-A HLTA, or Type-B HLTB).
-            bool protocolDeactivationOk = true;
-            if (wasActivated) {
-                protocolDeactivationOk =
-                    ControlTarget(targetNumber, requestedType);
+            bool protocolDeactivationOk =
+                activeId != 0 && activeId <= 2 && targetNumber != 0;
+            if (protocolDeactivationOk)
+                protocolDeactivationOk = ControlTarget(targetNumber, requestedType);
+
+            const bool protocolFailure = !protocolDeactivationOk;
+            const bool sleepFailure = protocolFailure &&
+                (requestedType == 0x01 || requestedType == 0x02);
+            if (protocolFailure && !sleepFailure) {
+                // Do not report an Idle/Discovery transition when PN532 could
+                // not complete InRelease. Keep the RF interface state intact.
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusFailed));
+                __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                    "PN532 InRelease failed for RF_DEACTIVATE type=%u; preserving active NCI state",
+                                    requestedType);
+                return;
             }
 
             // NCI 1.0 §7.3.2 requires a failed Sleep/Sleep_AF procedure to
             // fall back to Idle notification and RFST_IDLE, not a false Sleep.
-            const bool protocolFailure = wasActivated && !protocolDeactivationOk;
             const std::uint8_t effectiveType =
-                protocolFailure ? 0x00 : requestedType;
+                sleepFailure ? 0x00 : requestedType;
             const std::uint8_t reason =
-                protocolFailure ? 0x02 : 0x00; // RF_Link_Loss or DH_Request.
+                sleepFailure ? 0x02 : 0x00; // RF_Link_Loss or DH_Request.
 
             mActivated = false;
             mActiveRfInterface = 0;
@@ -2482,7 +2491,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     mAdvertisedTargets.clear();
                 }
-                if (protocolFailure) {
+                if (sleepFailure) {
                     __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                                         "PN532 protocol deactivation failed; falling back to NCI IDLE");
                     // Best-effort release prevents a failed deselect from
