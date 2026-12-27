@@ -234,6 +234,41 @@ void NciDynamicDiscoveryBatch() {
                       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 1, 0x00};
     CHECK(IsIsoDepTarget(native));
 }
+void NciRfProtocolMapping() {
+    using namespace WN::Nfc::Nci;
+    std::vector<RfProtocolMapping> mappings;
+    const std::vector<std::uint8_t> valid{
+        0x02,
+        kProtocolIsoDep, kRfTechModePollA, kRfInterfaceIsoDep,
+        kProtocolIsoDep, kRfTechModePollB, kRfInterfaceIsoDep
+    };
+    CHECK(ParseRfProtocolMappings(valid, mappings));
+    CHECK(mappings.size() == 2);
+    CHECK(IsRfProtocolMapped(mappings, kProtocolIsoDep,
+                             kRfTechModePollA, kRfInterfaceIsoDep));
+    CHECK(IsRfProtocolMapped(mappings, kProtocolIsoDep,
+                             kRfTechModePollB, kRfInterfaceIsoDep));
+    CHECK(!IsRfProtocolMapped(mappings, kProtocolIsoDep,
+                              kRfTechModePollF, kRfInterfaceIsoDep));
+
+    const std::vector<std::uint8_t> truncated{0x01, kProtocolIsoDep,
+                                               kRfTechModePollA};
+    CHECK(!ParseRfProtocolMappings(truncated, mappings));
+    CHECK(mappings.empty());
+    const std::vector<std::uint8_t> wrongInterface{
+        0x01, kProtocolIsoDep, kRfTechModePollA, kRfInterfaceFrame
+    };
+    CHECK(!ParseRfProtocolMappings(wrongInterface, mappings));
+    const std::vector<std::uint8_t> duplicate{
+        0x02,
+        kProtocolIsoDep, kRfTechModePollA, kRfInterfaceIsoDep,
+        kProtocolIsoDep, kRfTechModePollA, kRfInterfaceIsoDep
+    };
+    CHECK(!ParseRfProtocolMappings(duplicate, mappings));
+    const std::vector<std::uint8_t> excessive{0x21};
+    CHECK(!ParseRfProtocolMappings(excessive, mappings));
+}
+
 void NciNativeAtsValidation() {
     using namespace WN::Nfc::Nci;
     // PN532 AutoPoll ISO14443-4A returns ATS beginning at T0; TL is not stored.
@@ -539,6 +574,7 @@ int main() {
     RejectInvalidEncode();
     NciCommandParsing();
     NciInitializationPackets();
+    NciRfProtocolMapping();
     NciNativeAtsValidation();
     NciDiscoveryPackets();
     NciDynamicDiscoveryBatch();
