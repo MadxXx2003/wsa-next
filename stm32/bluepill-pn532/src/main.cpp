@@ -72,7 +72,8 @@ void Handle(const Pn532Wire::Frame&f){
  }
  case Pn532Wire::Type::ApduRequest:{
   // Payload: PN532 Tg followed by one short APDU.
-  if(!pn532Ready||!targetsPresent||f.length<5||f.length>63||f.payload[0]==0||f.payload[0]>2){
+  if(!pn532Ready||!targetsPresent||
+     (f.length!=1&&f.length<5)||f.length>63||f.payload[0]==0||f.payload[0]>2){
    const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::ApduResponse,f.sequence,e,1);break;
   }
   bool targetExists=false;
