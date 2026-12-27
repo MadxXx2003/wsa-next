@@ -2734,10 +2734,16 @@ void PcscNfc::ApduLoop() {
             if (mStopApdu.load() || !mActivated.load() ||
                 work.activationEpoch != mActivationEpoch.load()) continue;
             if (work.frameInterface) {
-                // NCI Frame-interface errors are reported by the DH's own RF
-                // protocol timeout/error handling; never fabricate APDU 6F00.
+                // NCI 1.0 §8.2.1.2 requires the trailing RF status octet on
+                // every Frame-interface Data Message, including error-only
+                // payloads. Frame failures are not CORE_INTERFACE_ERROR_NTF.
+                const auto errorPayload = WN::Nfc::Nci::FrameDataPayload(
+                    std::span<const std::uint8_t>{},
+                    WN::Nfc::Nci::kStatusRfFrameCorrupted);
+                for (auto& fragment : WN::Nfc::Nci::FragmentData(errorPayload, 0))
+                    SendNci(std::move(fragment));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                    "Raw Frame exchange failed: command=%zu bytes; no synthetic response sent",
+                                    "Raw Frame exchange failed: command=%zu bytes; sent RF_FRAME_CORRUPTED status",
                                     work.command.size());
                 continue;
             }
@@ -2760,6 +2766,10 @@ void PcscNfc::ApduLoop() {
                 WN::Nfc::Nci::kStatusRfTransmissionError, 0));
             continue;
         }
+
+        if (work.frameInterface)
+            response = WN::Nfc::Nci::FrameDataPayload(response,
+                WN::Nfc::Nci::kStatusOk);
 
         // Never deliver a response from a previous RF activation into a new
         // connection that happens to reuse NCI connection ID zero.
