@@ -10,6 +10,9 @@ Pn532Targets lastTargets{};
 uint8_t missedPolls=0;
 uint32_t lastProbeAt=0,nextPollAt=0,nextHealthCheckAt=0;
 uint16_t txSequence=1;
+uint8_t pollTypes[15]{};
+uint8_t pollFrequencies[15]{};
+uint8_t pollTypeCount=0;
 
 void SendCapabilities(uint16_t seq){
  const uint8_t p[]={2,2,0x07,0x00};
@@ -46,7 +49,7 @@ void SendTargets(const Pn532Targets& targets){
 void SendLost(){Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,nullptr,0);}
 void Probe(){
  pn532Ready=pn532.begin();lastProbeAt=millis();nextHealthCheckAt=lastProbeAt+3000;
- targetsPresent=false;lastTargets={};missedPolls=0;pollEnabled=true;
+ targetsPresent=false;lastTargets={};missedPolls=0;pollEnabled=false;pollTypeCount=0;
  if(pn532Ready)SendDeviceInfo(txSequence++);
  else {const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,txSequence++,e,1);}
 }
@@ -60,14 +63,37 @@ void Handle(const Pn532Wire::Frame&f){
   Pn532Wire::Send(Serial,Pn532Wire::Type::Pong,f.sequence,f.payload,f.length);
   break;
  case Pn532Wire::Type::PollControl:{
-  if(f.length!=1||f.payload[0]>1){const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;}
-  const bool enable=f.payload[0]!=0;
-  if(enable&&!pollEnabled){
+  if(f.length<2||f.payload[0]>1||f.payload[1]>15||
+     f.length!=static_cast<uint16_t>(2u+2u*f.payload[1])){
+   const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;
+  }
+  const bool enable=f.payload[0]!=0;const uint8_t count=f.payload[1];
+  if(enable&&count==0){const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;}
+  uint8_t nextTypes[15]{},nextFrequencies[15]{};bool valid=true;
+  for(uint8_t i=0;i<count;++i){
+   const uint8_t type=f.payload[2+2*i],frequency=f.payload[3+2*i];
+   const bool known=type==0x00||type==0x01||type==0x02||type==0x03||
+                    type==0x04||type==0x23||type==0x40||type==0x41||
+                    type==0x42||type==0x80||type==0x81||type==0x82;
+   if(!known||frequency<1||frequency>10){valid=false;break;}
+   for(uint8_t j=0;j<i;++j)if(nextTypes[j]==type)valid=false;
+   nextTypes[i]=type;nextFrequencies[i]=frequency;
+  }
+  if(!valid){const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;}
+  bool profileChanged=count!=pollTypeCount;
+  for(uint8_t i=0;!profileChanged&&i<count;++i)
+   if(nextTypes[i]!=pollTypes[i]||nextFrequencies[i]!=pollFrequencies[i])profileChanged=true;
+  if(profileChanged){
+   pollTypeCount=count;
+   for(uint8_t i=0;i<count;++i){pollTypes[i]=nextTypes[i];pollFrequencies[i]=nextFrequencies[i];}
+   pn532.resetPollSchedule();
+  }
+  if(enable&&(!pollEnabled||profileChanged)){
    if(targetsPresent)SendLost();
    targetsPresent=false;lastTargets={};missedPolls=0;pollEnabled=true;nextPollAt=millis();
   }else if(!enable){pollEnabled=false;}
-  const uint8_t ack[]={static_cast<uint8_t>(pollEnabled?1:0)};
-  Pn532Wire::Send(Serial,Pn532Wire::Type::PollControlAck,f.sequence,ack,1);
+  const uint8_t ack[]={static_cast<uint8_t>(pollEnabled?1:0),pollTypeCount};
+  Pn532Wire::Send(Serial,Pn532Wire::Type::PollControlAck,f.sequence,ack,sizeof(ack));
   break;
  }
  case Pn532Wire::Type::ApduRequest:{
@@ -90,15 +116,19 @@ void Handle(const Pn532Wire::Frame&f){
  }
 }
 void PollCard(){
- Pn532Targets observed{};
- if(pn532.pollAuto(observed,1800) && observed.count>0){
-  missedPolls=0;
-  if(!targetsPresent||!SameTargets(observed,lastTargets)){
-   lastTargets=observed;targetsPresent=true;SendTargets(lastTargets);
-   // Hold the initialized Tg identities until Android ends this dynamic batch.
-   pollEnabled=false;
+ Pn532Targets observed{};bool performed=false;
+ if(pollTypeCount==0)return;
+ if(pn532.pollAuto(observed,pollTypes,pollFrequencies,pollTypeCount,performed,1800)){
+  if(!performed)return; // This discovery period has no technology due by frequency.
+  if(observed.count>0){
+   missedPolls=0;
+   if(!targetsPresent||!SameTargets(observed,lastTargets)){
+    lastTargets=observed;targetsPresent=true;SendTargets(lastTargets);
+    // Hold initialized Tg identities until Android ends this dynamic batch.
+    pollEnabled=false;
+   }
+   return;
   }
-  return;
  }
  if(targetsPresent&&++missedPolls>=3){targetsPresent=false;lastTargets={};missedPolls=0;SendLost();}
 }
