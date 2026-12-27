@@ -161,7 +161,7 @@ inline std::vector<std::uint8_t> CoreResetResponse(std::uint8_t configStatus = 0
 
 inline std::vector<std::uint8_t> CoreInitResponse() {
     // Frame RF interface is needed for T1T/T2T/T3T discovery; ISO-DEP
-    // remains advertised for the existing Type-A APDU path.
+    // remains advertised for the implemented Type-A/Type-B APDU paths.
     constexpr std::array<std::uint8_t, 19> payload{
         0x00,                         // status
         0x00, 0x00, 0x00, 0x00,       // NFCC features (no optional features)
