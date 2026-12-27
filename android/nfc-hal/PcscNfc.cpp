@@ -1533,6 +1533,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
     mActiveRxBitRate = 0;
             {
                 std::lock_guard<std::mutex> lock(mStateMutex);
+                mListenRoutingTable.clear();
+                mPendingListenRoutingTable.clear();
                 if (resetConfig) {
                     mConfigParameters = {
                         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
@@ -1548,6 +1550,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         {0x28, {0x00}},       // PN_NFC_DEP_SPEED: highest available rate
                         {0x29, {}},           // PN_ATR_REQ_GEN_BYTES: empty by default
                         {0x2A, {0x30}},       // PN_ATR_REQ_CONFIG: NCI 1.0 default
+        {0x52, {0x00}},       // LF_T3T_MAX: no local Type-3 emulation IDs
+                        {0x52, {0x00}},       // LF_T3T_MAX: no local Type-3 emulation IDs
                     };
                     mRfProtocolMappings.clear();
                     mRfProtocolMappingValid = true;
@@ -1958,9 +1962,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kRfSetListenModeRouting: {
-            // Empty routing tables are valid because this controller has no
-            // NFCEE or listen-mode endpoint. Non-empty routes are rejected
-            // explicitly instead of being acknowledged as a successful no-op.
+            // Android configures default DH routes even in reader-only mode.
+            // Retain the NCI table while refusing off-host NFCEE destinations.
             if (mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
@@ -1971,40 +1974,82 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             const std::size_t count = packet.payload[1];
             std::size_t offset = 2;
+            std::vector<std::uint8_t> segment;
             for (std::size_t i = 0; i < count; ++i) {
                 if (offset + 2 > packet.payload.size()) {
-                    SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
-                    return;
+                    std::lock_guard<std::mutex> lock(mStateMutex);
+                    mListenRoutingTable.clear(); mPendingListenRoutingTable.clear();
+                    SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02)); return;
                 }
-                ++offset;  // routing entry type
+                const std::uint8_t type = packet.payload[offset++];
                 const std::size_t length = packet.payload[offset++];
                 if (offset + length > packet.payload.size()) {
-                    SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
-                    return;
+                    std::lock_guard<std::mutex> lock(mStateMutex);
+                    mListenRoutingTable.clear(); mPendingListenRoutingTable.clear();
+                    SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02)); return;
                 }
+                const bool validLength =
+                    ((type == 0x00 || type == 0x01) && length == 3) ||
+                    (type == 0x02 && length >= 7 && length <= 18);
+                if (!validLength || packet.payload[offset] != 0x00) {
+                    std::lock_guard<std::mutex> lock(mStateMutex);
+                    mListenRoutingTable.clear(); mPendingListenRoutingTable.clear();
+                    SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                           WN::Nfc::Nci::kStatusRejected)); return;
+                }
+                segment.push_back(type);
+                segment.push_back(static_cast<std::uint8_t>(length));
+                segment.insert(segment.end(),
+                    packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
+                    packet.payload.begin() + static_cast<std::ptrdiff_t>(offset + length));
                 offset += length;
             }
             if (offset != packet.payload.size()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
-                return;
+                std::lock_guard<std::mutex> lock(mStateMutex);
+                mListenRoutingTable.clear(); mPendingListenRoutingTable.clear();
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02)); return;
             }
-            if (count != 0) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode,
-                                       WN::Nfc::Nci::kStatusRejected));
-                return;
+            std::uint8_t status = WN::Nfc::Nci::kStatusOk;
+            {
+                std::lock_guard<std::mutex> lock(mStateMutex);
+                if (mPendingListenRoutingTable.size() + segment.size() > 0xFF) {
+                    mListenRoutingTable.clear(); mPendingListenRoutingTable.clear();
+                    status = WN::Nfc::Nci::kStatusRejected;
+                } else {
+                    mPendingListenRoutingTable.insert(mPendingListenRoutingTable.end(),
+                                                       segment.begin(), segment.end());
+                    if (packet.payload[0] == 0x00) {
+                        mListenRoutingTable.swap(mPendingListenRoutingTable);
+                        mPendingListenRoutingTable.clear();
+                    }
+                }
             }
-            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            SendNci(StatusResponse(kRfGroup, packet.opcode, status));
             return;
         }
         case kRfGetListenModeRouting: {
             if (!packet.payload.empty()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
-                return;
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02)); return;
+            }
+            std::vector<std::uint8_t> routing;
+            {
+                std::lock_guard<std::mutex> lock(mStateMutex);
+                routing = mListenRoutingTable;
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
-            // NCI 1.0 uses a separate notification after the response.
-            const std::array<std::uint8_t, 2> emptyRouting{0x00, 0x00};
-            SendNci(Control(kMessageNotification, kRfGroup, packet.opcode, emptyRouting));
+            std::vector<std::uint8_t> notification{0x00, 0x00};
+            std::size_t offset = 0;
+            while (offset < routing.size()) {
+                if (offset + 2 > routing.size()) return;
+                const std::size_t length = routing[offset + 1];
+                if (offset + 2 + length > routing.size() || notification[1] == 0xFF) return;
+                notification[1]++;
+                notification.insert(notification.end(),
+                    routing.begin() + static_cast<std::ptrdiff_t>(offset),
+                    routing.begin() + static_cast<std::ptrdiff_t>(offset + 2 + length));
+                offset += 2 + length;
+            }
+            SendNci(Control(kMessageNotification, kRfGroup, packet.opcode, notification));
             return;
         }
         case kRfDiscover: {
