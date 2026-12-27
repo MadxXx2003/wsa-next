@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <utility>
 
 namespace WN::Nfc::Nci {
 
