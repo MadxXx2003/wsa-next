@@ -169,11 +169,32 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
             std::fprintf(stderr, "Updater: USB write failed at offset 0x%zX.\n", offset);
             CloseHandle(h); return 6;
         }
-        uint8_t ack[8]{};
-        if (!ReadExact(h, ack, sizeof(ack), 10000) ||
-            std::string(reinterpret_cast<char*>(ack), 4) != "ACK1" ||
-            ReadLe32(ack + 4) != offset + count) {
-            std::fprintf(stderr, "Updater: device rejected data at offset 0x%zX.\n", offset);
+        // The updater returns four-byte ERR* status codes on failure, but
+        // eight-byte ACK1 records on success. Read the status first so an
+        // updater-side failure is not hidden behind an ACK-sized timeout.
+        uint8_t status[4]{};
+        if (!ReadExact(h, status, sizeof(status), 20000)) {
+            std::fprintf(stderr, "Updater: timed out waiting for the device response at offset 0x%zX.\\n", offset);
+            CloseHandle(h); return 6;
+        }
+        if (std::memcmp(status, "ACK1", 4) != 0) {
+            const char code[5] = {
+                static_cast<char>(status[0]), static_cast<char>(status[1]),
+                static_cast<char>(status[2]), static_cast<char>(status[3]), 0
+            };
+            const char* reason = "unknown updater response";
+            if (std::strcmp(code, "ERRP") == 0) reason = "invalid DATA packet header, offset, or length";
+            else if (std::strcmp(code, "ERRT") == 0) reason = "timed out receiving the DATA packet";
+            else if (std::strcmp(code, "ERRW") == 0) reason = "packet CRC mismatch or flash programming failure";
+            else if (std::strcmp(code, "ERRD") == 0) reason = "invalid finalization record";
+            else if (std::strcmp(code, "ERRV") == 0) reason = "final image verification failed";
+            std::fprintf(stderr, "Updater: device returned %s at offset 0x%zX (%s).\\n", code, offset, reason);
+            CloseHandle(h); return 6;
+        }
+        uint8_t nextOffset[4]{};
+        if (!ReadExact(h, nextOffset, sizeof(nextOffset), 5000) ||
+            ReadLe32(nextOffset) != offset + count) {
+            std::fprintf(stderr, "Updater: invalid ACK offset at 0x%zX.\\n", offset);
             CloseHandle(h); return 6;
         }
         offset += count;
