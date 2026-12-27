@@ -277,6 +277,17 @@ void NciDiscoveryPackets() {
     CHECK(activation[3] == 2);
     CHECK(activation[4] == kRfInterfaceIsoDep);
 
+    // Non-ISO-DEP NFC-A targets are not dropped or guessed to be Type 2.
+    // They are carried to the DH as protocol-undetermined discovery metadata.
+    const std::vector<std::uint8_t> shortUid{0x12, 0x34, 0x56, 0x78, 0x9A};
+    const auto undetermined = TypeADiscoveryNotificationForTarget(
+        3, shortUid, atqa, 0x00, kDiscoverNtfLast);
+    CHECK(!undetermined.empty());
+    CHECK(undetermined[3] == 3);
+    CHECK(undetermined[4] == 0x00);
+    CHECK(undetermined[5] == kRfTechModePollA);
+    CHECK(undetermined[10] == shortUid.size());
+
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeADiscoveryNotificationForTarget(
         1, invalidUid, atqa, 0x20, kDiscoverNtfLast).empty());
