@@ -112,6 +112,28 @@ void Handle(const Pn532Wire::Frame&f){
   Pn532Wire::Send(Serial,Pn532Wire::Type::ApduResponse,f.sequence,payload,static_cast<uint16_t>(1+(ok?responseLength:0)));
   break;
  }
+ case Pn532Wire::Type::FrameRequest:{
+  // Payload: PN532 Tg followed by one raw NFC-A Frame-interface command.
+  if(!pn532Ready||!targetsPresent||f.length<2||f.length>63||
+     f.payload[0]==0||f.payload[0]>2){
+   const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::FrameResponse,f.sequence,e,1);break;
+  }
+  bool targetExists=false;
+  for(uint8_t i=0;i<lastTargets.count;++i)
+   if(lastTargets.items[i].targetNumber==f.payload[0])targetExists=true;
+  if(!targetExists){
+   const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::FrameResponse,f.sequence,e,1);break;
+  }
+  uint8_t response[255]{};uint8_t responseLength=0;
+  const bool ok=pn532.exchangeFrame(f.payload[0],f.payload+1,
+                                    static_cast<uint8_t>(f.length-1),
+                                    response,responseLength);
+  uint8_t payload[256]{};payload[0]=ok?0:1;
+  for(uint8_t i=0;ok&&i<responseLength;++i)payload[1+i]=response[i];
+  Pn532Wire::Send(Serial,Pn532Wire::Type::FrameResponse,f.sequence,payload,
+                  static_cast<uint16_t>(1+(ok?responseLength:0)));
+  break;
+ }
  default:{const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,txSequence++,e,1);break;}
  }
 }
