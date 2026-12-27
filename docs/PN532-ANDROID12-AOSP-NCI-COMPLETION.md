@@ -579,3 +579,43 @@ or repeat UART flashing merely because the application no longer starts. First
 build and install a diagnostic updater/host pair, then interpret the specific
 error code. UART is reserved for first installation or recovery if the resident
 updater itself cannot be reached.
+
+
+### USB updater CRC diagnostics and transport pacing
+
+The resident updater now expands an `ECRC` response from four bytes to twelve:
+the ASCII `ECRC` marker, the CRC calculated by the STM32 (little-endian
+32-bit), and the CRC sent by the host (little-endian 32-bit). The Windows
+updater reads the extra eight bytes and prints both values with the packet
+offset and length. If the detail bytes do not arrive, it reports that the
+resident updater may be an older build or that the response was truncated.
+The CRC failure is still returned before any flash programming operation.
+
+The Windows updater sends each DATA header and payload in one contiguous
+`WriteFile` sequence and supports two optional environment variables:
+
+- `WSA_UPDATE_CHUNK`: DATA payload size, 16–256 bytes, even only. Default: 64.
+- `WSA_UPDATE_DELAY_MS`: delay after each acknowledged packet, 0–1000 ms.
+  Default: 2 ms.
+
+These are USB CDC pacing controls, not UART baud-rate controls. COM10 is a
+USB virtual COM port: changing its configured 115200 baud value does not
+slow the USB electrical signaling. Smaller payloads and a delay between
+acknowledged packets reduce burst pressure and make transport behavior easier
+to isolate. The updater still waits for an ACK after every packet, so it never
+sends the next DATA packet before the STM32 has accepted the previous one.
+
+Example PowerShell tuning for a conservative retry after installing the
+matching updater and host builds:
+
+```powershell
+$env:WSA_UPDATE_CHUNK = "32"
+$env:WSA_UPDATE_DELAY_MS = "20"
+nfc-pcsc-bridge.exe --update COM10 bluepill-usb-update.bin
+```
+
+The resident updater source changed, so this diagnostic protocol extension
+must be installed in the updater itself before the host can receive CRC detail.
+A normal application-only USB update cannot replace the resident updater;
+the combined first-flash image is required for that updater revision. Do not
+attempt this until the matching CI artifact has been built and published.
