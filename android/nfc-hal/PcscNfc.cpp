@@ -1475,9 +1475,16 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
             }
+            if (packet.payload.empty() ||
+                packet.payload.size() != 1 + static_cast<std::size_t>(packet.payload[0]) * 3) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusSyntaxError));
+                return;
+            }
             std::vector<WN::Nfc::Nci::RfProtocolMapping> mappings;
             if (!WN::Nfc::Nci::ParseRfProtocolMappings(packet.payload, mappings)) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusInvalidParam));
                 return;
             }
             {
@@ -1490,13 +1497,15 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
         case kRfT3tPolling: {
             WN::Nfc::Nci::T3tPollingParameters parameters{};
             if (!WN::Nfc::Nci::ParseT3tPollingParameters(packet.payload, parameters)) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusSyntaxError));
                 return;
             }
             // The current PN532 AutoPoll transport cannot pass System Code,
             // Request Code, or TSN to the RF poller. Reject this valid request
             // rather than falsely acknowledging it and silently polling 0xFFFF.
-            SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
+            SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                   WN::Nfc::Nci::kStatusSemanticError));
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                 "RF_T3T_POLLING_CMD semantic error: the poll-side Frame interface is not active and parameterized PN532 Type-F polling is not wired through the bridge (system_code=0x%04X request=0x%02X tsn=0x%02X)",
                                 parameters.systemCode, parameters.requestCode,
@@ -1555,14 +1564,16 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             const std::size_t count = packet.payload[0];
             if (packet.payload.size() != 1 + count * 2) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusSyntaxError));
                 return;
             }
             std::vector<WN::Nfc::Nci::RfDiscoveryConfiguration> configurations;
             if (!WN::Nfc::Nci::ParseRfDiscoveryConfigurations(packet.payload, configurations)) {
-                // Unsupported listen/active technologies cannot be implemented
-                // by this PN532 reader-mode backend. Do not claim discovery started.
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x03));
+                // Unsupported listen/active technologies and RFU frequency values
+                // are invalid parameters, not a successful no-op.
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusInvalidParam));
                 return;
             }
             const auto pollProfile = WN::Nfc::Nci::BuildPn532PollProfile(configurations);
@@ -1576,7 +1587,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                 count, pollProfile.empty() ? 0u : 1u,
                                 mDiscoveryActive.load() ? 1u : 0u, knownTargets);
             if (mDiscoveryActive.load()) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA0));
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusDiscoveryAlreadyStarted));
                 return;
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
