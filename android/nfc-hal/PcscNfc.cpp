@@ -1470,25 +1470,35 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
 
                 const bool invalidTotalDuration = id == 0x00 && length == 2 &&
                     packet.payload[offset] == 0x00 && packet.payload[offset + 1] == 0x00;
-                const bool invalidPaBailOut = id == 0x08 &&
+                const bool invalidPaBailOut = id == 0x08 && length != 0 &&
                     (length != 1 || packet.payload[offset] > 0x01);
-                const bool invalidFRate = id == 0x18 &&
+                const bool invalidFRate = id == 0x18 && length != 0 &&
                     (length != 1 || (packet.payload[offset] != 0x01 &&
                                      packet.payload[offset] != 0x02));
                 // PN532 InAutoPoll cannot carry a non-default SENSF_REQ
                 // request code, so reject that valid-but-unimplemented value.
-                const bool unsupportedFRequestCode = id == 0x19 &&
+                const bool unsupportedFRequestCode = id == 0x19 && length != 0 &&
                     (length != 1 || packet.payload[offset] != 0x00);
                 bool invalid = false;
                 {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     const auto found = mConfigParameters.find(id);
                     invalid = found == mConfigParameters.end() || id == 0x01 ||
-                        (found != mConfigParameters.end() &&
+                        (found != mConfigParameters.end() && length != 0 &&
                          length != found->second.size()) ||
                         invalidTotalDuration || invalidPaBailOut ||
                         invalidFRate || unsupportedFRequestCode;
-                    if (!invalid) {
+                    if (!invalid && length == 0) {
+                        // NCI 1.0 defines Len=0 as restoring the parameter's
+                        // default value, not as an empty value.
+                        switch (id) {
+                        case 0x00: found->second = {0xE8, 0x03}; break;
+                        case 0x08: found->second = {0x00}; break;
+                        case 0x18: found->second = {0x01}; break;
+                        case 0x19: found->second = {0x00}; break;
+                        default: invalid = true; break;
+                        }
+                    } else if (!invalid) {
                         found->second.assign(
                             packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
                             packet.payload.begin() + static_cast<std::ptrdiff_t>(offset + length));
