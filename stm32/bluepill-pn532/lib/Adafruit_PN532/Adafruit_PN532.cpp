@@ -834,6 +834,24 @@ bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout) {
          pn532_packetbuffer[7] == 0x00;
 }
 
+/**************************************************************************/
+/*!
+    @brief   Re-select a previously initialized and deselected PN532 target.
+             PN532 performs the technology-specific wakeup/activation sequence.
+*/
+/**************************************************************************/
+bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout) {
+  if (targetNumber == 0) return false;
+  pn532_packetbuffer[0] = 0x54; // InSelect
+  pn532_packetbuffer[1] = targetNumber;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout) ||
+      !waitready(timeout)) return false;
+  readdata(pn532_packetbuffer, 9);
+  return pn532_packetbuffer[5] == PN532_PN532TOHOST &&
+         pn532_packetbuffer[6] == 0x55 &&
+         pn532_packetbuffer[7] == 0x00;
+}
+
 bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout) {
   if (targetNumber == 0) return false;
   pn532_packetbuffer[0] = 0x52; // InRelease
