@@ -473,8 +473,8 @@ void NciFelicaPollRateConfiguration() {
     }};
     const auto rate212 = BuildPn532PollProfile(pollF, 0x01);
     const auto rate424 = BuildPn532PollProfile(pollF, 0x02);
-    CHECK(rate212.size() == 1 && rate212[0] == std::pair<std::uint8_t, std::uint8_t>{0x01, 1});
-    CHECK(rate424.size() == 1 && rate424[0] == std::pair<std::uint8_t, std::uint8_t>{0x02, 1});
+    CHECK((rate212.size() == 1 && rate212[0] == std::pair<std::uint8_t, std::uint8_t>{0x01, 1}));
+    CHECK((rate424.size() == 1 && rate424[0] == std::pair<std::uint8_t, std::uint8_t>{0x02, 1}));
     CHECK(BuildPn532PollProfile(pollF, 0x00).empty());
 }
 
