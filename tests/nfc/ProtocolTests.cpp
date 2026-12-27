@@ -438,6 +438,46 @@ void NciTypeBUndeterminedFrameActivation() {
     CHECK(!isoActivation.empty());
 }
 
+void NciTypeBFrameParameters() {
+    using namespace WN::Nfc::Nci;
+    const std::vector<std::uint8_t> atqb{
+        0x50, 0x01, 0x02, 0x03, 0x04, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    const auto discovery = TypeBDiscoveryNotificationForTarget(
+        1, atqb, kDiscoverNtfLast, kProtocolUndetermined);
+    const std::vector<std::uint8_t> expectedDiscovery{
+        0x61, 0x03, 0x11,
+        0x01, kProtocolUndetermined, kRfTechModePollB, 0x0C, 0x0B,
+        0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    CHECK(discovery == expectedDiscovery);
+
+    const auto activated = TypeBFrameActivatedNotificationForTarget(1, atqb);
+    const std::vector<std::uint8_t> expectedActivation{
+        0x61, 0x05, 0x17,
+        0x01, kRfInterfaceFrame, kProtocolUndetermined, kRfTechModePollB,
+        0x3E, 0x01, 0x0C, 0x0B,
+        0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        kRfTechModePollB, 0x00, 0x00, 0x00
+    };
+    CHECK(activated == expectedActivation);
+    CHECK(TypeBFrameActivatedNotificationForTarget(
+        1, std::span<const std::uint8_t>(atqb).subspan(1)).empty());
+}
+
+void NciFelicaPollRateConfiguration() {
+    using namespace WN::Nfc::Nci;
+    const std::array<RfDiscoveryConfiguration, 1> pollF{{
+        {kRfTechModePollF, 1}
+    }};
+    const auto rate212 = BuildPn532PollProfile(pollF, 0x01);
+    const auto rate424 = BuildPn532PollProfile(pollF, 0x02);
+    CHECK(rate212.size() == 1 && rate212[0] == std::pair<std::uint8_t, std::uint8_t>{0x01, 1});
+    CHECK(rate424.size() == 1 && rate424[0] == std::pair<std::uint8_t, std::uint8_t>{0x02, 1});
+    CHECK(BuildPn532PollProfile(pollF, 0x00).empty());
+}
+
 void NciType3FelicaFrameActivation() {
     using namespace WN::Nfc::Nci;
     NativeTarget target{};
@@ -845,6 +885,8 @@ int main() {
     NciType2FrameActivation();
     NciType1JewelFrameActivation();
     NciType3FelicaFrameActivation();
+    NciTypeBFrameParameters();
+    NciFelicaPollRateConfiguration();
     NciTypeBUndeterminedFrameActivation();
     NciT3tPollingNotification();
     NciDiscoveryPackets();
