@@ -173,13 +173,13 @@ void NciInitializationPackets() {
     CHECK(CoreResetResponse(0x01) == resetConfig);
 
     // CORE_INIT_RSP advertises Frame, ISO-DEP and RF frequency configuration,
-    // but no dynamic connections, listen routing or large-parameter segmentation.
+    // but one static RF connection, no listen routing or large-parameter segmentation.
     const std::vector<std::uint8_t> init{
         0x40, 0x01, 0x13,
         0x00,
         0x01, 0x00, 0x00, 0x00,
         0x02, 0x01, 0x02,
-        0x00,
+        0x01,
         0x00, 0x00,
         0xFF,
         0x00, 0x00,
@@ -447,7 +447,7 @@ void NciCoreInitCapabilities() {
     CHECK(response[8] == 0x02);
     CHECK(response[9] == kRfInterfaceFrame);
     CHECK(response[10] == kRfInterfaceIsoDep);
-    CHECK(response[11] == 0x00); // No dynamic logical connections.
+    CHECK(response[11] == 0x01); // One mandatory static RF logical connection.
     CHECK(response[12] == 0x00 && response[13] == 0x00); // No listen routing.
     CHECK(response[14] == kMaxControlPayload);
     CHECK(response[15] == 0x00 && response[16] == 0x00); // No large-parameter segmentation.
