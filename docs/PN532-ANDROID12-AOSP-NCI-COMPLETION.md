@@ -518,3 +518,6 @@ The NCI 1.0 Table 8 resource fields were also overstated. The static RF connecti
 
 
 - Frame-interface activation advertises a 62-byte maximum Data packet payload (`0x3E`), while ISO-DEP advertises 240 bytes (`0xF0`). The response fragmenter now uses the active interface's advertised limit; Frame responses (including their trailing status octet) are split at 62 bytes instead of incorrectly using the ISO-DEP 240-byte default.
+
+
+- HIDL `close()`/session shutdown now performs a best-effort PN532 `InRelease(Tg=0)` before the bridge is closed. This prevents a target left selected by the previous Android NFC session from contaminating the next open/discovery cycle.
