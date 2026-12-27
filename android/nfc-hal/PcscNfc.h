@@ -116,6 +116,9 @@ private:
     std::vector<WN::Nfc::Nci::NativeTarget> mTargets;  // Exact PN532 inventory, up to two Tg entries.
     std::vector<WN::Nfc::Nci::NativeTarget> mAdvertisedTargets;
     std::vector<WN::Nfc::Nci::RfProtocolMapping> mRfProtocolMappings;
+    // NCI listen-routing TLVs; this virtual NFCC accepts DH routes only.
+    std::vector<std::uint8_t> mListenRoutingTable;
+    std::vector<std::uint8_t> mPendingListenRoutingTable;
     bool mRfProtocolMappingValid = true;
     std::uint16_t mEffectiveTotalDurationMs = 1000;
     std::vector<std::pair<std::uint8_t, std::uint8_t>> mPn532PollProfile; // PN532 type, NCI discovery frequency.  // RF_DISCOVER_MAP_CMD state.  // ISO-DEP endpoints in current NCI batch.
