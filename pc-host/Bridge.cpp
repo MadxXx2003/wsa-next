@@ -78,6 +78,12 @@ const char* TypeName(Type type) {
     case Type::Close: return "CLOSE";
     case Type::FrameRequest: return "FRAME_REQUEST";
     case Type::FrameResponse: return "FRAME_RESPONSE";
+    case Type::DepActivateRequest: return "DEP_ACTIVATE_REQUEST";
+    case Type::DepActivateResponse: return "DEP_ACTIVATE_RESPONSE";
+    case Type::DepDataRequest: return "DEP_DATA_REQUEST";
+    case Type::DepDataResponse: return "DEP_DATA_RESPONSE";
+    case Type::DepReleaseRequest: return "DEP_RELEASE_REQUEST";
+    case Type::DepReleaseResponse: return "DEP_RELEASE_RESPONSE";
     default: return "UNKNOWN";
     }
 }
@@ -462,6 +468,101 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 Log(ok ? "RF" : "ERROR", id,
                     "PN532 raw Frame exchange Tg=%u tx=%zu rx=%zu success=%u",
                     targetNumber, rfFrame.size(), rfResponse.size(), ok ? 1u : 0u);
+                break;
+            }
+            case Type::DepActivateRequest: {
+                if (!greeted || !pn532Reader || frame->payload.size() < 4) {
+                    std::vector<std::uint8_t> response;
+                    U32(response, static_cast<std::uint32_t>(SCARD_E_NOT_TRANSACTED));
+                    response.insert(response.end(), {0x00, 0x00});
+                    if (!SendFrame(socket, Type::DepActivateResponse, response, id)) {
+                        endReason = "DEP activation error response send failed";
+                        return;
+                    }
+                    break;
+                }
+                const std::uint8_t targetNumber = frame->payload[0];
+                const std::uint8_t pollType = frame->payload[1];
+                const std::size_t uidLength = frame->payload[2];
+                std::size_t offset = 3;
+                if (uidLength > 10 || offset + uidLength + 1 > frame->payload.size()) {
+                    endReason = "malformed DEP activation request";
+                    return;
+                }
+                std::vector<std::uint8_t> uid(
+                    frame->payload.begin() + static_cast<std::ptrdiff_t>(offset),
+                    frame->payload.begin() + static_cast<std::ptrdiff_t>(offset + uidLength));
+                offset += uidLength;
+                const std::size_t generalLength = frame->payload[offset++];
+                if (generalLength > 48 || offset + generalLength != frame->payload.size()) {
+                    endReason = "malformed DEP activation general bytes";
+                    return;
+                }
+                std::vector<std::uint8_t> generalBytes(
+                    frame->payload.begin() + static_cast<std::ptrdiff_t>(offset),
+                    frame->payload.end());
+                std::vector<std::uint8_t> atrResponse;
+                const bool ok = pn532Reader->ActivateNfcDep(
+                    targetNumber, pollType, uid, generalBytes, atrResponse);
+                std::vector<std::uint8_t> response;
+                U32(response, static_cast<std::uint32_t>(
+                    ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
+                response.push_back(static_cast<std::uint8_t>(atrResponse.size() >> 8));
+                response.push_back(static_cast<std::uint8_t>(atrResponse.size()));
+                if (ok) response.insert(response.end(), atrResponse.begin(), atrResponse.end());
+                if (!SendFrame(socket, Type::DepActivateResponse, response, id)) {
+                    endReason = "DEP activation response send failed";
+                    return;
+                }
+                Log(ok ? "RF" : "ERROR", id,
+                    "PN532 NFC-DEP activation Tg=%u pollType=0x%02X UID=%zu Gi=%zu ATR_RES=%zu success=%u",
+                    targetNumber, pollType, uid.size(), generalBytes.size(),
+                    atrResponse.size(), ok ? 1u : 0u);
+                break;
+            }
+            case Type::DepDataRequest: {
+                if (!greeted || !pn532Reader || frame->payload.size() < 2 ||
+                    frame->payload.size() > 253 || frame->payload[0] != 1) {
+                    std::vector<std::uint8_t> response;
+                    U32(response, static_cast<std::uint32_t>(SCARD_E_NOT_TRANSACTED));
+                    response.insert(response.end(), {0x00, 0x00});
+                    if (!SendFrame(socket, Type::DepDataResponse, response, id)) {
+                        endReason = "DEP data error response send failed";
+                        return;
+                    }
+                    break;
+                }
+                std::vector<std::uint8_t> data(
+                    frame->payload.begin() + 1, frame->payload.end());
+                std::vector<std::uint8_t> depResponse;
+                const bool ok = pn532Reader->ExchangeNfcDep(data, depResponse);
+                std::vector<std::uint8_t> response;
+                U32(response, static_cast<std::uint32_t>(
+                    ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
+                response.push_back(static_cast<std::uint8_t>(depResponse.size() >> 8));
+                response.push_back(static_cast<std::uint8_t>(depResponse.size()));
+                if (ok) response.insert(response.end(), depResponse.begin(), depResponse.end());
+                if (!SendFrame(socket, Type::DepDataResponse, response, id)) {
+                    endReason = "DEP data response send failed";
+                    return;
+                }
+                Log(ok ? "RF" : "ERROR", id,
+                    "PN532 NFC-DEP data exchange tx=%zu rx=%zu success=%u",
+                    data.size(), depResponse.size(), ok ? 1u : 0u);
+                break;
+            }
+            case Type::DepReleaseRequest: {
+                const bool ok = greeted && pn532Reader && frame->payload.size() == 1 &&
+                    frame->payload[0] == 1 && pn532Reader->ReleaseNfcDep();
+                std::vector<std::uint8_t> response;
+                U32(response, static_cast<std::uint32_t>(
+                    ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
+                if (!SendFrame(socket, Type::DepReleaseResponse, response, id)) {
+                    endReason = "DEP release response send failed";
+                    return;
+                }
+                Log(ok ? "RF" : "ERROR", id,
+                    "PN532 NFC-DEP release success=%u", ok ? 1u : 0u);
                 break;
             }
             case Type::Close:
