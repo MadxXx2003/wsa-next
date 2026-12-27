@@ -482,7 +482,21 @@ void PcscNfc::StopBridge() {
 }
 
 bool PcscNfc::PollReaderStateLocked(bool& ready, bool pollInventory) {
-    const std::array<std::uint8_t, 1> pollRequest{static_cast<std::uint8_t>(pollInventory ? 1 : 0)};
+    // The HAL-to-host request carries the real NCI discovery schedule. The
+    // host/firmware applies each PN532 poll type at its requested frequency.
+    std::vector<std::uint8_t> pollRequest;
+    std::vector<std::pair<std::uint8_t, std::uint8_t>> profile;
+    {
+        std::lock_guard<std::mutex> stateLock(mStateMutex);
+        profile = mPn532PollProfile;
+    }
+    pollRequest.reserve(2 + profile.size() * 2);
+    pollRequest.push_back(static_cast<std::uint8_t>(pollInventory ? 1 : 0));
+    pollRequest.push_back(static_cast<std::uint8_t>(profile.size()));
+    for (const auto& entry : profile) {
+        pollRequest.push_back(entry.first);
+        pollRequest.push_back(entry.second);
+    }
     Frame frame;
     std::vector<std::uint8_t> atr;
     std::vector<WN::Nfc::Nci::NativeTarget> targets;
@@ -1544,14 +1558,14 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
             }
-            bool pollRequested = false;
-            for (std::size_t i = 0, offset = 1; i < count; ++i, offset += 2) {
-                const std::uint8_t mode = packet.payload[offset];
-                if ((mode == WN::Nfc::Nci::kRfTechModePollA ||
-                     mode == WN::Nfc::Nci::kRfTechModePollB ||
-                     mode == WN::Nfc::Nci::kRfTechModePollF) &&
-                    packet.payload[offset + 1] != 0x00) pollRequested = true;
+            std::vector<WN::Nfc::Nci::RfDiscoveryConfiguration> configurations;
+            if (!WN::Nfc::Nci::ParseRfDiscoveryConfigurations(packet.payload, configurations)) {
+                // Unsupported listen/active technologies cannot be implemented
+                // by this PN532 reader-mode backend. Do not claim discovery started.
+                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x03));
+                return;
             }
+            const auto pollProfile = WN::Nfc::Nci::BuildPn532PollProfile(configurations);
             std::size_t knownTargets = 0;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
@@ -1559,7 +1573,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                 "RF_DISCOVER_CMD: configured_entries=%zu poll_requested=%u active=%u last_physical_inventory=%zu",
-                                count, pollRequested ? 1u : 0u,
+                                count, pollProfile.empty() ? 0u : 1u,
                                 mDiscoveryActive.load() ? 1u : 0u, knownTargets);
             if (mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA0));
@@ -1575,10 +1589,15 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
                 mAdvertisedTargets.clear();
             }
-            mPollingEnabled = pollRequested;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                mPn532PollProfile = pollProfile;
+            }
+            mPollingEnabled = !pollProfile.empty();
             mDiscoveryActive = true;
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF discovery started; waiting for PN532 inventory (0..2 hardware targets; all returned AutoPoll records are retained for HAL policy)");
+                                "RF discovery started; PN532 poll profile entries=%zu (type/frequency pairs)",
+                                pollProfile.size());
             return;
         }
         case kRfDiscoverSelect: {
