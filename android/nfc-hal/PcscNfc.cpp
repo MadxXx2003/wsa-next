@@ -1422,17 +1422,17 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
     mActiveRfTechMode = 0;
     mActiveTxBitRate = 0;
     mActiveRxBitRate = 0;
-            if (resetConfig) {
-                mConfigParameters = {
-                    {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
-                    {0x01, {0x01}},       // CON_DEVICE_LIMIT: one concurrent RF connection (read-only)
-                    {0x08, {0x00}},       // PA_BAIL_OUT: NCI 1.0 default
-                    {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
-                    {0x19, {0x00}},       // PF_RC_CODE: default SENSF_REQ request code
-                };
-            }
             {
                 std::lock_guard<std::mutex> lock(mStateMutex);
+                if (resetConfig) {
+                    mConfigParameters = {
+                        {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
+                        {0x01, {0x01}},       // CON_DEVICE_LIMIT: one concurrent RF connection (read-only)
+                        {0x08, {0x00}},       // PA_BAIL_OUT: NCI 1.0 default
+                        {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
+                        {0x19, {0x00}},       // PF_RC_CODE: default SENSF_REQ request code
+                    };
+                }
                 mPendingData.Reset();
             }
             SendNci(CoreResetResponse(resetConfig ? 0x01 : 0x00));
@@ -1466,7 +1466,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     return;
                 }
 
-                const auto found = mConfigParameters.find(id);
                 const bool invalidFRate = id == 0x18 &&
                     (length != 1 || (packet.payload[offset] != 0x01 &&
                                      packet.payload[offset] != 0x02));
@@ -1474,14 +1473,21 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 // request code, so reject that valid-but-unimplemented value.
                 const bool unsupportedFRequestCode = id == 0x19 &&
                     (length != 1 || packet.payload[offset] != 0x00);
-                if (found == mConfigParameters.end() || id == 0x01 ||
-                    length != found->second.size() || invalidFRate ||
-                    unsupportedFRequestCode) {
-                    invalidParameters.push_back(id);
-                } else {
-                    found->second.assign(packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
-                                         packet.payload.begin() + static_cast<std::ptrdiff_t>(offset + length));
+                bool invalid = false;
+                {
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    const auto found = mConfigParameters.find(id);
+                    invalid = found == mConfigParameters.end() || id == 0x01 ||
+                        (found != mConfigParameters.end() &&
+                         length != found->second.size()) ||
+                        invalidFRate || unsupportedFRequestCode;
+                    if (!invalid) {
+                        found->second.assign(
+                            packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
+                            packet.payload.begin() + static_cast<std::ptrdiff_t>(offset + length));
+                    }
                 }
+                if (invalid) invalidParameters.push_back(id);
                 offset += length;
             }
             if (offset != packet.payload.size()) {
@@ -1548,15 +1554,19 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
 
             std::vector<std::uint8_t> validParameters;
             std::vector<std::uint8_t> invalidParameters;
-            for (std::size_t i = 1; i < packet.payload.size(); ++i) {
-                const std::uint8_t id = packet.payload[i];
-                const auto found = mConfigParameters.find(id);
-                if (found == mConfigParameters.end()) {
-                    invalidParameters.push_back(id);
-                } else {
-                    validParameters.push_back(id);
-                    validParameters.push_back(static_cast<std::uint8_t>(found->second.size()));
-                    validParameters.insert(validParameters.end(), found->second.begin(), found->second.end());
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                for (std::size_t i = 1; i < packet.payload.size(); ++i) {
+                    const std::uint8_t id = packet.payload[i];
+                    const auto found = mConfigParameters.find(id);
+                    if (found == mConfigParameters.end()) {
+                        invalidParameters.push_back(id);
+                    } else {
+                        validParameters.push_back(id);
+                        validParameters.push_back(static_cast<std::uint8_t>(found->second.size()));
+                        validParameters.insert(validParameters.end(),
+                                               found->second.begin(), found->second.end());
+                    }
                 }
             }
 
