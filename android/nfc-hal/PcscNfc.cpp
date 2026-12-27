@@ -649,8 +649,13 @@ void PcscNfc::PollLoop() {
                            ++consecutiveMisses >= kMissesBeforeTargetLoss) {
                     consecutiveMisses = 0;
                     if (mCardReady.exchange(false)) {
+                        {
+                            std::lock_guard<std::mutex> stateLock(mStateMutex);
+                            mTargets.clear();
+                            mCardIsoDep = false;
+                        }
                         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                            "Native NFC target lost after %u consecutive misses",
+                                            "Native NFC inventory lost after %u consecutive misses",
                                             kMissesBeforeTargetLoss);
                     }
                 }
@@ -658,7 +663,7 @@ void PcscNfc::PollLoop() {
                 std::vector<WN::Nfc::Nci::NativeTarget> physicalTargets;
                 {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
-                    physicalTargets = mTargets;
+                    if (mCardReady.load()) physicalTargets = mTargets;
                 }
                 std::vector<WN::Nfc::Nci::NativeTarget> isoDepTargets;
                 for (const auto& target : physicalTargets) {
