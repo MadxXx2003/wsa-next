@@ -552,17 +552,22 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 break;
             }
             case Type::DepReleaseRequest: {
-                const bool ok = greeted && pn532Reader && frame->payload.size() == 1 &&
-                    frame->payload[0] == 1 && pn532Reader->ReleaseNfcDep();
+                const bool valid = frame->payload.size() == 2 &&
+                    frame->payload[0] >= 1 && frame->payload[0] <= 2 &&
+                    frame->payload[1] <= 3;
+                const bool ok = greeted && pn532Reader && valid &&
+                    pn532Reader->DeactivateTarget(frame->payload[0], frame->payload[1]);
                 std::vector<std::uint8_t> response;
                 U32(response, static_cast<std::uint32_t>(
                     ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
                 if (!SendFrame(socket, Type::DepReleaseResponse, response, id)) {
-                    endReason = "DEP release response send failed";
+                    endReason = "target deactivation response send failed";
                     return;
                 }
                 Log(ok ? "RF" : "ERROR", id,
-                    "PN532 NFC-DEP release success=%u", ok ? 1u : 0u);
+                    "PN532 target deactivation Tg=%u NCI-type=%u success=%u",
+                    valid ? frame->payload[0] : 0u,
+                    valid ? frame->payload[1] : 0u, ok ? 1u : 0u);
                 break;
             }
             case Type::Close:
