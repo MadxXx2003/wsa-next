@@ -963,8 +963,9 @@ inline std::vector<std::uint8_t> DataPacket(std::span<const std::uint8_t> payloa
 }
 
 inline std::vector<std::vector<std::uint8_t>> FragmentData(
-    std::span<const std::uint8_t> payload, std::uint8_t connectionId = 0) {
-    if (connectionId > 0x0F) return {};
+    std::span<const std::uint8_t> payload, std::uint8_t connectionId = 0,
+    std::size_t maxPayload = kMaxDataPacketPayload) {
+    if (connectionId > 0x0F || maxPayload == 0 || maxPayload > 0xFF) return {};
     std::vector<std::vector<std::uint8_t>> packets;
     if (payload.empty()) {
         packets.push_back(DataPacket(payload, connectionId, false));
@@ -972,7 +973,7 @@ inline std::vector<std::vector<std::uint8_t>> FragmentData(
     }
     for (std::size_t offset = 0; offset < payload.size();) {
         const std::size_t count = std::min<std::size_t>(
-            kMaxDataPacketPayload, payload.size() - offset);
+            maxPayload, payload.size() - offset);
         const bool more = offset + count < payload.size();
         packets.push_back(DataPacket(payload.subspan(offset, count), connectionId, more));
         offset += count;
