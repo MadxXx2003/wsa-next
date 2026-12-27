@@ -106,6 +106,8 @@ private:
     std::array<std::uint8_t, 2> mCardAtqa{};
     std::uint8_t mCardSak = 0;
     std::vector<std::uint8_t> mCardAts;
+    std::vector<WN::Nfc::Nci::NativeTarget> mTargets;  // Exact PN532 inventory, up to two Tg entries.
+    std::vector<WN::Nfc::Nci::NativeTarget> mAdvertisedTargets;  // ISO-DEP endpoints in current NCI batch.
     std::atomic_bool mCardIsoDep{false};
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
@@ -121,6 +123,7 @@ private:
     std::atomic_bool mSelectionFallbackWindow{false};
     std::atomic<std::uint8_t> mTargetSleepingMask{0};
     std::atomic<std::uint8_t> mActivatedTargetId{0};
+    std::atomic<std::uint8_t> mActivePn532TargetNumber{0};
     std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
         {0x01, {0x01}},       // CON_DEVICE_LIMIT: one native target (read-only)
