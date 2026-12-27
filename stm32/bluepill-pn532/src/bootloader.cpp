@@ -105,6 +105,10 @@ void JumpToApplication() {
     }
     SCB->VTOR = kAppAddress;
     __set_MSP(stack);
+    // The application is entered without a hardware reset. Restore the
+    // reset-state global interrupt mask or USB/Cortex-M interrupt handlers
+    // (and other application IRQs) will remain disabled after the handoff.
+    __enable_irq();
     reinterpret_cast<void (*)()>(reset)();
     for (;;) {}
 }
