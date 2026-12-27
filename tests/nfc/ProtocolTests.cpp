@@ -428,7 +428,7 @@ void NciType1JewelFrameActivation() {
     target.targetNumber = 1;
     target.pollType = 0x04;
     target.atqa = {0x04, 0x00};
-    target.rawData = {0x01, 0x04, 0x00, 0x08, 0x04, 0x92, 0x2E, 0x58, 0x32};
+    target.rawData = {0x01, 0x04, 0x00, 0x92, 0x2E, 0x58, 0x32};
     CHECK(IsType1FrameTarget(target));
     const auto discovered = Pn532DiscoveryNotificationForTarget(
         target, 1, kDiscoverNtfMore);
