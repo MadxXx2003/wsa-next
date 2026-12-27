@@ -175,10 +175,10 @@ void NciInitializationPackets() {
     // CORE_INIT_RSP advertises Frame, ISO-DEP and RF frequency configuration,
     // but one static RF connection, no listen routing or large-parameter segmentation.
     const std::vector<std::uint8_t> init{
-        0x40, 0x01, 0x13,
+        0x40, 0x01, 0x14,
         0x00,
         0x01, 0x00, 0x00, 0x00,
-        0x02, 0x01, 0x02,
+        0x03, 0x01, 0x02, 0x03,
         0x01,
         0x00, 0x00,
         0xFF,
@@ -439,18 +439,19 @@ void NciTypeBUndeterminedFrameActivation() {
 void NciCoreInitCapabilities() {
     using namespace WN::Nfc::Nci;
     const auto response = CoreInitResponse();
-    CHECK(response.size() == 22);
-    CHECK(response[0] == 0x40 && response[1] == 0x01 && response[2] == 19);
+    CHECK(response.size() == 23);
+    CHECK(response[0] == 0x40 && response[1] == 0x01 && response[2] == 20);
     CHECK(response[3] == 0x00);
     CHECK(response[4] == 0x01); // Discovery Frequency Configuration supported.
     CHECK(response[5] == 0x00 && response[6] == 0x00 && response[7] == 0x00);
-    CHECK(response[8] == 0x02);
+    CHECK(response[8] == 0x03);
     CHECK(response[9] == kRfInterfaceFrame);
     CHECK(response[10] == kRfInterfaceIsoDep);
-    CHECK(response[11] == 0x01); // One mandatory static RF logical connection.
-    CHECK(response[12] == 0x00 && response[13] == 0x00); // No listen routing.
-    CHECK(response[14] == kMaxControlPayload);
-    CHECK(response[15] == 0x00 && response[16] == 0x00); // No large-parameter segmentation.
+    CHECK(response[11] == kRfInterfaceNfcDep);
+    CHECK(response[12] == 0x01); // One mandatory static RF logical connection.
+    CHECK(response[13] == 0x00 && response[14] == 0x00); // No listen routing.
+    CHECK(response[15] == kMaxControlPayload);
+    CHECK(response[16] == 0x00 && response[17] == 0x00); // No large-parameter segmentation.
 }
 
 void NciTypeBFrameParameters() {
