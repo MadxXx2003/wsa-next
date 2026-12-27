@@ -133,7 +133,12 @@ void Handle(const Pn532Wire::Frame&f){
       target.rawData[0]!=target.targetNumber)continue;
    if(target.pollType==0x10&&
       (target.rawLength==9||target.rawLength==12||target.rawLength==15)&&
-      target.rawData[3]==0x00&&target.rawData[4]+5u==target.rawLength)
+      target.rawData[4]+5u==target.rawLength&&target.rawData[3]==0x00)
+    selectedPollType=0x10;
+   else if(target.pollType==0x10&&
+           (target.rawLength==9||target.rawLength==12||target.rawLength==15)&&
+           target.rawData[4]+5u==target.rawLength&&
+           target.rawData[3]!=0x00&&(target.rawData[3]&0x60)==0)
     selectedPollType=0x10;
    else if(target.pollType==0x03&&target.rawLength==14&&target.rawData[13]==0x00)
     selectedPollType=0x03;
