@@ -846,16 +846,18 @@ bool Adafruit_PN532::inAutoPoll(const uint8_t *targetTypes,
   if (pn532_packetbuffer[0] != 0x00 || pn532_packetbuffer[1] != 0x00 ||
       pn532_packetbuffer[2] != 0xFF) return false;
   const uint8_t length = pn532_packetbuffer[3];
-  if (length < 3 || length > 123 ||
+  if (length < 2 || length > 123 ||
       pn532_packetbuffer[4] != static_cast<uint8_t>(~length + 1) ||
       pn532_packetbuffer[5] != PN532_PN532TOHOST) return false;
-  // PN532 error response (D5 7F) is distinct from transport/timeout failure.
-  // The controller may retry without an optional target type on older silicon.
+  // PN532 error response (D5 7F) may be the two-byte TFI/response-code form.
+  // It is distinct from transport/timeout failure and allows a safe retry
+  // without an optional target type on older silicon.
   if (pn532_packetbuffer[6] == 0x7F) {
     if (commandRejected != nullptr) *commandRejected = true;
     return false;
   }
-  if (pn532_packetbuffer[6] != 0x61 || pn532_packetbuffer[7] > 2) return false;
+  if (length < 3 || pn532_packetbuffer[6] != 0x61 ||
+      pn532_packetbuffer[7] > 2) return false;
   return true;
 }
 
