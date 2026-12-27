@@ -88,7 +88,7 @@ private:
  static uint16_t Crc(const uint8_t*p,size_t n){uint16_t c=0xFFFF;for(size_t i=0;i<n;++i){c^=static_cast<uint16_t>(p[i])<<8;for(int b=0;b<8;++b)c=(c&0x8000)?static_cast<uint16_t>((c<<1)^0x1021):static_cast<uint16_t>(c<<1);}return c;}
  bool Send(uint8_t type,uint16_t seq,const std::vector<uint8_t>& payload){
   if(!IsOpen()||payload.size()>256)return false;
-  std::vector<uint8_t>b{'P','N','3','2',1,type,static_cast<uint8_t>(seq),static_cast<uint8_t>(seq>>8),static_cast<uint8_t>(payload.size()),static_cast<uint8_t>(payload.size()>>8)};
+  std::vector<uint8_t>b{'P','N','3','2',2,type,static_cast<uint8_t>(seq),static_cast<uint8_t>(seq>>8),static_cast<uint8_t>(payload.size()),static_cast<uint8_t>(payload.size()>>8)};
   b.insert(b.end(),payload.begin(),payload.end());const uint16_t crc=Crc(b.data()+4,b.size()-4);
   b.push_back(static_cast<uint8_t>(crc));b.push_back(static_cast<uint8_t>(crc>>8));
   DWORD done=0;return WriteFile(handle_,b.data(),static_cast<DWORD>(b.size()),&done,nullptr)&&done==b.size();
@@ -103,7 +103,7 @@ private:
     if(it!=buffer_.begin())buffer_.erase(buffer_.begin(),it);
     if(buffer_.size()<10)break;
     const size_t len=static_cast<size_t>(buffer_[8])|(static_cast<size_t>(buffer_[9])<<8);
-    if(buffer_[4]!=1||len>256){buffer_.erase(buffer_.begin());continue;}
+    if(buffer_[4]!=2||len>256){buffer_.erase(buffer_.begin());continue;}
     const size_t total=12+len;if(buffer_.size()<total)break;
     const uint16_t got=static_cast<uint16_t>(buffer_[total-2]|(buffer_[total-1]<<8));
     if(Crc(buffer_.data()+4,total-6)!=got){buffer_.erase(buffer_.begin());continue;}
