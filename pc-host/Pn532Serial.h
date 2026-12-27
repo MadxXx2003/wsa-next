@@ -152,11 +152,11 @@ public:
   }
   return false;
  }
- bool ReleaseNfcDep(){
-  if(!IsOpen()||!depActive_)return false;
+ bool DeactivateTarget(uint8_t targetNumber,uint8_t deactivationType){
+  if(!IsOpen()||targetNumber==0||targetNumber>2||deactivationType>3)return false;
   const uint16_t seq=++sequence_;
-  if(!Send(0x38,seq,std::vector<uint8_t>{1}))return false;
-  const ULONGLONG deadline=GetTickCount64()+2000;
+  if(!Send(0x38,seq,std::vector<uint8_t>{targetNumber,deactivationType}))return false;
+  const ULONGLONG deadline=GetTickCount64()+2500;
   while(GetTickCount64()<deadline){
    Frame f{};if(!ReadFrame(f,50))continue;
    if(f.type==0x39&&f.sequence==seq){
