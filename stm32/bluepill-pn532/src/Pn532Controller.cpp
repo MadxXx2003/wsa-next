@@ -114,3 +114,14 @@ bool Pn532Controller::exchangeApdu(uint8_t targetNumber,const uint8_t* command,u
  uint8_t* data=commandLength?const_cast<uint8_t*>(command):&emptyCommand;
  return nfc_.inDataExchange(data,commandLength,response,&responseLength,targetNumber);
 }
+
+bool Pn532Controller::exchangeFrame(uint8_t targetNumber,const uint8_t* frame,uint8_t frameLength,
+                                    uint8_t* response,uint8_t& responseLength){
+ responseLength=255;
+ if(!ready_||targetNumber==0||targetNumber>2||!frame||frameLength==0||
+    frameLength>62||!response)return false;
+ // Frame RF interface data is not an APDU. Pass the raw NFC-A command bytes
+ // unchanged to PN532 InDataExchange and return its response bytes unchanged.
+ return nfc_.inDataExchange(const_cast<uint8_t*>(frame),frameLength,
+                            response,&responseLength,targetNumber);
+}
