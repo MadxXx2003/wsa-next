@@ -13,6 +13,7 @@ uint16_t txSequence=1;
 uint8_t pollTypes[15]{};
 uint8_t pollFrequencies[15]{};
 uint8_t pollTypeCount=0;
+uint16_t pollDurationMs=1000;
 
 void SendCapabilities(uint16_t seq){
  const uint8_t p[]={2,2,0x07,0x00};
@@ -63,11 +64,14 @@ void Handle(const Pn532Wire::Frame&f){
   Pn532Wire::Send(Serial,Pn532Wire::Type::Pong,f.sequence,f.payload,f.length);
   break;
  case Pn532Wire::Type::PollControl:{
-  if(f.length<2||f.payload[0]>1||f.payload[1]>15||
-     f.length!=static_cast<uint16_t>(2u+2u*f.payload[1])){
+  if(f.length<4||f.payload[0]>1||f.payload[1]>15||
+     f.length!=static_cast<uint16_t>(4u+2u*f.payload[1])){
    const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;
   }
   const bool enable=f.payload[0]!=0;const uint8_t count=f.payload[1];
+  const uint16_t nextDuration=static_cast<uint16_t>(f.payload[2])|
+                              (static_cast<uint16_t>(f.payload[3])<<8);
+  if(nextDuration==0){const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;}
   if(enable&&count==0){const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;}
   uint8_t nextTypes[15]{},nextFrequencies[15]{};bool valid=true;
   for(uint8_t i=0;i<count;++i){
@@ -80,7 +84,7 @@ void Handle(const Pn532Wire::Frame&f){
    nextTypes[i]=type;nextFrequencies[i]=frequency;
   }
   if(!valid){const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;}
-  bool profileChanged=count!=pollTypeCount;
+  bool profileChanged=count!=pollTypeCount||nextDuration!=pollDurationMs;
   for(uint8_t i=0;!profileChanged&&i<count;++i)
    if(nextTypes[i]!=pollTypes[i]||nextFrequencies[i]!=pollFrequencies[i])profileChanged=true;
   if(profileChanged){
@@ -88,6 +92,7 @@ void Handle(const Pn532Wire::Frame&f){
    for(uint8_t i=0;i<count;++i){pollTypes[i]=nextTypes[i];pollFrequencies[i]=nextFrequencies[i];}
    pn532.resetPollSchedule();
   }
+  pollDurationMs=nextDuration;
   if(enable&&(!pollEnabled||profileChanged)){
    // Every new NCI discovery run starts at its first discovery period,
    // even when the requested profile is identical to the previous run.
@@ -193,5 +198,5 @@ void loop(){
  }
  now=millis();
  if(!pn532Ready&&static_cast<uint32_t>(now-lastProbeAt)>=3000)Probe();
- else if(pn532Ready&&pollEnabled&&static_cast<int32_t>(now-nextPollAt)>=0){PollCard();nextPollAt=millis()+200;}
+ else if(pn532Ready&&pollEnabled&&static_cast<int32_t>(now-nextPollAt)>=0){PollCard();nextPollAt=millis()+pollDurationMs;}
 }
