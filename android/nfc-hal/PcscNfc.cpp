@@ -1636,7 +1636,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         targetsToRelease.push_back(target.targetNumber);
                 }
             }
-            if (!targetsToRelease.empty() && !ControlTarget(0, 0)) {
+            const bool resetReleaseOk =
+                targetsToRelease.empty() || ControlTarget(0, 0);
+            if (!resetReleaseOk) {
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                     "CORE_RESET: PN532 InRelease(all) failed for %zu retained target(s)",
                                     targetsToRelease.size());
@@ -1647,7 +1649,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             mTargetAnnounced = false;
             mTargetSleepingMask = 0;
             mActivatedTargetId = 0;
-            mActivePn532TargetNumber = 0;
+            mActivePn532TargetNumber = resetReleaseOk ? 0 :
+                (activeTarget != 0 ? activeTarget : targetsToRelease.front());
             mActivated = false;
             mActiveRfInterface = 0;
             mActiveProtocol = 0;
@@ -2265,6 +2268,25 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                        WN::Nfc::Nci::kStatusDiscoveryAlreadyStarted));
                 return;
             }
+            bool stalePn532Targets = mActivePn532TargetNumber.load() != 0 ||
+                mTargetSleepingMask.load() != 0;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                stalePn532Targets = stalePn532Targets || !mAdvertisedTargets.empty();
+            }
+            if (stalePn532Targets) {
+                if (!ControlTarget(0, 0)) {
+                    SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                           WN::Nfc::Nci::kStatusFailed));
+                    __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                        "RF_DISCOVER_CMD refused: stale PN532 target context could not be released");
+                    return;
+                }
+                mActivePn532TargetNumber = 0;
+                mTargetSleepingMask = 0;
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                mAdvertisedTargets.clear();
+            }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             mTargetAnnounced = false;
             mTargetSleepingMask = 0;
@@ -2585,7 +2607,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             mActiveTxBitRate = 0;
             mActiveRxBitRate = 0;
             (void)mActivatedTargetId.exchange(0);
-            (void)mActivePn532TargetNumber.exchange(0);
+            mActivePn532TargetNumber =
+                sleepFailure && !fallbackReleaseOk ? targetNumber : 0;
             SendNci(StatusResponse(kRfGroup, packet.opcode));
 
             if (effectiveType == 0x00) {
