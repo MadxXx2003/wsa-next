@@ -373,6 +373,15 @@ inline bool IsValidAtsResponseParameters(
     return offset <= atsResponseParameters.size();
 }
 
+inline bool IsType3FrameTarget(const NativeTarget& target) noexcept {
+    const auto raw = std::span<const std::uint8_t>(target.rawData);
+    return (target.pollType == 0x11 || target.pollType == 0x12) &&
+           target.targetNumber >= 1 && target.targetNumber <= 2 &&
+           raw.size() >= 19 && raw[0] == target.targetNumber &&
+           (raw[1] == 18 || raw[1] == 20) && raw[2] == 0x01 &&
+           raw.size() == static_cast<std::size_t>(1 + raw[1]);
+}
+
 inline bool IsType1FrameTarget(const NativeTarget& target) noexcept {
     // PN532 AutoPoll Jewel records are Tg + SENS_RES + six-byte RID_RES.
     const auto raw = std::span<const std::uint8_t>(target.rawData);
@@ -560,6 +569,28 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
         return Type1DiscoveryNotificationForTarget(discoveryId, sensRes, notificationType);
     }
     return {};
+}
+
+inline std::vector<std::uint8_t> Type3FrameActivatedNotificationForTarget(
+    std::uint8_t discoveryId, std::uint8_t bitRate,
+    std::span<const std::uint8_t> sensfResponse) {
+    if (discoveryId == 0 || (bitRate != 1 && bitRate != 2) ||
+        (sensfResponse.size() != 16 && sensfResponse.size() != 18))
+        return {};
+    // Type-3 Frame activation carries the real SENSF_RES technology parameters;
+    // the data-exchange rate is the same 212/424 kbps rate used for polling.
+    std::vector<std::uint8_t> payload{
+        discoveryId, kRfInterfaceFrame, kProtocolType3Tag,
+        kRfTechModePollF, 0x3E, 0x01,
+        static_cast<std::uint8_t>(2 + sensfResponse.size()),
+        bitRate, static_cast<std::uint8_t>(sensfResponse.size())
+    };
+    payload.insert(payload.end(), sensfResponse.begin(), sensfResponse.end());
+    payload.push_back(kRfTechModePollF);
+    payload.push_back(bitRate);
+    payload.push_back(bitRate);
+    payload.push_back(0x00);
+    return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
 }
 
 inline std::vector<std::uint8_t> Type1FrameActivatedNotificationForTarget(
