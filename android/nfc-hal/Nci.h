@@ -154,7 +154,9 @@ inline bool ParseRfDiscoveryConfigurations(
 // Type-specific and generic poll records remain distinguishable in the returned
 // inventory; no technology is inferred from a synthetic UID or protocol label.
 inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
-    std::span<const RfDiscoveryConfiguration> configurations) {
+    std::span<const RfDiscoveryConfiguration> configurations,
+    std::uint8_t fBitRate = 0x01) {
+    if (fBitRate != 0x01 && fBitRate != 0x02) return {};
     std::vector<std::pair<std::uint8_t, std::uint8_t>> profile;
     auto append = [&profile](std::uint8_t type, std::uint8_t frequency) {
         for (auto& item : profile) {
@@ -176,8 +178,9 @@ inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
             append(0x23, config.frequency); // ISO14443-4B.
             break;
         case kRfTechModePollF:
-            append(0x01, config.frequency); // FeliCa 212 kbps / passive DEP.
-            append(0x02, config.frequency); // FeliCa 424 kbps / passive DEP.
+            // NCI 1.0 PF_BIT_RATE selects one NFC-F rate for a discovery run.
+            // PN532 AutoPoll returns the resolved 0x11/0x12 target type.
+            append(fBitRate == 0x01 ? 0x01 : 0x02, config.frequency);
             break;
         default:
             break; // Parser rejects unsupported modes.
@@ -501,15 +504,15 @@ inline std::vector<std::uint8_t> TypeBDiscoveryNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> sensbResponse,
     std::uint8_t notificationType,
     std::uint8_t protocol = kProtocolIsoDep) {
-    if (discoveryId == 0 || sensbResponse.size() != 12 ||
+    if (discoveryId == 0 || sensbResponse.size() != 12 || sensbResponse[0] != 0x50 ||
         (protocol != kProtocolIsoDep && protocol != kProtocolUndetermined) ||
         notificationType > kDiscoverNtfMore) return {};
+    // NCI Table 56 carries SENSB_RES bytes 2..12/13, excluding the 0x50
+    // response code. A standard 12-byte ATQB therefore contributes 11 bytes.
     std::vector<std::uint8_t> payload{
-        discoveryId, protocol, kRfTechModePollB,
-        static_cast<std::uint8_t>(1 + sensbResponse.size()),
-        static_cast<std::uint8_t>(sensbResponse.size())
+        discoveryId, protocol, kRfTechModePollB, 0x0C, 0x0B
     };
-    payload.insert(payload.end(), sensbResponse.begin(), sensbResponse.end());
+    payload.insert(payload.end(), sensbResponse.begin() + 1, sensbResponse.end());
     payload.push_back(notificationType);
     return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
 }
@@ -595,12 +598,12 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
 
 inline std::vector<std::uint8_t> TypeBFrameActivatedNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> sensbResponse) {
-    if (discoveryId == 0 || sensbResponse.size() != 12) return {};
+    if (discoveryId == 0 || sensbResponse.size() != 12 || sensbResponse[0] != 0x50) return {};
     std::vector<std::uint8_t> payload{
         discoveryId, kRfInterfaceFrame, kProtocolUndetermined,
-        kRfTechModePollB, 0x3E, 0x01, 0x0D, 0x0C
+        kRfTechModePollB, 0x3E, 0x01, 0x0C, 0x0B
     };
-    payload.insert(payload.end(), sensbResponse.begin(), sensbResponse.end());
+    payload.insert(payload.end(), sensbResponse.begin() + 1, sensbResponse.end());
     payload.push_back(kRfTechModePollB);
     payload.push_back(0x00); // TX 106 kbit/s.
     payload.push_back(0x00); // RX 106 kbit/s.
@@ -703,16 +706,14 @@ inline std::vector<std::uint8_t> TypeBActivatedNotificationForTarget(
     // RF_INTF_ACTIVATED_NTF carries SENSB_RES in RF technology parameters
     // and the real ATTRIB_RES in activation parameters. Empty ATTRIB_RES is
     // represented as length zero; no bytes are synthesized.
-    if (discoveryId == 0 || sensbResponse.size() != 12 ||
+    if (discoveryId == 0 || sensbResponse.size() != 12 || sensbResponse[0] != 0x50 ||
         attribResponse.size() > 240) return {};
-    const auto techParamsLength = static_cast<std::uint8_t>(1 + sensbResponse.size());
     const auto activationParamsLength = static_cast<std::uint8_t>(1 + attribResponse.size());
     std::vector<std::uint8_t> payload{
         discoveryId, kRfInterfaceIsoDep, kProtocolIsoDep,
-        kRfTechModePollB, kMaxDataPacketPayload, 0x01,
-        techParamsLength, static_cast<std::uint8_t>(sensbResponse.size())
+        kRfTechModePollB, kMaxDataPacketPayload, 0x01, 0x0C, 0x0B
     };
-    payload.insert(payload.end(), sensbResponse.begin(), sensbResponse.end());
+    payload.insert(payload.end(), sensbResponse.begin() + 1, sensbResponse.end());
     payload.push_back(0x00); // data exchange mode
     payload.push_back(0x00); // TX 106 kbit/s
     payload.push_back(0x00); // RX 106 kbit/s
