@@ -267,3 +267,14 @@ Do not change this baseline section retroactively. Append dated implementation e
   traceable stage, owner, protocol contract, and acceptance test.
 - No runtime code has been changed in this commit.
 - Evidence: branch creation succeeded; no build or hardware claim is made by this planning commit.
+
+### 2026-12-27 — Stage 1 discovery-map slice
+
+- Added a portable RF_DISCOVER_MAP_CMD decoder for protocol/mode/interface triples. It validates the entire table before state replacement, rejects malformed lengths, duplicate protocol/mode entries, unknown protocols, and incompatible interfaces.
+- The HAL now stores the map table and filters PN532 inventory before emitting RF_DISCOVER_NTF; discovery IDs are assigned only to mapped, encodable targets. ISO-DEP selection rechecks the configured mapping for the selected target's actual NFC-A or NFC-B polling mode.
+- Added the NCI NFC-DEP interface identifier to mapping validation so an NFC-DEP mapping can be represented accurately, although NFC-DEP activation remains unsupported.
+- Added portable tests for valid Type-A/Type-B ISO-DEP mappings, malformed/truncated tables, duplicate entries, incompatible interfaces, and Type-3 polling parameter decoding.
+- RF_T3T_POLLING_CMD now validates the four SENSF_REQ parameter bytes and explicitly rejects a valid request because the current bridge/firmware contract cannot transport System Code, Request Code, and TSN to a parameterized PN532 poll. This replaces the previous false-success no-op. Actual T3T polling response/notification support remains open.
+- Added the completion branch to the workflow's push trigger and the target base branch to the pull-request trigger. No Actions run was visible for the resulting commits when checked; therefore no CI pass is claimed.
+- Evidence level: code changes committed; portable tests authored but not executed in this environment; Android build and physical PN532/Android validation remain pending.
+- Current limitation: RF_DISCOVER_CMD still collapses requested technology modes and polling frequencies to a boolean; Frame/NFC-DEP/Type-3 activation and data paths remain incomplete. This is a partial Stage 1 implementation, not a Stage 1 exit.
