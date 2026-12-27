@@ -2399,24 +2399,49 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                     target.ats.size());
                 return;
             }
-            const bool wasSleeping =
-                (mTargetSleepingMask.load() & static_cast<std::uint8_t>(1u << (requestedId - 1))) != 0;
-            if (wasSleeping && !ControlTarget(target.targetNumber, 4)) {
-                // NCI 1.0 requires selection failure to be reported through
-                // CORE_GENERIC_ERROR_NTF while remaining in W4_HOST_SELECT.
-                SendNci(StatusResponse(kRfGroup, packet.opcode));
-                SendNci(WN::Nfc::Nci::CoreGenericErrorNotification(
-                    WN::Nfc::Nci::kStatusActivationFailed));
-                __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                    "PN532 InSelect failed for sleeping target Tg=%u; retained discovery entry",
-                                    target.targetNumber);
-                return;
+            const auto selectedMask = static_cast<std::uint8_t>(1u << (requestedId - 1));
+            const bool wasSleeping = (mTargetSleepingMask.load() & selectedMask) != 0;
+            if (wasSleeping) {
+                // InAutoPoll leaves the latest target active and earlier
+                // targets in HALT/SLEEP. Deselect that active target before
+                // selecting a different Tg, as PN532 UM0701-02 Fig. 78 requires.
+                const std::uint8_t previousActiveTarget =
+                    mActivePn532TargetNumber.load();
+                if (previousActiveTarget != 0 &&
+                    previousActiveTarget != target.targetNumber) {
+                    if (!ControlTarget(previousActiveTarget, 1)) {
+                        SendNci(StatusResponse(kRfGroup, packet.opcode));
+                        SendNci(WN::Nfc::Nci::CoreGenericErrorNotification(
+                            WN::Nfc::Nci::kStatusActivationFailed));
+                        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                            "PN532 InDeselect failed for previous active Tg=%u",
+                                            previousActiveTarget);
+                        return;
+                    }
+                    mActivePn532TargetNumber = 0;
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    for (std::size_t index = 0; index < mAdvertisedTargets.size(); ++index) {
+                        if (mAdvertisedTargets[index].targetNumber == previousActiveTarget) {
+                            mTargetSleepingMask.fetch_or(static_cast<std::uint8_t>(1u << index));
+                            break;
+                        }
+                    }
+                }
+                if (!ControlTarget(target.targetNumber, 4)) {
+                    // NCI 1.0 requires selection failure to be reported through
+                    // CORE_GENERIC_ERROR_NTF while remaining in W4_HOST_SELECT.
+                    SendNci(StatusResponse(kRfGroup, packet.opcode));
+                    SendNci(WN::Nfc::Nci::CoreGenericErrorNotification(
+                        WN::Nfc::Nci::kStatusActivationFailed));
+                    __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                        "PN532 InSelect failed for sleeping target Tg=%u; retained discovery entry",
+                                        target.targetNumber);
+                    return;
+                }
+                mTargetSleepingMask.fetch_and(static_cast<std::uint8_t>(~selectedMask));
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             InvalidateApduSession();
-            if (wasSleeping)
-                mTargetSleepingMask.fetch_and(static_cast<std::uint8_t>(
-                    ~(1u << (requestedId - 1))));
             mActivatedTargetId = requestedId;
             mActivePn532TargetNumber = target.targetNumber;
             mActiveRfInterface = requestedInterface;
