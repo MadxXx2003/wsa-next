@@ -748,9 +748,15 @@ bool PcscNfc::ExchangeNfcDep(std::span<const std::uint8_t> data,
 }
 
 bool PcscNfc::ControlTarget(std::uint8_t targetNumber, std::uint8_t operation) {
+    if (targetNumber == 0 || targetNumber > 2 || operation > 4) return false;
+    bool knownTarget = targetNumber == mActivePn532TargetNumber.load();
+    if (operation == 4) {
+        std::lock_guard<std::mutex> stateLock(mStateMutex);
+        knownTarget = std::any_of(mAdvertisedTargets.begin(), mAdvertisedTargets.end(),
+            [targetNumber](const auto& target) { return target.targetNumber == targetNumber; });
+    }
+    if (!knownTarget) return false;
     std::lock_guard<std::mutex> lock(mBridgeMutex);
-    if (targetNumber == 0 || targetNumber > 2 || operation > 4 ||
-        targetNumber != mActivePn532TargetNumber.load()) return false;
     const std::vector<std::uint8_t> request{targetNumber, operation};
     if (!SendFrameLocked(Type::DepReleaseRequest, request)) {
         DropBridgeLocked();
