@@ -387,10 +387,10 @@ Removed the incorrect nonzero-type check while retaining the frequency range val
 The trace also shows separate CORE_SET_CONFIG/CORE_GET_CONFIG parameter mismatches (SET IDs 0x51/0x58; GET IDs 0x30/0x31/0x32/0x38/0x50). Those are not silently accepted as part of this polling fix and remain a distinct AOSP configuration-fidelity task.
 
 
-### 2026-12-27 — NFC-A discovery notification wire-format correction
 
-- The first Android 12L physical-card retest proved PN532 inventory and ISO-DEP classification were working, but Android failed immediately after receiving the Poll-A discovery notification.
-- The trace showed a four-byte NFCID1, and the HAL's Poll-A notification encoder incorrectly inserted an extra `0x01` octet before SEL_RES and included it in the technology-parameter length. NCI Poll-A parameters are SENS_RES[2], NFCID1 length[1], NFCID1[N], and SEL_RES[1]; SEL_RES has no separate length octet.
-- Corrected the Poll-A notification encoder to emit the exact NCI layout and added regression assertions for the parameter length, UID bytes, SEL_RES position, and complete packet size.
-- Commits: `667457a155a4fbb5b2b244b386cd1d060f69a82c` (encoder) and `d3b211f55295c19fb0f7a312e78d757269d10c78` (regression test).
-- CI and a second physical Android/PN532 test are required before claiming selection/activation works. The next runtime checkpoint is whether Android sends `RF_DISCOVER_SELECT_CMD` and the HAL responds with successful activation.
+### 2026-12-27 — Poll-A discovery notification investigation
+
+- Reviewed the physical retest's exact `RF_DISCOVER_NTF` bytes against NCI 1.0 and AOSP's `nfc_ncif_decode_rf_params()`. The Poll-A technology parameters correctly include SENS_RES[2], NFCID1 length, NFCID1, SEL_RES response length, and SEL_RES. The `0x01` before `0x20` is required and must not be removed.
+- A speculative encoder change that removed this required field was immediately reverted. Regression tests now explicitly assert the required SEL_RES length and value.
+- The notification in the supplied trace is structurally consistent with that AOSP parser. The remaining failure is after discovery notification delivery and before successful target selection; no successful `RF_DISCOVER_SELECT_CMD`/activation is present in the trace.
+- Next investigation target: AOSP's RF discovery/select state handling and the HAL's RF_DISCOVER_MAP semantics, including whether the target's protocol/interface mapping matches Android's expected ISO-DEP endpoint. Do not alter the valid Poll-A parameter layout.
