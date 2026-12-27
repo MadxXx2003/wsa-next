@@ -203,6 +203,8 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
     const char* endReason = "unknown";
     Log("SESSION", id, "started");
     std::vector<std::uint8_t> lastSentState;
+    bool inventoryPollingLogKnown = false;
+    bool lastLoggedInventoryPolling = false;
     auto sendState = [&]() {
         const auto payload = pn532Reader ? State(*pn532Reader) : State(card.get(), error);
         const bool changed = payload != lastSentState;
@@ -292,8 +294,15 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                             enableInventory ? 1u : 0u);
                         return;
                     }
-                    Log("RF", id, "PN532 inventory polling %s",
-                        enableInventory ? "enabled (discovery)" : "paused (target session/batch)");
+                    // Android polls READER_STATE periodically. SetPolling is
+                    // idempotent, so only log actual enable/disable transitions.
+                    if (!inventoryPollingLogKnown ||
+                        lastLoggedInventoryPolling != enableInventory) {
+                        Log("RF", id, "PN532 inventory polling %s",
+                            enableInventory ? "enabled (discovery)" : "paused (target session/batch)");
+                        lastLoggedInventoryPolling = enableInventory;
+                        inventoryPollingLogKnown = true;
+                    }
                     pn532Reader->Pump();
                 } else {
                     Refresh(card, error, id, "reader-state request");
