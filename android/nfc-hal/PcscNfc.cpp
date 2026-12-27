@@ -360,7 +360,7 @@ bool PcscNfc::StartBridge() {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "BRIDGE[3] connected to abstract socket; fd=%d", fd);
 
-    const std::array<std::uint8_t, 1> initialPoll{0};
+    const std::array<std::uint8_t, 0> empty{};
     Frame frame;
     constexpr std::array<std::uint8_t, 4> expectedHelloPcsc{'P','C','S','C'};
     constexpr std::array<std::uint8_t, 4> expectedHelloPn532{'P','N','3','2'};
