@@ -109,7 +109,7 @@ bool Pn532Controller::pollAuto(Pn532Targets& targets,const uint8_t* targetTypes,
    if((target.pollType==0x11||target.pollType==0x12)&&
       static_cast<size_t>(1u+polLength)!=target.rawLength)return false;
   }else if(target.pollType==0x04){
-   if(target.rawLength!=9)return false;
+   if(target.rawLength!=7)return false;
   }
   for(uint8_t previous=0;previous<index;++previous)
    if(targets.items[previous].targetNumber==target.targetNumber)return false;
