@@ -1935,6 +1935,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             const bool type2FrameSelection =
                 requestedProtocol == WN::Nfc::Nci::kProtocolType2Tag &&
                 requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
+            const bool mifareFrameSelection =
+                requestedProtocol == WN::Nfc::Nci::kProtocolMifare &&
+                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
             const bool type3FrameSelection =
                 requestedProtocol == WN::Nfc::Nci::kProtocolType3Tag &&
                 requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
@@ -1942,7 +1945,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 requestedProtocol == WN::Nfc::Nci::kProtocolUndetermined &&
                 requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
             if ((!isoDepSelection && !type1FrameSelection && !type2FrameSelection &&
-                 !type3FrameSelection && !typeBFrameSelection) ||
+                 !mifareFrameSelection && !type3FrameSelection && !typeBFrameSelection) ||
                 requestedId == 0 || !mTargetAnnounced.load() || !mCardReady.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
@@ -1983,7 +1986,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     ? WN::Nfc::Nci::IsType1FrameTarget(target)
                     : type2FrameSelection
                         ? WN::Nfc::Nci::IsType2FrameTarget(target)
-                        : type3FrameSelection
+                        : mifareFrameSelection
+                            ? WN::Nfc::Nci::IsMifareFrameTarget(target)
+                            : type3FrameSelection
                             ? WN::Nfc::Nci::IsType3FrameTarget(target)
                             : WN::Nfc::Nci::IsTypeBFrameTarget(target);
             if (!targetSupported) {
@@ -1997,9 +2002,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             if (type1FrameSelection) {
                 activation = WN::Nfc::Nci::Type1FrameActivatedNotificationForTarget(
                     requestedId, target.atqa);
-            } else if (type2FrameSelection) {
-                activation = WN::Nfc::Nci::TypeAFrameActivatedNotificationForTarget(
-                    requestedId, target.uid, target.atqa, target.sak);
+            } else if (type2FrameSelection || mifareFrameSelection) {
+                activation = WN::Nfc::Nci::TypeAFrameActivatedNotificationForProtocol(
+                    requestedId, requestedProtocol, target.uid, target.atqa, target.sak);
             } else if (type3FrameSelection) {
                 const std::span<const std::uint8_t> raw(
                     target.rawData.data(), target.rawData.size());
