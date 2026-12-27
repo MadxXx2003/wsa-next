@@ -376,3 +376,12 @@ The Android 12L startup trace exposed a valid mixed NCI RF discovery profile tha
 The parser now validates standard and proprietary NCI technology/mode values and their discovery-frequency fields without confusing valid-but-unimplemented modes with malformed NCI. The PN532 profile builder still translates only the implemented passive Poll A/B/F modes; valid listen, active, Poll V, and proprietary modes are retained as accepted request entries but are not falsely represented as PN532 capabilities. This lets Android's mixed discovery request start while keeping the physical reader's actual capabilities explicit.
 
 Regression coverage includes the exact six-entry Android 12L profile, the five resulting PN532 poll-profile entries, valid-but-unimplemented active polling, and rejection of a reserved technology/mode value.
+
+
+## 2026-12-27 PN532 poll-control validation correction
+
+The first hardware retest confirmed that Android's mixed RF_DISCOVER request now receives STATUS_OK and the HAL emits a five-entry PN532 poll profile. The Windows serial backend then disconnected because its SetPolling validator rejected technology value 0x00. That value is not a missing/invalid entry: it is the PN532 InAutoPoll generic passive NFC-A (106 kbps) poll type, and the Blue Pill firmware already accepts and dispatches it.
+
+Removed the incorrect nonzero-type check while retaining the frequency range validation. This allows the exact profile generated for the Android 12L request to reach the firmware, where the existing poll-control parser validates the supported technology list and returns an acknowledgement. This fixes the observed immediate host-side rejection; actual RF inventory still requires a hardware retest.
+
+The trace also shows separate CORE_SET_CONFIG/CORE_GET_CONFIG parameter mismatches (SET IDs 0x51/0x58; GET IDs 0x30/0x31/0x32/0x38/0x50). Those are not silently accepted as part of this polling fix and remain a distinct AOSP configuration-fidelity task.
