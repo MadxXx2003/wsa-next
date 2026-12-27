@@ -365,9 +365,8 @@ bool PcscNfc::StartBridge() {
     constexpr std::array<std::uint8_t, 4> expectedHelloPcsc{'P','C','S','C'};
     constexpr std::array<std::uint8_t, 4> expectedHelloPn532{'P','N','3','2'};
     bool cardReady = false;
-    std::vector<std::uint8_t> cardAtr, cardUid, cardAts;
-    std::array<std::uint8_t, 2> cardAtqa{};
-    std::uint8_t cardSak = 0;
+    std::vector<std::uint8_t> cardAtr;
+    std::vector<WN::Nfc::Nci::NativeTarget> cardTargets;
 
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "BRIDGE[4] sending HELLO");
     if (!SendFrameLocked(Type::Hello, empty)) {
@@ -404,7 +403,7 @@ bool PcscNfc::StartBridge() {
         DropBridgeLocked();
         return false;
     }
-    if (!DecodeReaderState(frame, cardReady, cardAtr, cardUid, cardAtqa, cardSak, cardAts)) {
+    if (!DecodeReaderState(frame, cardReady, cardAtr, cardTargets)) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                             "BRIDGE[6] invalid reader-state frame: type=%u payload=%zu",
                             static_cast<unsigned>(frame.type), frame.payload.size());
@@ -414,17 +413,26 @@ bool PcscNfc::StartBridge() {
 
     mCardReady = cardReady;
     const std::size_t atrSize = cardAtr.size();
+    std::size_t inventoryCount = cardTargets.size();
     {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         mCardAtr = std::move(cardAtr);
-        mCardUid = std::move(cardUid); mCardAtqa = cardAtqa; mCardSak = cardSak; mCardAts = std::move(cardAts);
-        mCardIsoDep = WN::Nfc::Nci::IsValidNfcId1Length(mCardUid.size()) &&
-                        ((mCardSak & 0x20) != 0) &&
-                        WN::Nfc::Nci::IsValidAtsResponseParameters(mCardAts);
+        mTargets = std::move(cardTargets);
+        mCardUid.clear(); mCardAtqa = {}; mCardSak = 0; mCardAts.clear();
+        for (const auto& target : mTargets) {
+            if (WN::Nfc::Nci::IsIsoDepTarget(target)) {
+                mCardUid = target.uid; mCardAtqa = target.atqa;
+                mCardSak = target.sak; mCardAts = target.ats;
+                break;
+            }
+        }
+        mCardIsoDep = std::any_of(mTargets.begin(), mTargets.end(),
+            [](const auto& target) { return WN::Nfc::Nci::IsIsoDepTarget(target); });
     }
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                        "BRIDGE[7] handshake complete; card=%s ATR=%zu UID=%zu SAK=0x%02X",
-                        mCardReady ? "present" : "absent", atrSize, mCardUid.size(), mCardSak);
+                        "BRIDGE[7] handshake complete; card=%s ATR=%zu PN532_targets=%zu ISO-DEP=%u",
+                        mCardReady ? "present" : "absent", atrSize, inventoryCount,
+                        mCardIsoDep.load() ? 1u : 0u);
     return true;
 }
 void PcscNfc::DropBridgeLocked() {
@@ -436,7 +444,7 @@ void PcscNfc::DropBridgeLocked() {
     mCardReady = false;
     {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
-        mCardAtr.clear(); mCardUid.clear(); mCardAtqa = {}; mCardSak = 0; mCardAts.clear(); mCardIsoDep = false;
+        mCardAtr.clear(); mCardUid.clear(); mCardAtqa = {}; mCardSak = 0; mCardAts.clear(); mTargets.clear(); mAdvertisedTargets.clear(); mCardIsoDep = false; mActivePn532TargetNumber = 0;
     }
 }
 
@@ -448,20 +456,26 @@ void PcscNfc::StopBridge() {
 bool PcscNfc::PollReaderStateLocked(bool& ready) {
     const std::array<std::uint8_t, 0> empty{};
     Frame frame;
-    std::vector<std::uint8_t> atr, uid, ats;
-    std::array<std::uint8_t, 2> atqa{};
-    std::uint8_t sak = 0;
+    std::vector<std::uint8_t> atr;
+    std::vector<WN::Nfc::Nci::NativeTarget> targets;
     if (!SendFrameLocked(Type::ReaderState, empty) ||
-        !ReceiveFrameLocked(frame, 2000) || !DecodeReaderState(frame, ready, atr, uid, atqa, sak, ats)) {
+        !ReceiveFrameLocked(frame, 2000) || !DecodeReaderState(frame, ready, atr, targets)) {
         ready = false; DropBridgeLocked(); return false;
     }
     if (ready) {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
-        mCardAtr = std::move(atr); mCardUid = std::move(uid); mCardAtqa = atqa;
-        mCardSak = sak; mCardAts = std::move(ats);
-        mCardIsoDep = WN::Nfc::Nci::IsValidNfcId1Length(mCardUid.size()) &&
-                        ((mCardSak & 0x20) != 0) &&
-                        WN::Nfc::Nci::IsValidAtsResponseParameters(mCardAts);
+        mCardAtr = std::move(atr);
+        mTargets = std::move(targets);
+        mCardUid.clear(); mCardAtqa = {}; mCardSak = 0; mCardAts.clear();
+        for (const auto& target : mTargets) {
+            if (WN::Nfc::Nci::IsIsoDepTarget(target)) {
+                mCardUid = target.uid; mCardAtqa = target.atqa;
+                mCardSak = target.sak; mCardAts = target.ats;
+                break;
+            }
+        }
+        mCardIsoDep = std::any_of(mTargets.begin(), mTargets.end(),
+            [](const auto& target) { return WN::Nfc::Nci::IsIsoDepTarget(target); });
     }
     // Retain the last valid RF metadata across transient negative polls. The
     // poll worker clears it only after the target-loss debounce expires.
