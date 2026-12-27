@@ -220,11 +220,13 @@ void Handle(const Pn532Wire::Frame&f){
  case Pn532Wire::Type::DepReleaseRequest:{
   // Legacy wire message name retained for compatibility; payload is
   // {PN532 Tg, NCI deactivation type}. The PN532 chooses the real RF action.
-  const bool ok=pn532Ready&&f.length==2&&f.payload[0]<=2&&
-      (f.payload[0]!=0||f.payload[1]==0)&&f.payload[1]<=4&&
-      pn532.controlTarget(f.payload[0],f.payload[1]);
-  const uint8_t response[]={static_cast<uint8_t>(ok?0:1)};
-  Pn532Wire::Send(Serial,Pn532Wire::Type::DepReleaseResponse,f.sequence,response,1);
+  uint8_t failure=0;
+  const bool valid=pn532Ready&&f.length==2&&f.payload[0]<=2&&
+      (f.payload[0]!=0||f.payload[1]==0)&&f.payload[1]<=4;
+  const bool ok=valid&&pn532.controlTarget(f.payload[0],f.payload[1],&failure);
+  if(!valid)failure=1;
+  const uint8_t response[]={static_cast<uint8_t>(ok?0:1),static_cast<uint8_t>(ok?0:failure)};
+  Pn532Wire::Send(Serial,Pn532Wire::Type::DepReleaseResponse,f.sequence,response,sizeof(response));
   break;
  }
  default:{const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,txSequence++,e,1);break;}
