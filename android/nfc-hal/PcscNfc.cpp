@@ -1434,6 +1434,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     };
                 }
                 mPendingData.Reset();
+                mRfProtocolMappings.clear();
+                mRfProtocolMappingValid = true;
             }
             SendNci(CoreResetResponse(resetConfig ? 0x01 : 0x00));
             return;
@@ -1639,8 +1641,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             std::vector<WN::Nfc::Nci::RfProtocolMapping> mappings;
             if (!WN::Nfc::Nci::ParseRfProtocolMappings(packet.payload, mappings)) {
-                // NCI 1.0 Table 42 requires STATUS_REJECTED for an invalid
-                // RF protocol/interface mapping configuration.
+                // NCI 1.0 Table 42 requires STATUS_REJECTED and an invalid
+                // mapping-table state after a rejected configuration.
+                {
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    mRfProtocolMappings.clear();
+                    mRfProtocolMappingValid = false;
+                }
                 SendNci(StatusResponse(kRfGroup, packet.opcode,
                                        WN::Nfc::Nci::kStatusRejected));
                 return;
@@ -1648,6 +1655,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
                 mRfProtocolMappings = std::move(mappings);
+                mRfProtocolMappingValid = true;
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             return;
@@ -1824,6 +1832,14 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kRfDiscover: {
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                if (!mRfProtocolMappingValid) {
+                    SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                           WN::Nfc::Nci::kStatusSemanticError));
+                    return;
+                }
+            }
             if (packet.payload.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
                 return;
