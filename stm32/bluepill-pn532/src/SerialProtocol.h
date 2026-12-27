@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <stdint.h>
 namespace Pn532Wire {
-static constexpr uint8_t kVersion=1;
+static constexpr uint8_t kVersion=2;
 static constexpr size_t kMaxPayload=256;
 static constexpr uint8_t kMagic[4]={'P','N','3','2'};
 enum class Type:uint8_t {
