@@ -1743,8 +1743,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             const bool type3FrameSelection =
                 requestedProtocol == WN::Nfc::Nci::kProtocolType3Tag &&
                 requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
+            const bool typeBFrameSelection =
+                requestedProtocol == WN::Nfc::Nci::kProtocolUndetermined &&
+                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
             if ((!isoDepSelection && !type1FrameSelection && !type2FrameSelection &&
-                 !type3FrameSelection) ||
+                 !type3FrameSelection && !typeBFrameSelection) ||
                 requestedId == 0 || !mTargetAnnounced.load() || !mCardReady.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
@@ -1785,7 +1788,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     ? WN::Nfc::Nci::IsType1FrameTarget(target)
                     : type2FrameSelection
                         ? WN::Nfc::Nci::IsType2FrameTarget(target)
-                        : WN::Nfc::Nci::IsType3FrameTarget(target);
+                        : type3FrameSelection
+                            ? WN::Nfc::Nci::IsType3FrameTarget(target)
+                            : WN::Nfc::Nci::IsTypeBFrameTarget(target);
             if (!targetSupported) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
@@ -1808,6 +1813,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     activation = WN::Nfc::Nci::Type3FrameActivatedNotificationForTarget(
                         requestedId, bitRate, raw.subspan(3, raw[1] - 2));
                 }
+            } else if (typeBFrameSelection) {
+                activation = WN::Nfc::Nci::TypeBFrameActivatedNotificationForTarget(
+                    requestedId, std::span<const std::uint8_t>(
+                        target.rawData.data() + 1, target.rawData.size() - 1));
             } else if (target.pollType == 0x20) {
                 activation = WN::Nfc::Nci::TypeAActivatedNotificationForTarget(
                     requestedId, target.uid, target.atqa, target.sak, target.ats);
