@@ -184,22 +184,6 @@ inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
     return profile;
 }
 
-inline std::vector<std::uint8_t> T3tPollingNotification(
-    std::span<const std::uint8_t> pn532Response) {
-    std::vector<std::uint8_t> payload;
-    if ((pn532Response.size() == 18 || pn532Response.size() == 20) &&
-        pn532Response[0] == pn532Response.size() && pn532Response[1] == 0x01) {
-        payload = {kStatusOk, 0x01,
-                   static_cast<std::uint8_t>(pn532Response.size() - 2)};
-        payload.insert(payload.end(), pn532Response.begin() + 2, pn532Response.end());
-    } else {
-        // NCI 1.0 specifies STATUS_FAILED with no additional payload fields
-        // when no valid SENSF_RES is received.
-        payload = {kStatusFailed};
-    }
-    return Control(kMessageNotification, kRfGroup, kRfT3tPolling, payload);
-}
-
 struct T3tPollingParameters {
     std::uint16_t systemCode = 0xFFFF;
     std::uint8_t requestCode = 0x00;
@@ -326,6 +310,22 @@ inline std::vector<std::uint8_t> Control(std::uint8_t messageType, std::uint8_t 
     return packet;
 }
 
+inline std::vector<std::uint8_t> T3tPollingNotification(
+    std::span<const std::uint8_t> pn532Response) {
+    std::vector<std::uint8_t> payload;
+    if ((pn532Response.size() == 18 || pn532Response.size() == 20) &&
+        pn532Response[0] == pn532Response.size() && pn532Response[1] == 0x01) {
+        payload = {kStatusOk, 0x01,
+                   static_cast<std::uint8_t>(pn532Response.size() - 2)};
+        payload.insert(payload.end(), pn532Response.begin() + 2, pn532Response.end());
+    } else {
+        // NCI 1.0 specifies STATUS_FAILED with no additional payload fields
+        // when no valid SENSF_RES is received.
+        payload = {kStatusFailed};
+    }
+    return Control(kMessageNotification, kRfGroup, kRfT3tPolling, payload);
+}
+
 inline std::vector<std::uint8_t> CoreResetResponse(std::uint8_t configStatus = 0x00) {
     // NCI 1.0: status, NCI version, configuration status.
     const std::array<std::uint8_t, 3> payload{0x00, 0x10, configStatus};
@@ -429,16 +429,6 @@ inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.pollType == 0x20) {
         return IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0;
     }
-    if (target.pollType == 0x04) {
-        if (!IsType1FrameTarget(target)) return {};
-        const std::array<std::uint8_t, 2> sensRes{raw[1], raw[2]};
-        const std::vector<std::uint8_t> payload{
-            discoveryId, kProtocolType1Tag, kRfTechModePollA, 0x04,
-            sensRes[0], sensRes[1], 0x00, 0x00, notificationType
-        };
-        return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
-    }
-
     if (target.pollType == 0x23) {
         const auto raw = std::span<const std::uint8_t>(target.rawData);
         return raw.size() >= 14 && raw[0] == target.targetNumber &&
