@@ -292,8 +292,10 @@ void NciRfDiscoveryConfigurations() {
     CHECK(profile[2].second == 0x03);
     CHECK(profile[3].first == 0x23);
     CHECK(profile[3].second == 0x03);
-    CHECK(profile[4] == std::pair<std::uint8_t, std::uint8_t>{0x01, 0x0A});
-    CHECK(profile[5] == std::pair<std::uint8_t, std::uint8_t>{0x02, 0x0A});
+    CHECK(profile[4].first == 0x01);
+    CHECK(profile[4].second == 0x0A);
+    CHECK(profile[5].first == 0x02);
+    CHECK(profile[5].second == 0x0A);
 
     const std::vector<std::uint8_t> noPoll{0x00};
     CHECK(ParseRfDiscoveryConfigurations(noPoll, configs));
