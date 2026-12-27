@@ -1544,6 +1544,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         {0x20, {}},           // PB_H_INFO: empty higher-layer INF
                         {0x21, {0x00}},       // PI_BIT_RATE: 106 kbps
                         {0x22, {0x00}},       // PA_ADV_FEAT: no advanced features
+                        {0x28, {0x00}},       // PN_NFC_DEP_SPEED: highest available rate
+                        {0x29, {}},           // PN_ATR_REQ_GEN_BYTES: empty by default
+                        {0x2A, {0x30}},       // PN_ATR_REQ_CONFIG: NCI 1.0 default
                     };
                     mRfProtocolMappings.clear();
                     mRfProtocolMappingValid = true;
@@ -1616,6 +1619,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     (length != 1 || packet.payload[offset] != 0x00);
                 const bool invalidPaAdvanced = id == 0x22 && length != 0 &&
                     (length != 1 || packet.payload[offset] != 0x00);
+                const bool invalidNfcDepSpeed = id == 0x28 && length != 0 &&
+                    (length != 1 || packet.payload[offset] != 0x00);
+                const bool invalidAtrReqGenBytes = id == 0x29 && length > 48;
+                const bool invalidAtrReqConfig = id == 0x2A && length != 0 &&
+                    (length != 1 || packet.payload[offset] != 0x30);
                 const bool invalidFRate = id == 0x18 && length != 0 &&
                     (length != 1 || (packet.payload[offset] != 0x01 &&
                                      packet.payload[offset] != 0x02));
@@ -1629,10 +1637,12 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     const auto found = mConfigParameters.find(id);
                     invalid = found == mConfigParameters.end() || id == 0x01 || id == 0x12 ||
                         (found != mConfigParameters.end() && length != 0 &&
-                         length != found->second.size()) ||
+                         id != 0x29 && length != found->second.size()) ||
                         invalidTotalDuration || invalidPaBailOut || invalidPbAfi ||
                         invalidPbBailOut || invalidPbSensbParam || invalidPiBitRate ||
-                        invalidPaAdvanced || invalidFRate || unsupportedFRequestCode;
+                        invalidPaAdvanced || invalidNfcDepSpeed ||
+                        invalidAtrReqGenBytes || invalidAtrReqConfig ||
+                        invalidFRate || unsupportedFRequestCode;
                     if (!invalid && length == 0) {
                         // NCI 1.0 defines Len=0 as restoring the parameter's
                         // default value, not as an empty value.
@@ -1645,6 +1655,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         case 0x20: found->second.clear(); break;
                         case 0x21: found->second = {0x00}; break;
                         case 0x22: found->second = {0x00}; break;
+                        case 0x28: found->second = {0x00}; break;
+                        case 0x29: found->second.clear(); break;
+                        case 0x2A: found->second = {0x30}; break;
                         default: invalid = true; break;
                         }
                     } else if (!invalid) {
