@@ -102,6 +102,12 @@ bool Pn532Controller::pollAuto(Pn532Targets& targets,uint16_t timeoutMs){
 bool Pn532Controller::exchangeApdu(uint8_t targetNumber,const uint8_t* command,uint8_t commandLength,
                                     uint8_t* response,uint8_t& responseLength){
  responseLength=255; // maximum capacity of the caller's response buffer
- if(!ready_ || targetNumber==0 || targetNumber>2 || !command || !response || commandLength<4 || commandLength>62) return false;
- return nfc_.inDataExchange(const_cast<uint8_t*>(command),commandLength,response,&responseLength,targetNumber);
+ if(!ready_ || targetNumber==0 || targetNumber>2 ||
+    (!command && commandLength!=0) || !response || commandLength>62 ||
+    (commandLength!=0 && commandLength<4)) return false;
+ // Adafruit_PN532::inDataExchange supports a zero-length data field; this is
+ // required for Android's ISO-DEP I_BLOCK presence-check algorithm.
+ static uint8_t emptyCommand=0;
+ uint8_t* data=commandLength?const_cast<uint8_t*>(command):&emptyCommand;
+ return nfc_.inDataExchange(data,commandLength,response,&responseLength,targetNumber);
 }
