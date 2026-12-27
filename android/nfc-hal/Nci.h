@@ -45,6 +45,48 @@ inline constexpr std::uint8_t kMaxControlPayload = 0xFF;
 inline constexpr std::uint8_t kMaxDataPacketPayload = 0xF0;
 inline constexpr std::size_t kMaxReassembledApdu = 65535;
 
+struct RfProtocolMapping {
+    std::uint8_t protocol = 0;
+    std::uint8_t technologyMode = 0;
+    std::uint8_t interface = 0;
+};
+
+// RF_DISCOVER_MAP_CMD is a sequence of (protocol, technology mode, RF interface)
+// triples. Validate the complete table before replacing live state.
+inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
+                                    std::vector<RfProtocolMapping>& mappings) {
+    mappings.clear();
+    if (payload.empty()) return false;
+    const std::size_t count = payload[0];
+    if (count > 32 || payload.size() != 1 + count * 3) return false;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto offset = 1 + i * 3;
+        const RfProtocolMapping entry{payload[offset], payload[offset + 1], payload[offset + 2]};
+        if (entry.technologyMode > kRfTechModePollF ||
+            (entry.interface != kRfInterfaceFrame && entry.interface != kRfInterfaceIsoDep))
+            return false;
+        if ((entry.protocol == kProtocolIsoDep && entry.interface != kRfInterfaceIsoDep) ||
+            (entry.protocol != kProtocolIsoDep && entry.interface != kRfInterfaceFrame))
+            return false;
+        for (const auto& previous : mappings) {
+            if (previous.protocol == entry.protocol &&
+                previous.technologyMode == entry.technologyMode) return false;
+        }
+        mappings.push_back(entry);
+    }
+    return true;
+}
+
+inline bool IsRfProtocolMapped(std::span<const RfProtocolMapping> mappings,
+                               std::uint8_t protocol, std::uint8_t mode,
+                               std::uint8_t interface) noexcept {
+    for (const auto& entry : mappings) {
+        if (entry.protocol == protocol && entry.technologyMode == mode &&
+            entry.interface == interface) return true;
+    }
+    return false;
+}
+
 struct NativeTarget {
     std::uint8_t targetNumber = 0;  // PN532 Tg value, used for InDataExchange.
     std::uint8_t pollType = 0;      // InAutoPoll resolved target type; zero for legacy records.
