@@ -619,3 +619,21 @@ must be installed in the updater itself before the host can receive CRC detail.
 A normal application-only USB update cannot replace the resident updater;
 the combined first-flash image is required for that updater revision. Do not
 attempt this until the matching CI artifact has been built and published.
+
+
+### Finalization fix: validity metadata
+
+The application data pages and the final metadata page are erased at the start
+of an update. After all DATA packets are acknowledged, the updater validates
+the CRC of the programmed application bytes. Only then does it write the
+`WSA1` validity record into the reserved final flash page, including the image
+size, image CRC, and metadata CRC. It then runs the normal `ValidApplication()`
+check before returning `OKAY` and resetting.
+
+This ordering is essential: `ValidApplication()` requires that record, so
+checking it before writing it makes every otherwise successful update fail
+with `ERRV`. A metadata-write failure is reported as `EFLA`; a failed
+application or metadata verification remains `ERRV`.
+
+The Windows host now distinguishes a failed DONE write, a missing/partial
+final response, and a four-byte device rejection such as `ERRD` or `ERRV`.
