@@ -1462,10 +1462,38 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kCoreConnCreate: {
-            // This virtual NFCC exposes only the static RF connection (ID 0).
-            // Dynamic NFCEE/loopback connections are not implemented.
-            const std::array<std::uint8_t, 4> response{0x01, 0x00, 0xFF, 0x00};
-            SendNci(Control(kMessageResponse, kCoreGroup, kCoreConnCreate, response));
+            // CORE_CONN_CREATE is only for dynamic NFCEE/loopback connections.
+            // The static RF connection (ID 0) already exists; this controller
+            // exposes no NFCEE or dynamic connection endpoint.
+            if (packet.payload.size() < 4) {
+                SendNci(StatusResponse(kCoreGroup, kCoreConnCreate,
+                                       WN::Nfc::Nci::kStatusSyntaxError));
+                return;
+            }
+            const std::size_t parameterCount = packet.payload[3];
+            std::size_t offset = 4;
+            for (std::size_t i = 0; i < parameterCount; ++i) {
+                if (offset + 2 > packet.payload.size()) {
+                    SendNci(StatusResponse(kCoreGroup, kCoreConnCreate,
+                                           WN::Nfc::Nci::kStatusSyntaxError));
+                    return;
+                }
+                const std::size_t length = packet.payload[offset + 1];
+                offset += 2;
+                if (offset + length > packet.payload.size()) {
+                    SendNci(StatusResponse(kCoreGroup, kCoreConnCreate,
+                                           WN::Nfc::Nci::kStatusSyntaxError));
+                    return;
+                }
+                offset += length;
+            }
+            if (offset != packet.payload.size()) {
+                SendNci(StatusResponse(kCoreGroup, kCoreConnCreate,
+                                       WN::Nfc::Nci::kStatusSyntaxError));
+                return;
+            }
+            SendNci(StatusResponse(kCoreGroup, kCoreConnCreate,
+                                   WN::Nfc::Nci::kStatusRejected));
             return;
         }
         case kCoreConnClose:
@@ -1622,9 +1650,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             return;
         }
         case kRfSetListenModeRouting: {
-            // The virtual controller has no listen-mode RF interface or routing table. Accept a
-            // syntactically valid table update as a no-op so host routing setup
-            // cannot stall reader-mode discovery.
+            // Empty routing tables are valid because this controller has no
+            // NFCEE or listen-mode endpoint. Non-empty routes are rejected
+            // explicitly instead of being acknowledged as a successful no-op.
             if (mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
@@ -1650,6 +1678,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             if (offset != packet.payload.size()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                return;
+            }
+            if (count != 0) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusRejected));
                 return;
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
