@@ -394,3 +394,48 @@ The trace also shows separate CORE_SET_CONFIG/CORE_GET_CONFIG parameter mismatch
 - A speculative encoder change that removed this required field was immediately reverted. Regression tests now explicitly assert the required SEL_RES length and value.
 - The notification in the supplied trace is structurally consistent with that AOSP parser. The remaining failure is after discovery notification delivery and before successful target selection; no successful `RF_DISCOVER_SELECT_CMD`/activation is present in the trace.
 - Next investigation target: AOSP's RF discovery/select state handling and the HAL's RF_DISCOVER_MAP semantics, including whether the target's protocol/interface mapping matches Android's expected ISO-DEP endpoint. Do not alter the valid Poll-A parameter layout.
+
+## 2026-12-27 — NCI single-endpoint automatic activation (AOSP/NXP review)
+
+### Root cause corrected
+
+The previous HAL treated every RF discovery as a two-phase operation: send RF_DISCOVER_NTF, wait for RF_DISCOVER_SELECT_CMD, then send RF_INTF_ACTIVATED_NTF. That policy was incorrect for a single remote endpoint supporting one RF protocol.
+
+NCI 1.0 section 5.2 distinguishes the states:
+
+- **One remote endpoint, one RF protocol:** the NFCC automatically performs the protocol activation required by the mapped RF interface, sends RF_INTF_ACTIVATED_NTF, and enters RFST_POLL_ACTIVE. It does not send RF_DISCOVER_NTF and does not wait for host selection.
+- **Multiple endpoints, or one endpoint supporting multiple RF protocols:** the NFCC sends discovery notifications with MORE/LAST semantics, enters the host-selection path, and waits for RF_DISCOVER_SELECT_CMD.
+- **Automatic activation failure:** the NFCC sends CORE_GENERIC_ERROR_NTF with DISCOVERY_TARGET_ACTIVATION_FAILED and remains in discovery.
+
+This is specified in NCI 1.0 section 5.2.2–5.2.4 and is also shown in NXP's PN7120 UM10819, Figure 42: with ISO-DEP mapped to the ISO-DEP interface, the NFCC performs Type-A anticollision, RATS/ATS, and optional PPS before sending RF_INTF_ACTIVATED_NTF. NXP's Figure 43 shows the separate multi-endpoint host-selection case.
+
+### PN532 activation evidence
+
+The PN532 User Manual UM0701-02 defines InAutoPoll type 0x20 as passive 106-kbps ISO14443-4A and 0x23 as passive ISO14443-4B. Its AutoPoll target records include the real ATS for Type-A ISO14443-4 targets and the ATTRIB_RES for Type-B targets. The PN532 performs the corresponding activation before the host uses InDataExchange. The HAL therefore treats pollType=0x20 plus a real ATS as the completed Type-A ISO-DEP activation, and Type-B ISO-DEP only when a real ATTRIB_RES is present. A Type-A SAK bit by itself is not proof that RATS/ATS has completed.
+
+### Implementation
+
+- **android/nfc-hal/Nci.h**
+  - Added CoreGenericErrorNotification() for the NCI activation-failure notification.
+  - Added ResolveTargetProtocolInterface() to resolve the one physical target against the committed RF_DISCOVER_MAP_CMD table and only choose interfaces with an implemented data path.
+  - Added TargetActivatedNotification() to build the appropriate Frame or ISO-DEP activation notification from the actual PN532 record. Type-A ISO-DEP requires a non-empty, validated ATS; Type-B ISO-DEP requires the actual ATTRIB_RES. No UID, ATS, or ATTRIB_RES is synthesized.
+- **android/nfc-hal/PcscNfc.cpp**
+  - Replaced the unconditional two-phase discovery path.
+  - For exactly one physical target, resolves its protocol/interface, stores its PN532 Tg and NCI discovery ID, establishes the active RF session, and sends RF_INTF_ACTIVATED_NTF directly. No RF_DISCOVER_NTF or host RF_DISCOVER_SELECT_CMD is emitted on this path.
+  - If that single endpoint cannot complete a valid activation, sends CORE_GENERIC_ERROR_NTF(DISCOVERY_TARGET_ACTIVATION_FAILED); it does not misreport an incomplete endpoint as activated.
+  - For multiple physical targets, retains the existing discovery batch with MORE on intermediate notifications and LAST on the final notification. The existing RF_DISCOVER_SELECT_CMD handler remains the host-selection path.
+  - Retains a failed single-target inventory snapshot to avoid repeatedly emitting the same activation error on every reader poll. A changed or removed inventory clears the latch.
+- **tests/nfc/ProtocolTests.cpp**
+  - Added a Type-A ISO-DEP single-target fixture with real ATS bytes and asserts the direct ISO-DEP activation notification.
+  - Asserts that a missing ATS causes activation failure and checks the exact generic-error notification.
+  - Adds a Type-2 Frame single-target auto-activation fixture and verifies NCI's default Frame mapping.
+
+### Source review and source availability
+
+- AOSP's NativeNfcManager::handleRfDiscoveryEvent() waits while the NCI discovery notification says MORE, then invokes NfcTag::selectFirstTag() for the completed discovery batch. NfcTag::selectFirstTag() selects the protocol and corresponding Frame/ISO-DEP interface. This is the host-selection path, not a reason for the NFCC to send a discovery notification for a single endpoint that should already have been auto-activated.
+- AOSP's NFA discovery state machine accepts NFA_Select() only while in RFST_W4_HOST_SELECT; the Android status 3 observed after the one-notification path is therefore consistent with a selection attempted outside the host-selection state. This is why the previous synthetic MORE experiment changed Android's behavior, but it was not the correct single-target NCI implementation.
+- I checked the public NXP source/documentation repositories. NXP's Android-12 source matrix documents releases for PN557/SN100/SN110/SN220 families, not a PN7120-specific Android-12 source drop. The public PN7120 integration repositories found are older Android 5.1/7.1 patch sets. No PN7120 Android-12 HAL implementation was found to copy; the PN7120 UM10819 NCI behavior and the Android-12 AOSP source are used as the normative references instead. Do not substitute PN557/SN-series vendor code and call it PN7120 code.
+
+### Verification status
+
+The portable tests and Android/Windows/firmware CI must pass on the new commit before installing the build. CI compilation and packet fixtures do not prove the PN532 has returned a valid ATS on the physical SM-T585 setup. The next hardware trace must show, for one ISO-DEP card, the PN532 AutoPoll record with poll type 0x20 and actual ATS, followed by RF_INTF_ACTIVATED_NTF and no RF_DISCOVER_NTF / RF_DISCOVER_SELECT_CMD. Then verify an APDU round trip. For two endpoints, verify MORE/LAST followed by Android's select command and activation.
