@@ -373,6 +373,14 @@ inline bool IsValidAtsResponseParameters(
     return offset <= atsResponseParameters.size();
 }
 
+inline bool IsType1FrameTarget(const NativeTarget& target) noexcept {
+    // PN532 AutoPoll Jewel records are Tg + SENS_RES + six-byte RID_RES.
+    const auto raw = std::span<const std::uint8_t>(target.rawData);
+    return target.pollType == 0x04 && target.targetNumber >= 1 &&
+           target.targetNumber <= 2 && raw.size() == 9 &&
+           raw[0] == target.targetNumber;
+}
+
 inline bool IsType2FrameTarget(const NativeTarget& target) noexcept {
     // PN532 0x10 is the MIFARE-family poll result. A genuine NFC Forum T2T
     // endpoint is identified by the physical SAK value 0x00 and real NFCID1.
@@ -395,6 +403,16 @@ inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.pollType == 0x20) {
         return IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0;
     }
+    if (target.pollType == 0x04) {
+        if (!IsType1FrameTarget(target)) return {};
+        const std::array<std::uint8_t, 2> sensRes{raw[1], raw[2]};
+        const std::vector<std::uint8_t> payload{
+            discoveryId, kProtocolType1Tag, kRfTechModePollA, 0x04,
+            sensRes[0], sensRes[1], 0x00, 0x00, notificationType
+        };
+        return Control(kMessageNotification, kRfGroup, kRfDiscover, payload);
+    }
+
     if (target.pollType == 0x23) {
         const auto raw = std::span<const std::uint8_t>(target.rawData);
         return raw.size() >= 14 && raw[0] == target.targetNumber &&
@@ -542,6 +560,20 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
         return Type1DiscoveryNotificationForTarget(discoveryId, sensRes, notificationType);
     }
     return {};
+}
+
+inline std::vector<std::uint8_t> Type1FrameActivatedNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t, 2> sensRes) {
+    if (discoveryId == 0) return {};
+    // Type-1/Jewel has SENS_RES but no NFCID1 or SEL_RES in NCI's
+    // NFC-A technology-specific activation parameters.
+    std::vector<std::uint8_t> payload{
+        discoveryId, kRfInterfaceFrame, kProtocolType1Tag,
+        kRfTechModePollA, 0x3E, 0x01,
+        0x04, sensRes[0], sensRes[1], 0x00, 0x00,
+        kRfTechModePollA, 0x00, 0x00, 0x00
+    };
+    return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
 }
 
 inline std::vector<std::uint8_t> TypeAFrameActivatedNotificationForTarget(
