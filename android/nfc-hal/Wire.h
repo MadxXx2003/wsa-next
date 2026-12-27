@@ -14,7 +14,8 @@ inline constexpr std::size_t kHeaderSize = 10;
 inline constexpr std::size_t kMaxPayload = 1024 * 1024;
 
 enum class Type : std::uint8_t {
-    Hello = 1, ReaderState = 2, ApduRequest = 3, ApduResponse = 4, Error = 5, Close = 6
+    Hello = 1, ReaderState = 2, ApduRequest = 3, ApduResponse = 4, Error = 5, Close = 6,
+    FrameRequest = 7, FrameResponse = 8
 };
 
 struct Frame {
@@ -24,7 +25,7 @@ struct Frame {
 
 inline std::vector<std::uint8_t> Encode(Type type, std::span<const std::uint8_t> payload) {
     if (static_cast<std::uint8_t>(type) < 1 ||
-        static_cast<std::uint8_t>(type) > 6 || payload.size() > kMaxPayload) return {};
+        static_cast<std::uint8_t>(type) > 8 || payload.size() > kMaxPayload) return {};
     std::vector<std::uint8_t> bytes;
     bytes.reserve(kHeaderSize + payload.size());
     bytes.insert(bytes.end(), kMagic.begin(), kMagic.end());
