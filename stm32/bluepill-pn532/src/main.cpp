@@ -75,7 +75,7 @@ void Handle(const Pn532Wire::Frame&f){
   if(enable&&count==0){const uint8_t e[]={0x02};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,f.sequence,e,1);break;}
   uint8_t nextTypes[15]{},nextFrequencies[15]{};bool valid=true;
   for(uint8_t i=0;i<count;++i){
-   const uint8_t type=f.payload[2+2*i],frequency=f.payload[3+2*i];
+   const uint8_t type=f.payload[4+2*i],frequency=f.payload[5+2*i];
    const bool known=type==0x00||type==0x01||type==0x02||type==0x03||
                     type==0x04||type==0x23||type==0x40||type==0x41||
                     type==0x42||type==0x80||type==0x81||type==0x82;
@@ -163,7 +163,8 @@ void Handle(const Pn532Wire::Frame&f){
 void PollCard(){
  Pn532Targets observed{};bool performed=false;
  if(pollTypeCount==0)return;
- if(pn532.pollAuto(observed,pollTypes,pollFrequencies,pollTypeCount,performed,1800)){
+ const uint16_t pollTimeout=pollDurationMs>1800?1800:pollDurationMs;
+ if(pn532.pollAuto(observed,pollTypes,pollFrequencies,pollTypeCount,performed,pollTimeout)){
   if(!performed)return; // This discovery period has no technology due by frequency.
   if(observed.count>0){
    missedPolls=0;
