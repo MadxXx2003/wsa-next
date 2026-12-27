@@ -472,8 +472,12 @@ NXP PN532 UM0701-02 §§7.3.10–7.3.12 confirms the correct command mapping:
   - Idle/Discovery now release the active PN532 target instead of only clearing software state.
   - If a required protocol deactivation fails, the HAL falls back to an Idle notification with RF_Link_Loss rather than claiming that the requested sleep succeeded.
   - RF_DISCOVER_SELECT activation failures are reported as CORE_GENERIC_ERROR_NTF(DISCOVERY_TARGET_ACTIVATION_FAILED), separate from the successful RF_DISCOVER_SELECT_RSP, and the controller remains in host-select state.
+- **android/nfc-hal/Nci.h and PcscNfc.cpp**
+  - Added CORE_INTERFACE_ERROR_NTF encoding with the NCI 1.0 RF_TRANSMISSION_ERROR (0xB0), RF_PROTOCOL_ERROR (0xB1), and RF_TIMEOUT_ERROR (0xB2) statuses.
+  - Invalid ISO-DEP NCI data chains now report RF_PROTOCOL_ERROR. A failed empty I-Block presence check reports RF_TIMEOUT_ERROR and leaves the interface in POLL_ACTIVE for the DH to decide what to do.
+  - Failed APDU RF exchanges no longer synthesize the APDU response 6F00. They report RF_TRANSMISSION_ERROR and do not deliver a fake response. Stale RF errors from an older activation epoch are discarded.
 - **tests/nfc/ProtocolTests.cpp**
-  - Added exact packet assertions for Idle, Sleep, Sleep_AF, and Discovery RF_DEACTIVATE_NTF payloads. Hardware-specific PN532 command execution still requires the firmware build and physical retest.
+  - Added exact packet assertions for Idle, Sleep, Sleep_AF, and Discovery RF_DEACTIVATE_NTF payloads, plus all three RF CORE_INTERFACE_ERROR_NTF statuses. Hardware-specific PN532 command execution still requires the firmware build and physical retest.
 
 ### Full-project audit findings still open
 
