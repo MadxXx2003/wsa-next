@@ -49,7 +49,14 @@ jobs:
           path: stm32/bluepill-pn532/.pio/build/bluepill_f103c8/firmware.bin
           if-no-files-found: error
 
-      - name: Upload USB-updater application\n        uses: actions/upload-artifact@v4\n        with:\n          name: bluepill-pn532-usb-app\n          path: stm32/bluepill-pn532/.pio/build/bluepill_f103c8_usb_app/firmware.bin\n          if-no-files-found: error\n\n      - name: Upload USB-updater image
+      - name: Upload USB-updater application
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluepill-pn532-usb-app
+          path: stm32/bluepill-pn532/.pio/build/bluepill_f103c8_usb_app/firmware.bin
+          if-no-files-found: error
+
+      - name: Upload USB-updater image
         uses: actions/upload-artifact@v4
         with:
           name: bluepill-pn532-usb-updater
