@@ -1563,15 +1563,45 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                        WN::Nfc::Nci::kStatusSyntaxError));
                 return;
             }
-            // The current PN532 AutoPoll transport cannot pass System Code,
-            // Request Code, or TSN to the RF poller. Reject this valid request
-            // rather than falsely acknowledging it and silently polling 0xFFFF.
-            SendNci(StatusResponse(kRfGroup, packet.opcode,
-                                   WN::Nfc::Nci::kStatusSemanticError));
-            __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                "RF_T3T_POLLING_CMD semantic error: the poll-side Frame interface is not active and parameterized PN532 Type-F polling is not wired through the bridge (system_code=0x%04X request=0x%02X tsn=0x%02X)",
+            // NCI permits this command only in RFST_POLL_ACTIVE with the
+            // poll-side Frame interface activated for PROTOCOL_T3T.
+            if (!mActivated.load() ||
+                mActiveRfInterface.load() != WN::Nfc::Nci::kRfInterfaceFrame ||
+                mActiveProtocol.load() != WN::Nfc::Nci::kProtocolType3Tag) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusSemanticError));
+                return; // NCI requires no T3T polling notification in this state.
+            }
+            SendNci(StatusResponse(kRfGroup, packet.opcode));
+            // SENSF_REQ is LEN, CMD, then the four opaque bytes supplied by DH.
+            const std::vector<std::uint8_t> sensfRequest{
+                0x06, 0x00, packet.payload[0], packet.payload[1],
+                packet.payload[2], packet.payload[3]
+            };
+            std::vector<std::uint8_t> sensfResponse;
+            const bool exchanged = ExchangeFrame(sensfRequest, sensfResponse);
+            std::vector<std::uint8_t> notificationPayload;
+            if (exchanged && (sensfResponse.size() == 18 || sensfResponse.size() == 20) &&
+                sensfResponse[0] == sensfResponse.size() && sensfResponse[1] == 0x01) {
+                notificationPayload = {
+                    WN::Nfc::Nci::kStatusOk, 0x01,
+                    static_cast<std::uint8_t>(sensfResponse.size() - 2)
+                };
+                notificationPayload.insert(notificationPayload.end(),
+                                            sensfResponse.begin() + 2,
+                                            sensfResponse.end());
+            } else {
+                // NCI RF_T3T_POLLING_NTF on no response contains only FAILED.
+                notificationPayload = {WN::Nfc::Nci::kStatusFailed};
+            }
+            SendNci(WN::Nfc::Nci::Control(
+                WN::Nfc::Nci::kMessageNotification, kRfGroup, packet.opcode,
+                notificationPayload));
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                "RF_T3T_POLLING_CMD system_code=0x%04X request=0x%02X tsn=0x%02X exchange=%u response=%zu",
                                 parameters.systemCode, parameters.requestCode,
-                                parameters.timeSlotNumber);
+                                parameters.timeSlotNumber, exchanged ? 1u : 0u,
+                                sensfResponse.size());
             return;
         }
         case kRfSetListenModeRouting: {
