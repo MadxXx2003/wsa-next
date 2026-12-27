@@ -69,7 +69,7 @@ public:
  }
  void Pump(){Frame f{};while(ReadFrame(f,2))Process(f);}
  bool Exchange(uint8_t targetNumber,const std::vector<uint8_t>& apdu,std::vector<uint8_t>& response){
-  response.clear();if(!IsOpen()||targetNumber==0||!FindTarget(targetNumber)||apdu.size()<4||apdu.size()>62)return false;
+  response.clear();if(!IsOpen()||targetNumber==0||!FindTarget(targetNumber)||(!apdu.empty()&&apdu.size()<4)||apdu.size()>62)return false;
   std::vector<uint8_t> payload;payload.reserve(apdu.size()+1);payload.push_back(targetNumber);
   payload.insert(payload.end(),apdu.begin(),apdu.end());
   const uint16_t seq=++sequence_;
@@ -79,7 +79,7 @@ public:
    Frame f{};if(!ReadFrame(f,50))continue;
    if(f.type==0x31&&f.sequence==seq){
     if(f.payload.empty()||f.payload[0]!=0)return false;
-    response.assign(f.payload.begin()+1,f.payload.end());return !response.empty();
+    response.assign(f.payload.begin()+1,f.payload.end());return true; // Empty response is valid for I_BLOCK presence checks.
    }
    Process(f);
   }
