@@ -92,7 +92,7 @@ inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
         const bool knownProtocol = entry.protocol == kProtocolUndetermined ||
             entry.protocol == kProtocolType1Tag ||
             entry.protocol == kProtocolType2Tag || entry.protocol == kProtocolType3Tag ||
-            entry.protocol == kProtocolIsoDep || entry.protocol == kProtocolNfcDep ||
+            entry.protocol == kProtocolIsoDep ||
             entry.protocol == kProtocolMifare;
         if (!knownProtocol ||
             (entry.protocol == kProtocolIsoDep && entry.interface != kRfInterfaceIsoDep) ||
