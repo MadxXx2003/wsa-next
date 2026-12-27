@@ -2498,9 +2498,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     retained = mAdvertisedTargets;
                 }
-                if (!retained.empty() && !ControlTarget(0, 0))
+                const bool hadTargets = !retained.empty() ||
+                    mActivePn532TargetNumber.load() != 0;
+                const bool released = !hadTargets || ControlTarget(0, 0);
+                if (!released)
                     __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                         "RF_DEACTIVATE while waiting for host selection: InRelease(all) failed");
+                if (released) mActivePn532TargetNumber = 0;
                 SendNci(StatusResponse(kRfGroup, packet.opcode));
                 mDiscoveryActive = false;
                 mPollingEnabled = false;
