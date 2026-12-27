@@ -655,76 +655,125 @@ void PcscNfc::PollLoop() {
                     }
                 }
 
-                const bool announced = mTargetAnnounced.load();
-                const bool isoDepReady = mCardReady.load() && mCardIsoDep.load();
-                if (discovery && isoDepReady && !announced) {
-                    std::vector<std::uint8_t> uid, ats;
-                    std::array<std::uint8_t, 2> atqa{};
-                    std::uint8_t sak = 0;
+                std::vector<WN::Nfc::Nci::NativeTarget> physicalTargets;
+                {
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    physicalTargets = mTargets;
+                }
+                std::vector<WN::Nfc::Nci::NativeTarget> isoDepTargets;
+                for (const auto& target : physicalTargets) {
+                    if (WN::Nfc::Nci::IsIsoDepTarget(target)) isoDepTargets.push_back(target);
+                }
+
+                auto sameInventory = [](const auto& left, const auto& right) {
+                    if (left.size() != right.size()) return false;
+                    for (std::size_t i = 0; i < left.size(); ++i) {
+                        const auto& a = left[i]; const auto& b = right[i];
+                        if (a.targetNumber != b.targetNumber || a.uid != b.uid ||
+                            a.atqa != b.atqa || a.sak != b.sak || a.ats != b.ats) return false;
+                    }
+                    return true;
+                };
+
+                bool announced = mTargetAnnounced.load();
+                std::vector<WN::Nfc::Nci::NativeTarget> previousInventory;
+                if (announced) {
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    previousInventory = mAdvertisedTargets;
+                }
+                if (announced && !sameInventory(previousInventory, isoDepTargets)) {
+                    const bool wasActivated = mActivated.exchange(false);
+                    const auto oldId = mActivatedTargetId.exchange(0);
+                    mActivePn532TargetNumber = 0;
+                    mTargetAnnounced = false;
+                    mTargetSleepingMask = 0;
                     {
                         std::lock_guard<std::mutex> stateLock(mStateMutex);
-                        uid = mCardUid;
-                        atqa = mCardAtqa;
-                        sak = mCardSak;
-                        ats = mCardAts;
+                        mAdvertisedTargets.clear();
                     }
+                    InvalidateApduSession();
+                    if (wasActivated) SendDeactivation(0x03, 0x02);
+                    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                        "PN532 inventory changed: old_NCI_id=%u old_count=%zu new_physical=%zu new_ISO_DEP=%zu; old activation withdrawn",
+                                        oldId, previousInventory.size(), physicalTargets.size(),
+                                        isoDepTargets.size());
+                    announced = false;
+                }
 
-                    // Only advertise metadata read from the physical PN532.
-                    // Never fabricate a UID or ATS from a contact-card ATR.
-                    if (!WN::Nfc::Nci::IsValidNfcId1Length(uid.size()) ||
-                        !WN::Nfc::Nci::IsValidAtsResponseParameters(ats) || (sak & 0x20) == 0) {
-                        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                            "Native target metadata incomplete; withholding discovery");
-                    } else if (!mTargetAnnounced.exchange(true)) {
-                        // Emit a non-P2P Type 2 Tag result first (MORE), then
-                        // the actual PN532 ISO-DEP card (LAST). Android 12's
-                        // NCI discovery state machine needs the second result
-                        // before it enters host-selection state.
-                        const bool fenceCollision =
-                            uid.size() == WN::Nfc::Nci::kFenceNfcid1.size() &&
-                            std::equal(uid.begin(), uid.end(),
-                                       WN::Nfc::Nci::kFenceNfcid1.begin());
-                        auto fenceMore =
-                            WN::Nfc::Nci::TypeADiscoveryNotificationForProtocol(
-                                WN::Nfc::Nci::kFenceDiscoveryId,
-                                WN::Nfc::Nci::kProtocolType2Tag,
-                                WN::Nfc::Nci::kFenceNfcid1,
-                                WN::Nfc::Nci::kFenceAtqa,
-                                WN::Nfc::Nci::kFenceSak,
-                                WN::Nfc::Nci::kDiscoverNtfMore);
-                        auto physicalLast =
-                            WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
-                                WN::Nfc::Nci::kPhysicalDiscoveryId, uid, atqa, sak,
-                                WN::Nfc::Nci::kDiscoverNtfLast);
-                        if (!fenceCollision && !fenceMore.empty() &&
-                            !physicalLast.empty()) {
-                            SendNci(std::move(fenceMore));
-                            SendNci(std::move(physicalLast));
-                            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                                "Announced NFC-A Type-2 fence id=%u (MORE), then live PN532 ISO-DEP id=%u UID=%s ATS=%zu (LAST)",
-                                                WN::Nfc::Nci::kFenceDiscoveryId,
-                                                WN::Nfc::Nci::kPhysicalDiscoveryId,
-                                                FormatBytes(uid).c_str(), ats.size());
+                if (discovery && !isoDepTargets.empty() && !announced &&
+                    !mTargetAnnounced.exchange(true)) {
+                    bool encodingOk = true;
+                    if (isoDepTargets.size() == 1) {
+                        const auto& target = isoDepTargets.front();
+                        const auto activation = WN::Nfc::Nci::TypeAActivatedNotificationForTarget(
+                            0x01, target.uid, target.atqa, target.sak, target.ats);
+                        if (activation.empty()) {
+                            encodingOk = false;
                         } else {
-                            mTargetAnnounced = false;
-                            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
-                                                "Could not encode Type-2/ISO-DEP discovery batch or fence UID collided with physical card");
+                            {
+                                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                                mAdvertisedTargets = isoDepTargets;
+                            }
+                            InvalidateApduSession();
+                            mActivatedTargetId = 0x01;
+                            mActivePn532TargetNumber = target.targetNumber;
+                            mActivated = true;
+                            SendNci(activation);
+                            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                                "NCI discovery: PN532 reported 1 supported ISO-DEP endpoint; auto-activated directly (no RF_DISCOVER_NTF) NCI_id=1 Tg=%u UID=%s ATQA=%02X%02X SAK=%02X ATS=%zu",
+                                                target.targetNumber, FormatBytes(target.uid).c_str(),
+                                                target.atqa[0], target.atqa[1], target.sak,
+                                                target.ats.size());
+                        }
+                    } else {
+                        for (std::size_t i = 0; i < isoDepTargets.size(); ++i) {
+                            const auto& target = isoDepTargets[i];
+                            const std::uint8_t discoveryId = static_cast<std::uint8_t>(i + 1);
+                            const std::uint8_t notificationType =
+                                (i + 1 == isoDepTargets.size())
+                                    ? WN::Nfc::Nci::kDiscoverNtfLast
+                                    : WN::Nfc::Nci::kDiscoverNtfMore;
+                            auto notification = WN::Nfc::Nci::TypeADiscoveryNotificationForTarget(
+                                discoveryId, target.uid, target.atqa, target.sak, notificationType);
+                            if (notification.empty()) {
+                                encodingOk = false;
+                                break;
+                            }
+                            SendNci(std::move(notification));
+                            __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                                "NCI discovery result %zu/%zu: NCI_id=%u PN532_Tg=%u protocol=ISO-DEP notification=%s UID=%s ATS=%zu",
+                                                i + 1, isoDepTargets.size(), discoveryId,
+                                                target.targetNumber,
+                                                notificationType == WN::Nfc::Nci::kDiscoverNtfMore ? "MORE" : "LAST",
+                                                FormatBytes(target.uid).c_str(), target.ats.size());
+                        }
+                        if (encodingOk) {
+                            std::lock_guard<std::mutex> stateLock(mStateMutex);
+                            mAdvertisedTargets = isoDepTargets;
                         }
                     }
-                } else if (discovery && !isoDepReady) {
-                    const bool wasAnnounced = mTargetAnnounced.exchange(false);
-                    const bool wasActivated = mActivated.exchange(false);
-                    mTargetSleepingMask = 0;
-            mUnsupportedSelectionPending = false;
-            mSelectionFallbackWindow = false;
-                    mActivatedTargetId = 0;
-                    if (wasAnnounced && wasActivated) {
-                        // Link loss returns the RF state machine to discovery,
-                        // not IDLE, so a replacement target can be found.
-                        SendDeactivation(0x03, 0x02);
+                    if (!encodingOk) {
+                        mTargetAnnounced = false;
+                        mActivated = false;
+                        mActivatedTargetId = 0;
+                        mActivePn532TargetNumber = 0;
+                        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                                            "NCI discovery withheld: failed to encode actual PN532 inventory");
                     }
-                }
-            }
+                } else if (discovery && isoDepTargets.empty() && mTargetAnnounced.exchange(false)) {
+                    const bool wasActivated = mActivated.exchange(false);
+                    mActivatedTargetId = 0;
+                    mActivePn532TargetNumber = 0;
+                    mTargetSleepingMask = 0;
+                    {
+                        std::lock_guard<std::mutex> stateLock(mStateMutex);
+                        mAdvertisedTargets.clear();
+                    }
+                    InvalidateApduSession();
+                    if (wasActivated) SendDeactivation(0x03, 0x02);
+                    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                        "PN532 inventory has no supported ISO-DEP endpoints; no NCI discovery result emitted");
+                }            }
             nextReaderPoll = Clock::now() +
                 (discovery ? std::chrono::milliseconds(350) : std::chrono::seconds(1));
         } else if (!bridgeConnected && mTargetAnnounced.exchange(false)) {
