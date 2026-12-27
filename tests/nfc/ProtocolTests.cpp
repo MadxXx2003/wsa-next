@@ -497,6 +497,59 @@ void NciFelicaPollRateConfiguration() {
     CHECK(BuildPn532PollProfile(pollF, 0x00).empty());
 }
 
+void NciNfcDepDiscoveryAndActivation() {
+    using namespace WN::Nfc::Nci;
+    NativeTarget typeA{};
+    typeA.targetNumber = 1;
+    typeA.pollType = 0x40;
+    typeA.uid = {0x04, 0x11, 0x22, 0x33};
+    typeA.atqa = {0x04, 0x00};
+    typeA.sak = 0x40;
+    typeA.rawData = {0x01, 0x04, 0x00, 0x40, 0x04, 0x04, 0x11, 0x22, 0x33};
+    CHECK(IsNfcDepTarget(typeA));
+    const auto discoveredA = Pn532DiscoveryNotificationForTarget(
+        typeA, 1, kDiscoverNtfLast);
+    const auto expectedA = TypeADiscoveryNotificationForProtocol(
+        1, kProtocolNfcDep, typeA.uid, typeA.atqa, typeA.sak, kDiscoverNtfLast);
+    CHECK(discoveredA == expectedA);
+
+    const std::vector<std::uint8_t> atrResponse{
+        0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,
+        0x00,0x00,0x01,0x00,0x00
+    };
+    const std::vector<std::uint8_t> techParamsA{
+        0x04,0x00,0x04,0x04,0x11,0x22,0x33,0x01,0x40
+    };
+    const auto activatedA = NfcDepActivatedNotificationForTarget(
+        1, kRfTechModePollA, 0, techParamsA, atrResponse);
+    CHECK(!activatedA.empty());
+    CHECK(activatedA[0] == 0x61 && activatedA[1] == 0x05);
+    CHECK(activatedA[4] == kRfInterfaceNfcDep);
+    CHECK(activatedA[5] == kProtocolNfcDep);
+    CHECK(activatedA[6] == kRfTechModePollA);
+    CHECK(activatedA[7] == kMaxDataPacketPayload);
+    CHECK(activatedA[13] == kRfTechModePollA);
+    CHECK(activatedA[17] == atrResponse.size());
+    CHECK(std::equal(atrResponse.begin(), atrResponse.end(), activatedA.begin() + 18));
+
+    NativeTarget typeF{};
+    typeF.targetNumber = 1;
+    typeF.pollType = 0x41;
+    typeF.rawData = {
+        0x01,0x12,0x01,
+        0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,
+        0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17
+    };
+    CHECK(IsNfcDepTarget(typeF));
+    const auto discoveredF = Pn532DiscoveryNotificationForTarget(
+        typeF, 2, kDiscoverNtfLast);
+    CHECK(!discoveredF.empty());
+    CHECK(discoveredF[4] == kProtocolNfcDep);
+    CHECK(discoveredF[5] == kRfTechModePollF);
+    typeF.rawData.pop_back();
+    CHECK(!IsNfcDepTarget(typeF));
+}
+
 void NciType3FelicaFrameActivation() {
     using namespace WN::Nfc::Nci;
     NativeTarget target{};
@@ -930,6 +983,7 @@ int main() {
     NciType2FrameActivation();
     NciType1JewelFrameActivation();
     NciType3FelicaFrameActivation();
+    NciNfcDepDiscoveryAndActivation();
     NciTypeBFrameParameters();
     NciCoreInitCapabilities();
     NciFelicaPollRateConfiguration();
