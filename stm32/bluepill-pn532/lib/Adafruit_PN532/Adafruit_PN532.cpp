@@ -666,7 +666,8 @@ bool Adafruit_PN532::readDetectedPassiveTargetID(uint8_t *uid,
 /**************************************************************************/
 bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
                                     uint8_t *response,
-                                    uint8_t *responseLength) {
+                                    uint8_t *responseLength,
+                                    uint8_t targetNumber) {
   if (sendLength > PN532_PACKBUFFSIZ - 2) {
 #ifdef PN532DEBUG
     PN532DEBUGPRINT.println(F("APDU length too long for packet buffer"));
