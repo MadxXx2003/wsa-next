@@ -129,6 +129,8 @@ private:
         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
         {0x01, {0x01}},       // CON_DEVICE_LIMIT: one native target (read-only)
         {0x08, {0x00}},       // PA_BAIL_OUT: NCI 1.0 default
+        {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
+        {0x19, {0x00}},       // PF_RC_CODE: default SENSF_REQ request code
     };
     std::atomic_bool mActivated{false};
     std::atomic<std::uint64_t> mActivationEpoch{0};
