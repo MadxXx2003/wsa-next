@@ -466,6 +466,7 @@ NXP PN532 UM0701-02 §§7.3.10–7.3.12 confirms the correct command mapping:
   - Forward Tg and operation without translating a PN532 status into success. The existing wire message identifiers are retained for compatibility with the current v2 bridge framing; the payload contract is now two bytes.
 - **android/nfc-hal/PcscNfc.cpp/.h**
   - Added a generic target-control bridge operation.
+  - Implemented RF_DEACTIVATE_CMD in RFST_W4_HOST_SELECT: the deactivation type is ignored, discovery stops, retained PN532 targets are released, and only RF_DEACTIVATE_RSP is sent (no RF_DEACTIVATE_NTF), matching NCI 1.0 §5.2.4.
   - SLEEP is accepted for the Poll ISO-DEP interface; SLEEP_AF is accepted for Poll NFC-DEP; incompatible interface/type combinations are rejected without an NTF, as NCI requires.
   - Successful Sleep/Sleep_AF keeps the advertised discovery collection and marks the NCI discovery ID as sleeping. A later host selection issues PN532 InSelect before RF_INTF_ACTIVATED_NTF.
   - Idle/Discovery now release the active PN532 target instead of only clearing software state.
