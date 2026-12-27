@@ -664,6 +664,13 @@ void Pn532AutoPollTechnologyDiscovery() {
 
     target = {};
     target.targetNumber = 1;
+    target.pollType = 0x40; // Passive NFC-DEP on NFC-A is not yet activated.
+    target.rawData = {1, 0x00, 0x04, 0x40, 4, 0x11, 0x22, 0x33, 0x44};
+    CHECK(Pn532DiscoveryNotificationForTarget(
+        target, 1, kDiscoverNtfLast).empty());
+
+    target = {};
+    target.targetNumber = 1;
     target.pollType = 0x23;
     target.rawData = {1, 0x50, 0x12, 0x34, 0x56, 0x78,
                       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 1, 0x00};
