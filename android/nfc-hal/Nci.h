@@ -100,6 +100,74 @@ inline std::uint8_t GetRfInterfaceForProtocol(
     return kRfInterfaceFrame;
 }
 
+struct RfDiscoveryConfiguration {
+    std::uint8_t technologyMode = 0;
+    std::uint8_t frequency = 1;
+};
+
+inline constexpr std::uint8_t kRfTechModePollActive = 0x05;
+
+// NCI 1.0 RF_DISCOVER_CMD uses (technology/mode, discovery frequency)
+// pairs. This PN532 implementation currently supports passive A/B/F polling;
+// listen and active-P2P modes are rejected rather than silently approximated.
+inline bool ParseRfDiscoveryConfigurations(
+    std::span<const std::uint8_t> payload,
+    std::vector<RfDiscoveryConfiguration>& configurations) {
+    configurations.clear();
+    if (payload.empty()) return false;
+    const std::size_t count = payload[0];
+    if (count > 16 || payload.size() != 1 + count * 2) return false;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto mode = payload[1 + i * 2];
+        const auto frequency = payload[2 + i * 2];
+        if (mode > kRfTechModePollF || frequency < 0x01 || frequency > 0x0A)
+            return false;
+        if (mode != kRfTechModePollA && mode != kRfTechModePollB &&
+            mode != kRfTechModePollF)
+            return false;
+        for (const auto& previous : configurations)
+            if (previous.technologyMode == mode) return false;
+        configurations.push_back({mode, frequency});
+    }
+    return true;
+}
+
+// Convert NCI passive technology requests into PN532 InAutoPoll type bytes.
+// Type-specific and generic poll records remain distinguishable in the returned
+// inventory; no technology is inferred from a synthetic UID or protocol label.
+inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
+    std::span<const RfDiscoveryConfiguration> configurations) {
+    std::vector<std::pair<std::uint8_t, std::uint8_t>> profile;
+    auto append = [&profile](std::uint8_t type, std::uint8_t frequency) {
+        for (auto& item : profile) {
+            if (item.first == type) {
+                item.second = std::min(item.second, frequency);
+                return;
+            }
+        }
+        profile.emplace_back(type, frequency);
+    };
+    for (const auto& config : configurations) {
+        switch (config.technologyMode) {
+        case kRfTechModePollA:
+            append(0x00, config.frequency); // Generic passive 106 kbps A.
+            append(0x04, config.frequency); // Innovision Jewel / Type 1.
+            break;
+        case kRfTechModePollB:
+            append(0x03, config.frequency); // Generic passive 106 kbps B.
+            append(0x23, config.frequency); // ISO14443-4B.
+            break;
+        case kRfTechModePollF:
+            append(0x01, config.frequency); // FeliCa 212 kbps / passive DEP.
+            append(0x02, config.frequency); // FeliCa 424 kbps / passive DEP.
+            break;
+        default:
+            break; // Parser rejects unsupported modes.
+        }
+    }
+    return profile;
+}
+
 struct T3tPollingParameters {
     std::uint16_t systemCode = 0xFFFF;
     std::uint8_t requestCode = 0x00;
