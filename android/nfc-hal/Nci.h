@@ -43,6 +43,7 @@ inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
 inline constexpr std::uint8_t kRfIntfActivated = 0x05;
 inline constexpr std::uint8_t kRfDeactivate = 0x06;
 inline constexpr std::uint8_t kRfT3tPolling = 0x08;
+inline constexpr std::uint8_t kProtocolUndetermined = 0x00;
 inline constexpr std::uint8_t kProtocolType1Tag = 0x01;
 inline constexpr std::uint8_t kProtocolType2Tag = 0x02;
 inline constexpr std::uint8_t kProtocolType3Tag = 0x03;
@@ -88,7 +89,8 @@ inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
             (entry.interface != kRfInterfaceFrame &&
              entry.interface != kRfInterfaceIsoDep))
             return false; // Interface must have been advertised in CORE_INIT_RSP.
-        const bool knownProtocol = entry.protocol == kProtocolType1Tag ||
+        const bool knownProtocol = entry.protocol == kProtocolUndetermined ||
+            entry.protocol == kProtocolType1Tag ||
             entry.protocol == kProtocolType2Tag || entry.protocol == kProtocolType3Tag ||
             entry.protocol == kProtocolIsoDep || entry.protocol == kProtocolNfcDep ||
             entry.protocol == kProtocolMifare;
@@ -390,6 +392,13 @@ inline bool IsValidAtsResponseParameters(
     return offset <= atsResponseParameters.size();
 }
 
+inline bool IsTypeBFrameTarget(const NativeTarget& target) noexcept {
+    const auto raw = std::span<const std::uint8_t>(target.rawData);
+    return target.pollType == 0x03 && target.targetNumber >= 1 &&
+           target.targetNumber <= 2 && raw.size() == 13 &&
+           raw[0] == target.targetNumber;
+}
+
 inline bool IsType3FrameTarget(const NativeTarget& target) noexcept {
     const auto raw = std::span<const std::uint8_t>(target.rawData);
     return (target.pollType == 0x11 || target.pollType == 0x12) &&
@@ -429,6 +438,13 @@ inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.pollType == 0x20) {
         return IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0;
     }
+    if (target.pollType == 0x03) {
+        if (!IsTypeBFrameTarget(target)) return {};
+        return TypeBDiscoveryNotificationForTarget(
+            discoveryId, raw.subspan(1, 12), notificationType,
+            kProtocolUndetermined);
+    }
+
     if (target.pollType == 0x23) {
         const auto raw = std::span<const std::uint8_t>(target.rawData);
         return raw.size() >= 14 && raw[0] == target.targetNumber &&
@@ -490,11 +506,13 @@ inline std::vector<std::uint8_t> Type1DiscoveryNotificationForTarget(
 
 inline std::vector<std::uint8_t> TypeBDiscoveryNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> sensbResponse,
-    std::uint8_t notificationType) {
+    std::uint8_t notificationType,
+    std::uint8_t protocol = kProtocolIsoDep) {
     if (discoveryId == 0 || sensbResponse.size() != 12 ||
+        (protocol != kProtocolIsoDep && protocol != kProtocolUndetermined) ||
         notificationType > kDiscoverNtfMore) return {};
     std::vector<std::uint8_t> payload{
-        discoveryId, kProtocolIsoDep, kRfTechModePollB,
+        discoveryId, protocol, kRfTechModePollB,
         static_cast<std::uint8_t>(1 + sensbResponse.size()),
         static_cast<std::uint8_t>(sensbResponse.size())
     };
@@ -571,6 +589,21 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     // NFC-DEP targets are retained by the inventory parser, but this branch
     // does not advertise them until the NFC-DEP RF interface/data path exists.
     return {};
+}
+
+inline std::vector<std::uint8_t> TypeBFrameActivatedNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> sensbResponse) {
+    if (discoveryId == 0 || sensbResponse.size() != 12) return {};
+    std::vector<std::uint8_t> payload{
+        discoveryId, kRfInterfaceFrame, kProtocolUndetermined,
+        kRfTechModePollB, 0x3E, 0x01, 0x0D, 0x0C
+    };
+    payload.insert(payload.end(), sensbResponse.begin(), sensbResponse.end());
+    payload.push_back(kRfTechModePollB);
+    payload.push_back(0x00); // TX 106 kbit/s.
+    payload.push_back(0x00); // RX 106 kbit/s.
+    payload.push_back(0x00); // No Frame-interface activation parameters.
+    return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
 }
 
 inline std::vector<std::uint8_t> Type3FrameActivatedNotificationForTarget(
