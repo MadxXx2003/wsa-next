@@ -10,13 +10,15 @@ Close the Python monitor first (only one process can own COM10), then start:
 nfc-pcsc-bridge.exe --pn532 COM10
 ```
 
-The bridge opens the Blue Pill USB CDC port at 115200 baud, performs the PN32 HELLO handshake, and continues using the existing WSNF socket protocol toward Android. Keep the existing ADB reverse mapping:
+If ADB is not on `PATH`, provide its executable explicitly:
 
 ```powershell
-./adb reverse localabstract:nfc-pcsc tcp:37373
+nfc-pcsc-bridge.exe --pn532 COM10 --adb .\\platform-tools\\adb.exe
 ```
 
-Without `--pn532 COMx`, the bridge retains its PC/SC behavior.
+Use `--serial DEVICE_ID` if more than one Android device is attached. The bridge opens the Blue Pill USB CDC port at 115200 baud, performs the PN532 HELLO handshake, and supervises ADB root availability, `adb reverse localabstract:nfc-pcsc tcp:37373`, and Android NFC service startup/recovery. A separate manual `adb reverse` command is no longer required. Keep the diagnostic monitor closed while the bridge owns COM10.
+
+Without `--pn532 COMx`, the bridge retains its PC/SC reader backend.
 
 ## Current PN532 path
 
