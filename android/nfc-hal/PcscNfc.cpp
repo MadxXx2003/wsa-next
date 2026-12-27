@@ -1588,23 +1588,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             };
             std::vector<std::uint8_t> sensfResponse;
             const bool exchanged = ExchangeFrame(sensfRequest, sensfResponse);
-            std::vector<std::uint8_t> notificationPayload;
-            if (exchanged && (sensfResponse.size() == 18 || sensfResponse.size() == 20) &&
-                sensfResponse[0] == sensfResponse.size() && sensfResponse[1] == 0x01) {
-                notificationPayload = {
-                    WN::Nfc::Nci::kStatusOk, 0x01,
-                    static_cast<std::uint8_t>(sensfResponse.size() - 2)
-                };
-                notificationPayload.insert(notificationPayload.end(),
-                                            sensfResponse.begin() + 2,
-                                            sensfResponse.end());
-            } else {
-                // NCI RF_T3T_POLLING_NTF on no response contains only FAILED.
-                notificationPayload = {WN::Nfc::Nci::kStatusFailed};
-            }
-            SendNci(WN::Nfc::Nci::Control(
-                WN::Nfc::Nci::kMessageNotification, kRfGroup, packet.opcode,
-                notificationPayload));
+            const std::span<const std::uint8_t> responseBytes(
+                exchanged ? sensfResponse.data() : nullptr,
+                exchanged ? sensfResponse.size() : 0);
+            SendNci(WN::Nfc::Nci::T3tPollingNotification(responseBytes));
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                 "RF_T3T_POLLING_CMD system_code=0x%04X request=0x%02X tsn=0x%02X exchange=%u response=%zu",
                                 parameters.systemCode, parameters.requestCode,
