@@ -552,10 +552,12 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     }
 
     if (target.pollType == 0x03) {
-        if (!IsTypeBFrameTarget(target)) return {};
+        if (raw.size() < 14 || raw[0] != target.targetNumber ||
+            raw.size() != 14u + raw[13]) return {};
+        const std::uint8_t protocol = raw[13] > 0
+            ? kProtocolIsoDep : kProtocolUndetermined;
         return TypeBDiscoveryNotificationForTarget(
-            discoveryId, raw.subspan(1, 12), notificationType,
-            kProtocolUndetermined);
+            discoveryId, raw.subspan(1, 12), notificationType, protocol);
     }
 
     if (target.pollType == 0x23) {
