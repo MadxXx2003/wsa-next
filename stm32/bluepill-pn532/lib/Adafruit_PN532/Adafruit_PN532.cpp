@@ -75,7 +75,7 @@ byte pn532response_firmwarevers[] = {
 #define PN532DEBUGPRINT Serial ///< Fixed name for debug Serial instance
 // #define PN532DEBUGPRINT SerialUSB ///< Fixed name for debug Serial instance
 
-#define PN532_PACKBUFFSIZ 128                ///< Packet buffer size in bytes
+#define PN532_PACKBUFFSIZ 255                ///< Packet buffer size in bytes
 byte pn532_packetbuffer[PN532_PACKBUFFSIZ]; ///< Packet buffer used in various
                                             ///< transactions
 
@@ -668,7 +668,7 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
                                     uint8_t *response,
                                     uint8_t *responseLength,
                                     uint8_t targetNumber) {
-  if (sendLength > PN532_PACKBUFFSIZ - 2) {
+  if (sendLength > PN532_PACKBUFFSIZ - 2 || sendLength > 252) {
 #ifdef PN532DEBUG
     PN532DEBUGPRINT.println(F("APDU length too long for packet buffer"));
 #endif
@@ -728,7 +728,7 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
       }
 
       if (length > *responseLength) {
-        length = *responseLength; // silent truncation...
+        return false; // Never report a successful, silently truncated RF response.
       }
 
       for (i = 0; i < length; ++i) {
@@ -746,6 +746,85 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
     PN532DEBUGPRINT.println(F("Preamble missing"));
     return false;
   }
+}
+
+/**************************************************************************/
+/*!
+    @brief   Activate a passive NFC-DEP target and return the real ATR_RES.
+    @param   baudRate 0=106, 1=212, 2=424 kbps.
+    @param   passiveInitiatorData Optional 4-byte NFCID1 or 5-byte SENSF_REQ payload.
+    @param   generalBytes Optional ATR_REQ general bytes (Gi).
+*/
+/**************************************************************************/
+bool Adafruit_PN532::inJumpForDEP(uint8_t baudRate,
+                                  const uint8_t *passiveInitiatorData,
+                                  uint8_t passiveDataLength,
+                                  const uint8_t *generalBytes,
+                                  uint8_t generalBytesLength,
+                                  uint8_t *atrResponse,
+                                  uint8_t *atrResponseLength,
+                                  uint16_t timeout) {
+  if (baudRate > 2 || !atrResponse || !atrResponseLength ||
+      (passiveDataLength != 0 && passiveDataLength != 4 && passiveDataLength != 5) ||
+      (passiveDataLength != 0 && !passiveInitiatorData) ||
+      (generalBytesLength != 0 && !generalBytes) ||
+      generalBytesLength > 48) return false;
+
+  uint8_t command[4 + 5 + 48]{};
+  uint8_t commandLength = 4;
+  uint8_t next = 0;
+  command[0] = 0x56; // InJumpForDEP
+  command[1] = 0x00; // Passive communication mode
+  command[2] = baudRate;
+  if (passiveDataLength != 0) {
+    next |= 0x01;
+    for (uint8_t i = 0; i < passiveDataLength; ++i)
+      command[commandLength++] = passiveInitiatorData[i];
+  }
+  if (generalBytesLength != 0) {
+    next |= 0x04;
+    for (uint8_t i = 0; i < generalBytesLength; ++i)
+      command[commandLength++] = generalBytes[i];
+  }
+  command[3] = next;
+
+  if (!sendCommandCheckAck(command, commandLength, timeout) ||
+      !waitready(timeout)) return false;
+  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
+
+  // PN532 response: D5 57 Status Tg ATR_RES..., where ATR_RES starts at
+  // NFCID3t and excludes the ATR_RES LEN/CMD bytes.
+  const uint8_t frameLength = pn532_packetbuffer[3];
+  if (pn532_packetbuffer[0] != 0x00 || pn532_packetbuffer[1] != 0x00 ||
+      pn532_packetbuffer[2] != 0xFF || frameLength < 19 ||
+      pn532_packetbuffer[4] != static_cast<uint8_t>(~frameLength + 1) ||
+      pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+      pn532_packetbuffer[6] != 0x57 || pn532_packetbuffer[7] != 0x00 ||
+      pn532_packetbuffer[8] != 0x01) return false;
+
+  const uint8_t atrLength = static_cast<uint8_t>(frameLength - 4);
+  if (atrLength > *atrResponseLength) return false;
+  for (uint8_t i = 0; i < atrLength; ++i)
+    atrResponse[i] = pn532_packetbuffer[9 + i];
+  *atrResponseLength = atrLength;
+  return true;
+}
+
+/**************************************************************************/
+/*!
+    @brief   Release a previously activated NFC-DEP target with RLS_REQ.
+*/
+/**************************************************************************/
+bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout) {
+  if (targetNumber == 0) return false;
+  pn532_packetbuffer[0] = 0x52; // InRelease
+  pn532_packetbuffer[1] = targetNumber;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout) ||
+      !waitready(timeout)) return false;
+  readdata(pn532_packetbuffer, 9);
+  return pn532_packetbuffer[5] == PN532_PN532TOHOST &&
+         pn532_packetbuffer[6] == 0x53 &&
+         pn532_packetbuffer[7] == 0x00;
 }
 
 /**************************************************************************/
@@ -1661,8 +1740,30 @@ void Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
       buff[i] = rbuff[i + 1];
     }
   } else if (ser_dev) {
-    // Serial read
-    ser_dev->readBytes(buff, n);
+    // Serial responses are length-prefixed. Read only the actual PN532 frame
+    // instead of waiting for the entire maximum buffer on every short reply.
+    if (n < 4) {
+      ser_dev->readBytes(buff, n);
+      return;
+    }
+    const size_t prefixRead = ser_dev->readBytes(buff, 4);
+    if (prefixRead != 4 || buff[0] != PN532_PREAMBLE ||
+        buff[1] != PN532_STARTCODE1 || buff[2] != PN532_STARTCODE2) {
+      return;
+    }
+    const size_t frameLength = static_cast<size_t>(buff[3]) + 7;
+    if (frameLength < 4) return;
+    const size_t copyLength = frameLength < n ? frameLength : n;
+    const size_t remaining = copyLength - 4;
+    if (remaining != 0) ser_dev->readBytes(buff + 4, remaining);
+    size_t drain = frameLength - copyLength;
+    uint8_t scratch[16];
+    while (drain != 0) {
+      const size_t chunk = drain < sizeof(scratch) ? drain : sizeof(scratch);
+      const size_t received = ser_dev->readBytes(scratch, chunk);
+      if (received == 0) break;
+      drain -= received;
+    }
   }
 #ifdef PN532DEBUG
   PN532DEBUGPRINT.print(F("Reading: "));
