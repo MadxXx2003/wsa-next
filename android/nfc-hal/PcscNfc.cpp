@@ -1466,6 +1466,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     return;
                 }
 
+                const bool invalidTotalDuration = id == 0x00 && length == 2 &&
+                    packet.payload[offset] == 0x00 && packet.payload[offset + 1] == 0x00;
                 const bool invalidFRate = id == 0x18 &&
                     (length != 1 || (packet.payload[offset] != 0x01 &&
                                      packet.payload[offset] != 0x02));
@@ -1480,7 +1482,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     invalid = found == mConfigParameters.end() || id == 0x01 ||
                         (found != mConfigParameters.end() &&
                          length != found->second.size()) ||
-                        invalidFRate || unsupportedFRequestCode;
+                        invalidTotalDuration || invalidFRate || unsupportedFRequestCode;
                     if (!invalid) {
                         found->second.assign(
                             packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
@@ -1849,6 +1851,23 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             const auto pollProfile =
                 WN::Nfc::Nci::BuildPn532PollProfile(configurations, fBitRate);
+            std::uint16_t totalDurationMs = 1000;
+            {
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                const auto configured = mConfigParameters.find(0x00);
+                if (configured != mConfigParameters.end() && configured->second.size() == 2) {
+                    totalDurationMs = static_cast<std::uint16_t>(configured->second[0]) |
+                        static_cast<std::uint16_t>(configured->second[1] << 8);
+                }
+            }
+            // PN532 InAutoPoll uses a 150 ms inter-type period. Ensure the
+            // configured NCI discovery period can actually visit each type.
+            if (!pollProfile.empty() &&
+                totalDurationMs < pollProfile.size() * 150u) {
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusInvalidParam));
+                return;
+            }
             std::size_t knownTargets = 0;
             {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
