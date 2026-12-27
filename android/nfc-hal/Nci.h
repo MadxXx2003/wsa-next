@@ -432,6 +432,20 @@ inline bool IsType2FrameTarget(const NativeTarget& target) noexcept {
     return std::equal(target.uid.begin(), target.uid.end(), raw.begin() + 5);
 }
 
+inline bool IsMifareFrameTarget(const NativeTarget& target) noexcept {
+    // MIFARE Classic/Plus-family Type-A targets use the PN532 0x10 record.
+    // Keep ISO-DEP (SAK bit 0x20) and NFC-DEP (SAK bit 0x40) on separate paths.
+    const auto raw = std::span<const std::uint8_t>(target.rawData);
+    return target.pollType == 0x10 && target.sak != 0x00 &&
+           (target.sak & 0x60) == 0 &&
+           IsValidNfcId1Length(target.uid.size()) &&
+           target.targetNumber >= 1 && target.targetNumber <= 2 &&
+           raw.size() == 5 + target.uid.size() &&
+           raw[0] == target.targetNumber && raw[3] == target.sak &&
+           raw[4] == target.uid.size() &&
+           std::equal(target.uid.begin(), target.uid.end(), raw.begin() + 5);
+}
+
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.targetNumber != 1 && target.targetNumber != 2) return false;
     if (target.pollType == 0x20) {
@@ -653,28 +667,39 @@ inline std::vector<std::uint8_t> Type1FrameActivatedNotificationForTarget(
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
 }
 
-inline std::vector<std::uint8_t> TypeAFrameActivatedNotificationForTarget(
-    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+inline std::vector<std::uint8_t> TypeAFrameActivatedNotificationForProtocol(
+    std::uint8_t discoveryId, std::uint8_t protocol,
+    std::span<const std::uint8_t> nfcid1,
     std::span<const std::uint8_t, 2> atqa, std::uint8_t sak) {
-    if (discoveryId == 0 || !IsValidNfcId1Length(nfcid1.size()) || sak != 0x00)
+    if (discoveryId == 0 || !IsValidNfcId1Length(nfcid1.size()) ||
+        (protocol != kProtocolType2Tag && protocol != kProtocolMifare) ||
+        (protocol == kProtocolType2Tag && sak != 0x00) ||
+        (protocol == kProtocolMifare && (sak == 0x00 || (sak & 0x60) != 0)))
         return {};
     // NCI 1.0 Frame activation has no Activation Parameters. The DH performs
-    // the Type-2 protocol activation itself over subsequent NCI DATA messages.
+    // the Type-2 or MIFARE command exchange itself over subsequent DATA messages.
     const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
     std::vector<std::uint8_t> payload{
-        discoveryId, kRfInterfaceFrame, kProtocolType2Tag,
-        kRfTechModePollA, 0x3E, 0x01, // PN532 bridge carries up to 62 raw frame bytes.
+        discoveryId, kRfInterfaceFrame, protocol,
+        kRfTechModePollA, 0x3E, 0x01,
         techParamsLength,
         atqa[0], atqa[1], static_cast<std::uint8_t>(nfcid1.size())
     };
     payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
     payload.push_back(0x01);
     payload.push_back(sak);
-    payload.push_back(kRfTechModePollA); // Data-exchange RF technology/mode.
-    payload.push_back(0x00);              // TX 106 kbit/s.
-    payload.push_back(0x00);              // RX 106 kbit/s.
-    payload.push_back(0x00);              // No Frame-interface activation parameters.
+    payload.push_back(kRfTechModePollA);
+    payload.push_back(0x00);
+    payload.push_back(0x00);
+    payload.push_back(0x00);
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
+}
+
+inline std::vector<std::uint8_t> TypeAFrameActivatedNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+    std::span<const std::uint8_t, 2> atqa, std::uint8_t sak) {
+    return TypeAFrameActivatedNotificationForProtocol(
+        discoveryId, kProtocolType2Tag, nfcid1, atqa, sak);
 }
 
 inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
