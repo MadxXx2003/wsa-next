@@ -789,6 +789,7 @@ void NciDiscoveryPackets() {
     CHECK(IsPollDeactivationSupported(0x01, kProtocolIsoDep, kRfInterfaceIsoDep));
     CHECK(IsPollDeactivationSupported(0x01, kProtocolType2Tag, kRfInterfaceFrame));
     CHECK(IsPollDeactivationSupported(0x01, kProtocolType3Tag, kRfInterfaceFrame));
+    CHECK(IsPollDeactivationSupported(0x01, kProtocolUndetermined, kRfInterfaceFrame));
     CHECK(IsPollDeactivationSupported(0x02, kProtocolNfcDep, kRfInterfaceNfcDep));
     CHECK(!IsPollDeactivationSupported(0x02, kProtocolIsoDep, kRfInterfaceIsoDep));
     CHECK(!IsPollDeactivationSupported(0x01, kProtocolType1Tag, kRfInterfaceFrame));
