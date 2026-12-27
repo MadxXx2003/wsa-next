@@ -92,7 +92,10 @@ public:
  bool ExchangeFrame(uint8_t targetNumber,const std::vector<uint8_t>& rfFrame,std::vector<uint8_t>& response){
   response.clear();
   const auto* target=FindTarget(targetNumber);
-  if(!IsOpen()||!target||targetNumber==0||target->pollType!=0x10||target->sak!=0x00||
+  const bool type1=target&&target->pollType==0x04&&target->rawData.size()==9&&
+                   target->rawData[0]==targetNumber;
+  const bool type2=target&&target->pollType==0x10&&target->sak==0x00;
+  if(!IsOpen()||!target||targetNumber==0||(!type1&&!type2)||
      rfFrame.empty()||rfFrame.size()>62)return false;
   std::vector<uint8_t> payload;payload.reserve(rfFrame.size()+1);payload.push_back(targetNumber);
   payload.insert(payload.end(),rfFrame.begin(),rfFrame.end());
