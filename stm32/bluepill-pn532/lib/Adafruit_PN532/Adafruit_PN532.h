@@ -172,7 +172,7 @@ public:
                     uint8_t passiveDataLength, const uint8_t *generalBytes,
                     uint8_t generalBytesLength, uint8_t *atrResponse,
                     uint8_t *atrResponseLength, uint16_t timeout = 1800);
-  bool inDeselect(uint8_t targetNumber = 1, uint16_t timeout = 1000);
+  bool inDeselect(uint8_t targetNumber = 1, uint16_t timeout = 1000, uint8_t* failureCode = nullptr);
   bool inSelect(uint8_t targetNumber = 1, uint16_t timeout = 1000);
   bool inRelease(uint8_t targetNumber = 1, uint16_t timeout = 1000);
   bool inListPassiveTarget(uint16_t timeout = 500);
