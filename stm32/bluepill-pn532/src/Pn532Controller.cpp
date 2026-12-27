@@ -171,15 +171,15 @@ bool Pn532Controller::exchangeNfcDep(const uint8_t* data,uint8_t dataLength,
                             response,&responseLength,1);
 }
 
-bool Pn532Controller::deactivateTarget(uint8_t targetNumber,uint8_t deactivationType){
- if(!ready_||targetNumber==0||targetNumber>2||deactivationType>3)return false;
- // NCI Sleep/Sleep_AF must preserve the target context: InDeselect maps to
- // ISO-DEP S(DESELECT), NFC-DEP DSL_REQ, Type-A HLTA, or Type-B HLTB.
- // Idle/Discovery release the target: InRelease maps to ISO-DEP DESELECT,
- // NFC-DEP RLS_REQ, or the technology-specific release operation.
- const bool ok=(deactivationType==1||deactivationType==2)
-     ? nfc_.inDeselect(targetNumber,1000)
-     : nfc_.inRelease(targetNumber,1000);
+bool Pn532Controller::controlTarget(uint8_t targetNumber,uint8_t operation){
+ if(!ready_||targetNumber==0||targetNumber>2||operation>4)return false;
+ // Operation 4 is the bridge-private SELECT action used to wake a retained
+ // target after NCI Sleep/Sleep_AF. NCI deactivation values 1/2 preserve the
+ // PN532 target context via InDeselect; 0/3 release it via InRelease.
+ bool ok=false;
+ if(operation==4)ok=nfc_.inSelect(targetNumber,1500);
+ else if(operation==1||operation==2)ok=nfc_.inDeselect(targetNumber,1000);
+ else ok=nfc_.inRelease(targetNumber,1000);
  if(ok)depActive_=false;
  return ok;
 }
