@@ -44,7 +44,7 @@ public:
   if(!gotCaps||!gotInfo){error="PN32 handshake timed out";Close();return false;}
   return true;
  }
- void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();targets_.clear();polling_=false;pollingKnown_=false;pollProfile_.clear();pollDurationMs_=1000;}
+ void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();targets_.clear();polling_=false;pollingKnown_=false;pollProfile_.clear();pollDurationMs_=1000;depActive_=false;}
  bool IsOpen()const{return handle_!=INVALID_HANDLE_VALUE;}
  const std::vector<Target>& CurrentTargets()const{return targets_;}
  const Target* FindTarget(uint8_t targetNumber)const{
@@ -89,6 +89,75 @@ public:
    if(f.type==0x31&&f.sequence==seq){
     if(f.payload.empty()||f.payload[0]!=0)return false;
     response.assign(f.payload.begin()+1,f.payload.end());return true; // Empty response is valid for I_BLOCK presence checks.
+   }
+   Process(f);
+  }
+  return false;
+ }
+ bool ActivateNfcDep(uint8_t targetNumber,uint8_t pollType,
+                      const std::vector<uint8_t>& uid,
+                      const std::vector<uint8_t>& generalBytes,
+                      std::vector<uint8_t>& atrResponse){
+  atrResponse.clear();
+  const auto* target=FindTarget(targetNumber);
+  const bool typeA=target&&pollType==0x40&&target->pollType==0x40&&
+                   uid.size()==4&&target->rawData.size()==9&&
+                   (target->rawData[3]&0x40)!=0&&target->rawData[4]==4&&
+                   std::equal(uid.begin(),uid.end(),target->rawData.begin()+5);
+  const bool typeF=target&&(pollType==0x41||pollType==0x42)&&
+                   target->pollType==pollType&&uid.empty()&&targets_.size()==1&&
+                   (target->rawData.size()==19||target->rawData.size()==21)&&
+                   target->rawData[1]+1u==target->rawData.size()&&target->rawData[2]==0x01;
+  if(!IsOpen()||depActive_||(!typeA&&!typeF)||generalBytes.size()>48)return false;
+  std::vector<uint8_t> payload{targetNumber,pollType,static_cast<uint8_t>(uid.size())};
+  payload.insert(payload.end(),uid.begin(),uid.end());
+  payload.push_back(static_cast<uint8_t>(generalBytes.size()));
+  payload.insert(payload.end(),generalBytes.begin(),generalBytes.end());
+  const uint16_t seq=++sequence_;
+  if(!Send(0x34,seq,payload))return false;
+  const ULONGLONG deadline=GetTickCount64()+5000;
+  while(GetTickCount64()<deadline){
+   Frame f{};if(!ReadFrame(f,50))continue;
+   if(f.type==0x35&&f.sequence==seq){
+    if(f.payload.size()<2||f.payload[0]!=0||
+       f.payload[1]!=f.payload.size()-2)return false;
+    atrResponse.assign(f.payload.begin()+2,f.payload.end());
+    if(atrResponse.size()<15)return false;
+    depActive_=true;return true;
+   }
+   Process(f);
+  }
+  return false;
+ }
+ bool ExchangeNfcDep(const std::vector<uint8_t>& data,std::vector<uint8_t>& response){
+  response.clear();
+  if(!IsOpen()||!depActive_||data.empty()||data.size()>252)return false;
+  std::vector<uint8_t> payload;payload.reserve(data.size()+1);payload.push_back(1);
+  payload.insert(payload.end(),data.begin(),data.end());
+  const uint16_t seq=++sequence_;
+  if(!Send(0x36,seq,payload))return false;
+  const ULONGLONG deadline=GetTickCount64()+5000;
+  while(GetTickCount64()<deadline){
+   Frame f{};if(!ReadFrame(f,50))continue;
+   if(f.type==0x37&&f.sequence==seq){
+    if(f.payload.size()<2||f.payload[0]!=0||
+       f.payload[1]!=f.payload.size()-2)return false;
+    response.assign(f.payload.begin()+2,f.payload.end());return true;
+   }
+   Process(f);
+  }
+  return false;
+ }
+ bool ReleaseNfcDep(){
+  if(!IsOpen()||!depActive_)return false;
+  const uint16_t seq=++sequence_;
+  if(!Send(0x38,seq,std::vector<uint8_t>{1}))return false;
+  const ULONGLONG deadline=GetTickCount64()+2000;
+  while(GetTickCount64()<deadline){
+   Frame f{};if(!ReadFrame(f,50))continue;
+   if(f.type==0x39&&f.sequence==seq){
+    if(f.payload.size()!=1||f.payload[0]!=0)return false;
+    depActive_=false;return true;
    }
    Process(f);
   }
@@ -255,4 +324,5 @@ private:
  bool pollingKnown_=false;
  std::vector<std::pair<uint8_t,uint8_t>> pollProfile_;
  uint16_t pollDurationMs_=1000;
+ bool depActive_=false;
 };
