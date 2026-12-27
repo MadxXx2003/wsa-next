@@ -423,21 +423,21 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 break;
             }
             case Type::FrameRequest: {
-                if (!greeted || !pn532Reader ||
-                    frame->payload.size() < 2 || frame->payload.size() > 63) {
-                    endReason = "invalid or unsupported Frame request";
-                    Log("ERROR", id, "Frame request rejected: greeted=%d backend=%s payload=%zu",
-                        greeted, pn532Reader ? "PN532" : "PCSC", frame->payload.size());
-                    if (greeted) {
-                        std::vector<std::uint8_t> response;
-                        U32(response, static_cast<std::uint32_t>(SCARD_E_NOT_TRANSACTED));
-                        if (!SendFrame(socket, Type::FrameResponse, response, id)) {
-                            endReason = "Frame error response send failed";
-                            return;
-                        }
-                        break;
-                    }
+                if (!greeted) {
+                    endReason = "Frame request received before HELLO";
                     return;
+                }
+                if (!pn532Reader || frame->payload.size() < 2 ||
+                    frame->payload.size() > 63) {
+                    Log("ERROR", id, "Frame request rejected: backend=%s payload=%zu",
+                        pn532Reader ? "PN532" : "PCSC", frame->payload.size());
+                    std::vector<std::uint8_t> response;
+                    U32(response, static_cast<std::uint32_t>(SCARD_E_NOT_TRANSACTED));
+                    if (!SendFrame(socket, Type::FrameResponse, response, id)) {
+                        endReason = "Frame error response send failed";
+                        return;
+                    }
+                    break;
                 }
                 const std::uint8_t targetNumber = frame->payload[0];
                 std::vector<std::uint8_t> rfFrame(frame->payload.begin() + 1,
