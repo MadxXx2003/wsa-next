@@ -1601,7 +1601,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             if (queued) {
                 mApduCv.notify_one();
             } else {
-                SendNci(WN::Nfc::Nci::T3tPollingNotification({}));
+                SendNci(WN::Nfc::Nci::T3tPollingNotification(std::span<const std::uint8_t>{}));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                     "RF_T3T_POLLING_CMD could not be queued: RF worker is full");
             }
