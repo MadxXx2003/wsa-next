@@ -44,7 +44,7 @@ public:
   if(!gotCaps||!gotInfo){error="PN32 handshake timed out";Close();return false;}
   return true;
  }
- void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();targets_.clear();polling_=false;pollingKnown_=false;}
+ void Close(){if(handle_!=INVALID_HANDLE_VALUE){CloseHandle(handle_);handle_=INVALID_HANDLE_VALUE;}buffer_.clear();targets_.clear();polling_=false;pollingKnown_=false;pollProfile_.clear();}
  bool IsOpen()const{return handle_!=INVALID_HANDLE_VALUE;}
  const std::vector<Target>& CurrentTargets()const{return targets_;}
  const Target* FindTarget(uint8_t targetNumber)const{
