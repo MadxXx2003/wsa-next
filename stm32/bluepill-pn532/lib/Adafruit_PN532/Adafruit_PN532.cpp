@@ -75,7 +75,7 @@ byte pn532response_firmwarevers[] = {
 #define PN532DEBUGPRINT Serial ///< Fixed name for debug Serial instance
 // #define PN532DEBUGPRINT SerialUSB ///< Fixed name for debug Serial instance
 
-#define PN532_PACKBUFFSIZ 64                ///< Packet buffer size in bytes
+#define PN532_PACKBUFFSIZ 128                ///< Packet buffer size in bytes
 byte pn532_packetbuffer[PN532_PACKBUFFSIZ]; ///< Packet buffer used in various
                                             ///< transactions
 
@@ -676,7 +676,7 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
   uint8_t i;
 
   pn532_packetbuffer[0] = 0x40; // PN532_COMMAND_INDATAEXCHANGE;
-  pn532_packetbuffer[1] = _inListedTag;
+  pn532_packetbuffer[1] = targetNumber ? targetNumber : _inListedTag;
   for (i = 0; i < sendLength; ++i) {
     pn532_packetbuffer[i + 2] = send[i];
   }
@@ -756,7 +756,7 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
 /**************************************************************************/
 bool Adafruit_PN532::inListPassiveTarget(uint16_t timeout) {
   pn532_packetbuffer[0] = PN532_COMMAND_INLISTPASSIVETARGET;
-  pn532_packetbuffer[1] = 1;
+  pn532_packetbuffer[1] = 2; // PN532 supports up to two initialized targets.
   pn532_packetbuffer[2] = 0;
 
 #ifdef PN532DEBUG
@@ -789,7 +789,7 @@ bool Adafruit_PN532::inListPassiveTarget(uint16_t timeout) {
     }
     if (pn532_packetbuffer[5] == PN532_PN532TOHOST &&
         pn532_packetbuffer[6] == PN532_RESPONSE_INLISTPASSIVETARGET) {
-      if (pn532_packetbuffer[7] != 1) {
+      if (pn532_packetbuffer[7] == 0 || pn532_packetbuffer[7] > 2) {
 #ifdef PN532DEBUG
         PN532DEBUGPRINT.println(F("Unhandled number of targets inlisted"));
 #endif
