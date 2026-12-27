@@ -492,3 +492,9 @@ This is not a claim that the entire NCI 1.0 feature set is complete. The first p
 8. **Physical validation:** CI cannot prove RF correctness. Required hardware evidence includes Type-A ISO-DEP APDU/NDEF read, repeated Sleep/Select cycles, Idle and Discovery release, multiple tags, Type-B, Type-2 Frame, and a clean NFC disable/enable cycle.
 
 Each item remains open until source review, targeted tests, CI, and where relevant physical-reader evidence are recorded.
+
+### CORE_SET_CONFIG / CORE_GET_CONFIG parameter-table correction
+
+A second pass against NCI 1.0 Table 101 found a real tag error in the default parameter map: `LF_T3T_MAX` is tag `0x4E`, not `0x52` (`0x52` is RFU). The old initializer also contained the duplicate `0x52` entry. The map now reports the read-only `LF_T3T_MAX=0` value at `0x4E` and rejects writes to it. Poll-mode `PA_BAIL_OUT` (`0x08`) and `PB_BAIL_OUT` (`0x11`) are now represented with their supported default value of zero. The global `RF_FIELD_INFO` (`0x80`) and `RF_NFCEE_ACTION` (`0x81`) defaults are also exposed; enabling RF field notifications is rejected because field sensing is not implemented. `TOTAL_DURATION=0` is accepted as the NCI-defined NFCC-selected timing value rather than being incorrectly rejected.
+
+The previously observed GET IDs `0x30/0x31/0x32/0x38/0x50` and SET IDs `0x51/0x58` are Listen-mode parameters. This HAL is Poll-mode-only and does not advertise Listen activation, so those parameters remain explicitly unsupported instead of being accepted as inert settings. This distinction is intentional and should remain covered by Android 12 initialization logs.
