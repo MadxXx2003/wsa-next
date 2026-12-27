@@ -350,7 +350,7 @@ inline std::vector<std::uint8_t> CoreInitResponse() {
         kRfInterfaceIsoDep,           // ISO-DEP
         kRfInterfaceNfcDep,           // NFC-DEP
         0x01,                         // one static RF logical connection
-        0x00, 0x00,                   // no listen-mode routing table
+        0xFF, 0x00,                   // 255-byte DH listen-mode routing table
         kMaxControlPayload,           // maximum control packet payload
         0x00, 0x00,                   // large-parameter segmentation not supported
         0x00,                         // manufacturer ID unavailable
