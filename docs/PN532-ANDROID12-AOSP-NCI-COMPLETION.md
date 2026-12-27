@@ -535,3 +535,8 @@ NXP UM0701-02 §7.3.13 states that when InAutoPoll finds two targets, the first 
 ### Remaining PN532 discovery limitation
 
 PN532 UM0701-02 §7.3.13 also specifies that InAutoPoll stops the current poll sequence as soon as it finds one or more targets. Consequently, the current single InAutoPoll command can return multiple targets from the first matching technology, but it cannot guarantee an exhaustive cross-technology inventory when an earlier technology already has a target. The profile still includes all supported passive A/B/F poll modes; this is not an NFC-A/MIFARE filter in the HAL, but a controller command limitation. A true cross-technology greedy scan would require a separate multi-pass design that preserves/reselects target contexts between poll types. It is not claimed as implemented or hardware-verified here.
+
+
+### Remaining multi-protocol endpoint limitation
+
+AOSP's NFA/NfcTag path also handles a single physical tag that exposes multiple RF protocols: it can receive multiple discovery notifications for the same discovery ID, deactivate the currently selected protocol to Sleep, and select the next protocol. The current PN532 inventory model exposes one protocol per returned Tg and does not synthesize multiple NCI protocol entries for one physical endpoint. Because InAutoPoll exits on the first matching technology, full multi-protocol enumeration (for example, a tag exposing both a Type-2/Frame and ISO-DEP interface) remains outstanding. The implemented Sleep/reselect lifecycle is a prerequisite, not proof that this multi-protocol discovery feature is complete.
