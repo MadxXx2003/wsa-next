@@ -281,15 +281,23 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 break;
             }
             case Type::ReaderState: {
-                if (!greeted || frame->payload.size() < 2 ||
+                if (!greeted || frame->payload.size() < 4 ||
                     frame->payload[0] > 1 || frame->payload[1] > 15 ||
-                    frame->payload.size() != 2 + static_cast<std::size_t>(frame->payload[1]) * 2) {
+                    frame->payload.size() != 4 + static_cast<std::size_t>(frame->payload[1]) * 2) {
                     endReason = "invalid READER_STATE poll profile";
                     Log("ERROR", id, "invalid READER_STATE profile greeted=%d payload=%zu backend=%s",
                         greeted, frame->payload.size(), pn532Reader ? "PN532" : "PCSC");
                     return;
                 }
                 const bool enableInventory = frame->payload[0] != 0;
+                const std::uint16_t totalDurationMs =
+                    static_cast<std::uint16_t>(frame->payload[2]) |
+                    static_cast<std::uint16_t>(frame->payload[3] << 8);
+                if (totalDurationMs == 0) {
+                    endReason = "invalid zero NCI TOTAL_DURATION";
+                    Log("ERROR", id, "invalid READER_STATE TOTAL_DURATION=0");
+                    return;
+                }
                 std::vector<std::pair<std::uint8_t, std::uint8_t>> pollProfile;
                 pollProfile.reserve(frame->payload[1]);
                 for (std::size_t i = 0; i < frame->payload[1]; ++i) {
@@ -297,10 +305,10 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                                               frame->payload[3 + i * 2]);
                 }
                 if (pn532Reader) {
-                    if (!pn532Reader->SetPolling(enableInventory, pollProfile)) {
+                    if (!pn532Reader->SetPolling(enableInventory, pollProfile, totalDurationMs)) {
                         endReason = "PN532 poll-control transaction failed";
-                        Log("ERROR", id, "PN532 poll-control failed: requested=%u profile=%zu",
-                            enableInventory ? 1u : 0u, pollProfile.size());
+                        Log("ERROR", id, "PN532 poll-control failed: requested=%u profile=%zu totalDuration=%u ms",
+                            enableInventory ? 1u : 0u, pollProfile.size(), totalDurationMs);
                         return;
                     }
                     // Android polls READER_STATE periodically. SetPolling is
