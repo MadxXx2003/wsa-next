@@ -381,6 +381,43 @@ void NciT3tPollingNotification() {
     CHECK(T3tPollingNotification(std::span<const std::uint8_t>{}) == expectedFailed);
 }
 
+void NciTypeBUndeterminedFrameActivation() {
+    using namespace WN::Nfc::Nci;
+    NativeTarget target{};
+    target.targetNumber = 1;
+    target.pollType = 0x03;
+    target.rawData = {
+        0x01,
+        0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00
+    };
+    CHECK(IsTypeBFrameTarget(target));
+    const auto discovered = Pn532DiscoveryNotificationForTarget(
+        target, 1, kDiscoverNtfMore);
+    const auto expectedDiscovery = Control(
+        kMessageNotification, kRfGroup, kRfDiscover,
+        std::vector<std::uint8_t>{
+            0x01, kProtocolUndetermined, kRfTechModePollB, 0x0D, 0x0C,
+            0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, kDiscoverNtfMore
+        });
+    CHECK(discovered == expectedDiscovery);
+    const auto activated = TypeBFrameActivatedNotificationForTarget(
+        1, std::span<const std::uint8_t>(target.rawData.data() + 1, 12));
+    const auto expectedActivation = Control(
+        kMessageNotification, kRfGroup, kRfIntfActivated,
+        std::vector<std::uint8_t>{
+            0x01, kRfInterfaceFrame, kProtocolUndetermined,
+            kRfTechModePollB, 0x3E, 0x01, 0x0D, 0x0C,
+            0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00,
+            kRfTechModePollB, 0x00, 0x00, 0x00
+        });
+    CHECK(activated == expectedActivation);
+    target.rawData.pop_back();
+    CHECK(!IsTypeBFrameTarget(target));
+}
+
 void NciType3FelicaFrameActivation() {
     using namespace WN::Nfc::Nci;
     NativeTarget target{};
@@ -788,6 +825,7 @@ int main() {
     NciType2FrameActivation();
     NciType1JewelFrameActivation();
     NciType3FelicaFrameActivation();
+    NciTypeBUndeterminedFrameActivation();
     NciT3tPollingNotification();
     NciDiscoveryPackets();
     NciDynamicDiscoveryBatch();
