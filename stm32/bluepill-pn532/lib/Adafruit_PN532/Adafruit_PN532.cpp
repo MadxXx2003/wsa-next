@@ -853,7 +853,7 @@ bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout) {
 }
 
 bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout) {
-  if (targetNumber == 0) return false;
+  // Tg=0 is the PN532-defined all-target release operation.
   pn532_packetbuffer[0] = 0x52; // InRelease
   pn532_packetbuffer[1] = targetNumber;
   if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout) ||
