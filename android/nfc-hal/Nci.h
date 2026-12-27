@@ -66,7 +66,8 @@ inline bool IsPollDeactivationSupported(std::uint8_t deactivationType,
     if (deactivationType == 0x01) {
         return (rfInterface == kRfInterfaceIsoDep && protocol == kProtocolIsoDep) ||
                (rfInterface == kRfInterfaceFrame &&
-                (protocol == kProtocolType2Tag || protocol == kProtocolType3Tag));
+                (protocol == kProtocolType2Tag || protocol == kProtocolType3Tag ||
+                 protocol == kProtocolUndetermined));
     }
     if (deactivationType == 0x02)
         return rfInterface == kRfInterfaceNfcDep && protocol == kProtocolNfcDep;
