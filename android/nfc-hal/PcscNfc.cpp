@@ -1695,10 +1695,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             const bool isoDepSelection =
                 requestedProtocol == WN::Nfc::Nci::kProtocolIsoDep &&
                 requestedInterface == WN::Nfc::Nci::kRfInterfaceIsoDep;
+            const bool type1FrameSelection =
+                requestedProtocol == WN::Nfc::Nci::kProtocolType1Tag &&
+                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
             const bool type2FrameSelection =
                 requestedProtocol == WN::Nfc::Nci::kProtocolType2Tag &&
                 requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
-            if ((!isoDepSelection && !type2FrameSelection) ||
+            if ((!isoDepSelection && !type1FrameSelection && !type2FrameSelection) ||
                 requestedId == 0 || !mTargetAnnounced.load() || !mCardReady.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
@@ -1735,7 +1738,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             // the physical endpoint and CORE_INIT capabilities, not the map entry.
             const bool targetSupported = isoDepSelection
                 ? WN::Nfc::Nci::IsIsoDepTarget(target)
-                : WN::Nfc::Nci::IsType2FrameTarget(target);
+                : type1FrameSelection
+                    ? WN::Nfc::Nci::IsType1FrameTarget(target)
+                    : WN::Nfc::Nci::IsType2FrameTarget(target);
             if (!targetSupported) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
@@ -1744,7 +1749,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
             std::vector<std::uint8_t> activation;
-            if (type2FrameSelection) {
+            if (type1FrameSelection) {
+                activation = WN::Nfc::Nci::Type1FrameActivatedNotificationForTarget(
+                    requestedId, target.atqa);
+            } else if (type2FrameSelection) {
                 activation = WN::Nfc::Nci::TypeAFrameActivatedNotificationForTarget(
                     requestedId, target.uid, target.atqa, target.sak);
             } else if (target.pollType == 0x20) {
