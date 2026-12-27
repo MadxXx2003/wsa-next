@@ -568,6 +568,11 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
         const auto uid = raw.subspan(5, uidLength);
         const std::array<std::uint8_t, 2> atqa{raw[1], raw[2]};
         const std::uint8_t sak = raw[3];
+        if (target.pollType == 0x10 && (sak & 0x60) != 0) {
+            // Do not classify incomplete ISO-DEP/NFC-DEP AutoPoll records as
+            // MIFARE. Those protocols require their own resolved poll types.
+            return {};
+        }
         const std::uint8_t protocol = target.pollType == 0x20 ? kProtocolIsoDep :
             sak == 0x00 ? kProtocolType2Tag : kProtocolMifare;
         return TypeADiscoveryNotificationForProtocol(
