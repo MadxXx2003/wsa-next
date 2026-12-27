@@ -37,6 +37,7 @@ inline constexpr std::uint8_t kRfGroup = 0x01;
 inline constexpr std::uint8_t kCoreReset = 0x00;
 inline constexpr std::uint8_t kCoreInit = 0x01;
 inline constexpr std::uint8_t kCoreConnCredits = 0x06;
+inline constexpr std::uint8_t kCoreGenericError = 0x07;
 inline constexpr std::uint8_t kRfDiscoverMap = 0x00;
 inline constexpr std::uint8_t kRfDiscover = 0x03;
 inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
@@ -373,6 +374,11 @@ inline std::vector<std::uint8_t> StatusResponse(std::uint8_t group, std::uint8_t
                                                  std::uint8_t status = 0) {
     const std::array<std::uint8_t, 1> payload{status};
     return Control(kMessageResponse, group, opcode, payload);
+}
+
+inline std::vector<std::uint8_t> CoreGenericErrorNotification(std::uint8_t status) {
+    const std::array<std::uint8_t, 1> payload{status};
+    return Control(kMessageNotification, kCoreGroup, kCoreGenericError, payload);
 }
 
 inline std::vector<std::uint8_t> ConnectionCreditsNotification(
@@ -827,6 +833,79 @@ inline std::vector<std::uint8_t> TypeBActivatedNotificationForTarget(
     payload.push_back(static_cast<std::uint8_t>(attribResponse.size()));
     payload.insert(payload.end(), attribResponse.begin(), attribResponse.end());
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
+}
+
+// Resolve the one physical target's protocol and default poll-side RF interface.
+// NCI 1.0 requires the NFCC to activate a single endpoint/protocol itself; the
+// DH only selects after a multi-endpoint or multi-protocol discovery batch.
+inline bool ResolveTargetProtocolInterface(
+    const NativeTarget& target, std::span<const RfProtocolMapping> mappings,
+    std::uint8_t& protocol, std::uint8_t& rfInterface) noexcept {
+    protocol = 0;
+    rfInterface = 0;
+    if (IsIsoDepTarget(target)) {
+        protocol = kProtocolIsoDep;
+    } else if (IsType1FrameTarget(target)) {
+        protocol = kProtocolType1Tag;
+    } else if (IsType2FrameTarget(target)) {
+        protocol = kProtocolType2Tag;
+    } else if (IsMifareFrameTarget(target)) {
+        protocol = kProtocolMifare;
+    } else if (IsType3FrameTarget(target)) {
+        protocol = kProtocolType3Tag;
+    } else if (IsTypeBFrameTarget(target)) {
+        protocol = kProtocolUndetermined;
+    } else {
+        return false; // NFC-DEP and unknown records are not advertised as active.
+    }
+    rfInterface = GetRfInterfaceForProtocol(mappings, protocol, true);
+    // This HAL implements ISO-DEP APDUs on ISO-DEP and technology frames on
+    // Frame. Do not claim support for an interface whose data path is absent.
+    if ((protocol == kProtocolIsoDep && rfInterface != kRfInterfaceIsoDep) ||
+        (protocol != kProtocolIsoDep && rfInterface != kRfInterfaceFrame))
+        return false;
+    return true;
+}
+
+inline std::vector<std::uint8_t> TargetActivatedNotification(
+    const NativeTarget& target, std::uint8_t discoveryId,
+    std::uint8_t protocol, std::uint8_t rfInterface) {
+    if (discoveryId == 0 || target.targetNumber == 0) return {};
+    if (rfInterface == kRfInterfaceIsoDep && protocol == kProtocolIsoDep) {
+        if (target.pollType == 0x20) {
+            // ISO14443-4A AutoPoll must have completed RATS and returned ATS.
+            // A missing ATS is an activation failure, not an empty/fabricated ATS.
+            if (target.ats.empty()) return {};
+            return TypeAActivatedNotificationForTarget(
+                discoveryId, target.uid, target.atqa, target.sak, target.ats);
+        }
+        if (target.pollType == 0x23 || target.pollType == 0x03) {
+            const auto raw = std::span<const std::uint8_t>(target.rawData);
+            if (raw.size() >= 14 && raw[0] == target.targetNumber &&
+                static_cast<std::size_t>(14 + raw[13]) == raw.size() && raw[13] != 0)
+                return TypeBActivatedNotificationForTarget(
+                    discoveryId, raw.subspan(1, 12), raw.subspan(14, raw[13]));
+        }
+        return {};
+    }
+    if (rfInterface != kRfInterfaceFrame) return {};
+    if (protocol == kProtocolType1Tag && IsType1FrameTarget(target))
+        return Type1FrameActivatedNotificationForTarget(discoveryId, target.atqa);
+    if ((protocol == kProtocolType2Tag || protocol == kProtocolMifare) &&
+        (IsType2FrameTarget(target) || IsMifareFrameTarget(target)))
+        return TypeAFrameActivatedNotificationForProtocol(
+            discoveryId, protocol, target.uid, target.atqa, target.sak);
+    if (protocol == kProtocolType3Tag && IsType3FrameTarget(target)) {
+        const auto raw = std::span<const std::uint8_t>(target.rawData);
+        const std::uint8_t bitRate = target.pollType == 0x12 ? 2 : 1;
+        return Type3FrameActivatedNotificationForTarget(
+            discoveryId, bitRate, raw.subspan(3, raw[1] - 2));
+    }
+    if (protocol == kProtocolUndetermined && IsTypeBFrameTarget(target)) {
+        const auto raw = std::span<const std::uint8_t>(target.rawData);
+        return TypeBFrameActivatedNotificationForTarget(discoveryId, raw.subspan(1));
+    }
+    return {};
 }
 
 inline std::vector<std::uint8_t> DeactivationNotification(std::uint8_t type,
