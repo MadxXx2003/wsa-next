@@ -765,7 +765,9 @@ void PcscNfc::PollLoop() {
                         const auto mode = notification[5];
                         const auto interface = protocol == WN::Nfc::Nci::kProtocolIsoDep
                             ? WN::Nfc::Nci::kRfInterfaceIsoDep
-                            : WN::Nfc::Nci::kRfInterfaceFrame;
+                            : protocol == WN::Nfc::Nci::kProtocolNfcDep
+                                ? WN::Nfc::Nci::kRfInterfaceNfcDep
+                                : WN::Nfc::Nci::kRfInterfaceFrame;
                         if (!WN::Nfc::Nci::IsRfProtocolMapped(
                                 mappings, protocol, mode, interface)) {
                             __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
