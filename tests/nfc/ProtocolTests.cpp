@@ -233,7 +233,7 @@ void NciDynamicDiscoveryBatch() {
 }
 void NciNativeAtsValidation() {
     using namespace WN::Nfc::Nci;
-    // PN532 InListPassiveTarget returns ATS beginning at T0; TL is not stored.
+    // PN532 AutoPoll ISO14443-4A returns ATS beginning at T0; TL is not stored.
     const std::vector<std::uint8_t> ats{
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44
     };
@@ -462,7 +462,7 @@ void NciApduReassembly() {
     CHECK(reassembler.Append(packet, complete) == ReassemblyResult::Complete);
     CHECK(complete == first);
 
-    // Enforce the same 65535-byte ceiling advertised by getConfig().
+    // Enforce the internal reassembly ceiling; the PN532 HIDL config advertises 62-byte APDUs.
     const std::vector<std::uint8_t> maximum(kMaxReassembledApdu, 0x5A);
     packet.payload = maximum;
     packet.moreFragments = false;
@@ -477,6 +477,15 @@ void NciApduReassembly() {
     packet.moreFragments = false;
     CHECK(reassembler.Append(packet, complete) == ReassemblyResult::TooLarge);
     CHECK(reassembler.buffered() == 0);
+    CHECK(complete.empty());
+
+    // Android's I_BLOCK presence check is an empty NCI DATA payload and
+    // must be delivered as a complete zero-byte transaction, not discarded.
+    packet.messageType = kMessageData;
+    packet.groupOrConnection = 0;
+    packet.moreFragments = false;
+    packet.payload.clear();
+    CHECK(reassembler.Append(packet, complete) == ReassemblyResult::Complete);
     CHECK(complete.empty());
 
     packet.messageType = kMessageCommand;
