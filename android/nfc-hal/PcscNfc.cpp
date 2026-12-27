@@ -618,7 +618,7 @@ bool PcscNfc::ExchangeFrame(std::span<const std::uint8_t> rfFrame,
         return false;
     }
     Frame frame;
-    if (!ReceiveFrameLocked(frame, 2000)) {
+    if (!ReceiveFrameLocked(frame, 4000)) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
                             "Reader bridge Frame response timed out or disconnected");
         DropBridgeLocked();
