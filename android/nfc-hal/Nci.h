@@ -395,8 +395,8 @@ inline bool IsValidAtsResponseParameters(
 inline bool IsTypeBFrameTarget(const NativeTarget& target) noexcept {
     const auto raw = std::span<const std::uint8_t>(target.rawData);
     return target.pollType == 0x03 && target.targetNumber >= 1 &&
-           target.targetNumber <= 2 && raw.size() == 13 &&
-           raw[0] == target.targetNumber;
+           target.targetNumber <= 2 && raw.size() == 14 &&
+           raw[0] == target.targetNumber && raw[13] == 0x00;
 }
 
 inline bool IsType3FrameTarget(const NativeTarget& target) noexcept {
@@ -431,17 +431,17 @@ inline bool IsType2FrameTarget(const NativeTarget& target) noexcept {
 
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.targetNumber != 1 && target.targetNumber != 2) return false;
-
-    // PN532 AutoPoll result types are specific, not interchangeable:
-    // 0x20 = ISO14443-4A (RATS/ATS performed), 0x23 = ISO14443-4B.
-    // ATS/ATTRIB_RES are activation parameters, not discovery prerequisites.
     if (target.pollType == 0x20) {
         return IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0;
     }
-    if (target.pollType == 0x23) {
-        const auto raw = std::span<const std::uint8_t>(target.rawData);
+    const auto raw = std::span<const std::uint8_t>(target.rawData);
+    if (target.pollType == 0x03) {
         return raw.size() >= 14 && raw[0] == target.targetNumber &&
-               static_cast<std::size_t>(14 + raw[13]) == raw.size();
+               raw[13] > 0 && raw.size() == 14u + raw[13];
+    }
+    if (target.pollType == 0x23) {
+        return raw.size() >= 14 && raw[0] == target.targetNumber &&
+               raw.size() == 14u + raw[13];
     }
     return false;
 }
