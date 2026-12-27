@@ -50,6 +50,7 @@ constexpr std::uint8_t kCoreConnClose = 0x05;
 constexpr std::uint8_t kRfSetListenModeRouting = 0x01;
 constexpr std::uint8_t kRfGetListenModeRouting = 0x02;
 constexpr std::uint8_t kRfT3tPolling = 0x08;
+constexpr std::uint8_t kRfParameterUpdate = 0x0B;
 constexpr std::uint8_t kNfceeGroup = 0x02;
 constexpr std::uint8_t kNfceeDiscover = 0x00;
 constexpr std::uint8_t kNfceeModeSet = 0x01;
@@ -690,6 +691,9 @@ void PcscNfc::SendDeactivation(std::uint8_t type, std::uint8_t reason) {
     mActivated = false;
     mActiveRfInterface = 0;
     mActiveProtocol = 0;
+    mActiveRfTechMode = 0;
+    mActiveTxBitRate = 0;
+    mActiveRxBitRate = 0;
     mActivatedTargetId = 0;
             mActivePn532TargetNumber = 0;
     InvalidateApduSession();
@@ -1649,6 +1653,80 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                                 parameters.timeSlotNumber);
             return;
         }
+        case kRfParameterUpdate: {
+            auto sendUpdateResponse = [this, &packet](
+                std::uint8_t status, const std::vector<std::uint8_t>& invalidIds) {
+                std::vector<std::uint8_t> response{
+                    status, static_cast<std::uint8_t>(invalidIds.size())
+                };
+                response.insert(response.end(), invalidIds.begin(), invalidIds.end());
+                SendNci(Control(kMessageResponse, kRfGroup, packet.opcode, response));
+            };
+            if (!mActivated.load() ||
+                (mActiveRfInterface.load() != WN::Nfc::Nci::kRfInterfaceFrame &&
+                 mActiveRfInterface.load() != WN::Nfc::Nci::kRfInterfaceIsoDep)) {
+                sendUpdateResponse(WN::Nfc::Nci::kStatusSemanticError, {});
+                return;
+            }
+            if (packet.payload.empty()) {
+                sendUpdateResponse(WN::Nfc::Nci::kStatusSyntaxError, {});
+                return;
+            }
+            const std::size_t count = packet.payload[0];
+            std::size_t offset = 1;
+            std::vector<std::uint8_t> invalidIds;
+            std::array<bool, 4> seen{};
+            for (std::size_t i = 0; i < count; ++i) {
+                if (offset + 2 > packet.payload.size()) {
+                    sendUpdateResponse(WN::Nfc::Nci::kStatusSyntaxError, {});
+                    return;
+                }
+                const std::uint8_t id = packet.payload[offset++];
+                const std::size_t length = packet.payload[offset++];
+                if (offset + length > packet.payload.size()) {
+                    sendUpdateResponse(WN::Nfc::Nci::kStatusSyntaxError, {});
+                    return;
+                }
+                bool valid = length == 1 && id <= 3;
+                if (valid) {
+                    if (seen[id]) valid = false;
+                    seen[id] = true;
+                }
+                if (valid) {
+                    const std::uint8_t value = packet.payload[offset];
+                    switch (id) {
+                    case 0x00:
+                        valid = value == mActiveRfTechMode.load();
+                        break;
+                    case 0x01:
+                        valid = value == mActiveTxBitRate.load();
+                        break;
+                    case 0x02:
+                        valid = value == mActiveRxBitRate.load();
+                        break;
+                    case 0x03:
+                        // The PN532 backend supports the default NFC-B
+                        // exchange timing only; do not claim arbitrary timing.
+                        valid = mActiveRfTechMode.load() ==
+                                    WN::Nfc::Nci::kRfTechModePollB && value == 0x00;
+                        break;
+                    default:
+                        valid = false;
+                        break;
+                    }
+                }
+                if (!valid) invalidIds.push_back(id);
+                offset += length;
+            }
+            if (offset != packet.payload.size()) {
+                sendUpdateResponse(WN::Nfc::Nci::kStatusSyntaxError, {});
+                return;
+            }
+            sendUpdateResponse(invalidIds.empty() ? WN::Nfc::Nci::kStatusOk
+                                                  : WN::Nfc::Nci::kStatusInvalidParam,
+                               invalidIds);
+            return;
+        }
         case kRfSetListenModeRouting: {
             // Empty routing tables are valid because this controller has no
             // NFCEE or listen-mode endpoint. Non-empty routes are rejected
@@ -1894,6 +1972,18 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             mActivePn532TargetNumber = target.targetNumber;
             mActiveRfInterface = requestedInterface;
             mActiveProtocol = requestedProtocol;
+            const std::uint8_t activeTechMode =
+                (target.pollType == 0x03 || target.pollType == 0x23)
+                    ? WN::Nfc::Nci::kRfTechModePollB
+                    : (target.pollType == 0x11 || target.pollType == 0x12)
+                        ? WN::Nfc::Nci::kRfTechModePollF
+                        : WN::Nfc::Nci::kRfTechModePollA;
+            const std::uint8_t activeBitRate =
+                target.pollType == 0x12 ? 0x02 :
+                target.pollType == 0x11 ? 0x01 : 0x00;
+            mActiveRfTechMode = activeTechMode;
+            mActiveTxBitRate = activeBitRate;
+            mActiveRxBitRate = activeBitRate;
             mActivated = true;
             SendNci(activation);
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
