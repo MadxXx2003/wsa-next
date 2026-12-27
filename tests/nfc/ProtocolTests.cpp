@@ -282,6 +282,10 @@ void NciRfProtocolMapping() {
         0x01, kProtocolIsoDep, 0x01, kRfInterfaceNfcDep
     };
     CHECK(!ParseRfProtocolMappings(unsupportedInterface, mappings));
+    const std::vector<std::uint8_t> unsupportedNfcDep{
+        0x01, kProtocolNfcDep, 0x01, kRfInterfaceFrame
+    };
+    CHECK(!ParseRfProtocolMappings(unsupportedNfcDep, mappings));
     const std::vector<std::uint8_t> duplicateProtocol{
         0x02,
         kProtocolIsoDep, 0x01, kRfInterfaceIsoDep,
