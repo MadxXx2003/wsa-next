@@ -49,7 +49,7 @@ pio run -e bluepill_f103c8_usb_app
 py ..\\..\\tools\\pn532\\merge_firmware.py --bootloader .pio/build/bluepill_f103c8_updater/firmware.bin --application .pio/build/bluepill_f103c8_usb_app/firmware.bin --output .pio/build/firmware-usb-updater.bin
 ```
 
-Flash `.pio/build/firmware-usb-updater.bin` once with the ordinary STM32F1 ROM USART procedure (USB-to-UART adapter, BOOT0 high, write at `0x08000000`). Then return BOOT0 low. No Maple installation is involved. The configured C8 target reserves 23 KiB for the updater and limits the application to 40 KiB and reserves the final 1 KiB page for a CRC-protected validity record. The merge script rejects either component if it exceeds its region.
+The workflow publishes two artifacts: `bluepill-pn532-usb-updater` contains the **combined 64 KiB first-flash image**, and `bluepill-pn532-usb-app` contains the **application-only update image**. Flash the combined `firmware-usb-updater.bin` once with the ordinary STM32F1 ROM USART procedure (USB-to-UART adapter, BOOT0 high, write at `0x08000000`). Do not UART-flash the application-only image at `0x08000000`; it is linked for `0x08005C00`. Then return BOOT0 low. No Maple installation is involved. The configured C8 target reserves 23 KiB for the updater and limits the application to 40 KiB and reserves the final 1 KiB page for a CRC-protected validity record. The merge script rejects either component if it exceeds its region.
 
 Routine update from Windows:
 
@@ -57,6 +57,6 @@ Routine update from Windows:
 nfc-pcsc-bridge.exe --update COM10 .pio/build/bluepill_f103c8_usb_app/firmware.bin
 ```
 
-The file passed to `--update` is the **application-only** `bluepill_f103c8_usb_app/firmware.bin`, not the combined first-flash image. The bridge requests updater mode, transfers the image over native USB CDC in CRC-checked chunks, and waits for flash read-back verification. The updater never erases its own first 23 KiB. If a transfer is interrupted, rerun the command while the board remains in updater mode. The original UART ROM-bootloader recovery path remains available.
+The file passed to `--update` is the **application-only** `firmware.bin` from the `bluepill-pn532-usb-app` artifact, not the combined first-flash image. The bridge requests updater mode, transfers the image over native USB CDC in CRC-checked chunks, and waits for flash read-back verification. The updater never erases its own first 23 KiB. If a transfer is interrupted, rerun the command while the board remains in updater mode. The original UART ROM-bootloader recovery path remains available.
 
 Power must remain connected during flashing. Before erasing the application, the updater invalidates its validity record in the final flash page. It writes a new record only after the complete application passes CRC and vector-table checks. If power is lost mid-update, the resident updater remains intact and stays in update mode rather than jumping into a partial image. The 64 KiB C8 capacity is the supported baseline; do not use this layout on another flash geometry without rebuilding and validating it.
