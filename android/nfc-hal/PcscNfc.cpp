@@ -360,7 +360,7 @@ bool PcscNfc::StartBridge() {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "BRIDGE[3] connected to abstract socket; fd=%d", fd);
 
-    const std::array<std::uint8_t, 0> empty{};
+    const std::array<std::uint8_t, 1> initialPoll{0};
     Frame frame;
     constexpr std::array<std::uint8_t, 4> expectedHelloPcsc{'P','C','S','C'};
     constexpr std::array<std::uint8_t, 4> expectedHelloPn532{'P','N','3','2'};
@@ -446,12 +446,12 @@ void PcscNfc::StopBridge() {
     if (mBridgeFd >= 0) { const std::array<std::uint8_t,0> empty{}; (void)SendFrameLocked(Type::Close,empty); DropBridgeLocked(); }
 }
 
-bool PcscNfc::PollReaderStateLocked(bool& ready) {
-    const std::array<std::uint8_t, 0> empty{};
+bool PcscNfc::PollReaderStateLocked(bool& ready, bool pollInventory) {
+    const std::array<std::uint8_t, 1> pollRequest{static_cast<std::uint8_t>(pollInventory ? 1 : 0)};
     Frame frame;
     std::vector<std::uint8_t> atr;
     std::vector<WN::Nfc::Nci::NativeTarget> targets;
-    if (!SendFrameLocked(Type::ReaderState, empty) ||
+    if (!SendFrameLocked(Type::ReaderState, pollRequest) ||
         !ReceiveFrameLocked(frame, 2000) || !DecodeReaderState(frame, ready, atr, targets)) {
         ready = false; DropBridgeLocked(); return false;
     }
@@ -466,10 +466,10 @@ bool PcscNfc::PollReaderStateLocked(bool& ready) {
     return true;
 }
 
-bool PcscNfc::PollReaderState(bool& ready) {
+bool PcscNfc::PollReaderState(bool& ready, bool pollInventory) {
     std::lock_guard<std::mutex> lock(mBridgeMutex);
     ready = false;
-    if (!PollReaderStateLocked(ready)) {
+    if (!PollReaderStateLocked(ready, pollInventory)) {
         const bool wasReady = mCardReady.exchange(false);
         if (wasReady) {
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
@@ -617,10 +617,10 @@ void PcscNfc::PollLoop() {
             }
         }
 
-        const bool discovery = mDiscoveryActive.load() && mTypeAPollEnabled.load();
+        const bool discovery = mDiscoveryActive.load() && mTypeAPollEnabled.load() &&\n                              !mTargetAnnounced.load() && !mActivated.load();
         if (bridgeConnected && now >= nextReaderPoll) {
             bool observedPresent = false;
-            if (!PollReaderState(observedPresent)) {
+            if (!PollReaderState(observedPresent, discovery)) {
                 bridgeConnected = false;
                 consecutiveMisses = 0;
                 retryDelay = std::chrono::milliseconds(500);
