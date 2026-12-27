@@ -219,14 +219,14 @@ void NciDynamicDiscoveryBatch() {
     CHECK(second[3] == 2 && second[4] == kProtocolIsoDep);
     CHECK(first.back() == kDiscoverNtfMore);
     CHECK(second.back() == kDiscoverNtfLast);
-    // Poll-A parameters: SENS_RES, NFCID1 length, NFCID1, SEL_RES.
-    // No extra length octet precedes SEL_RES.
-    CHECK(first[6] == 8);
+    // Poll-A parameters include SEL_RES length followed by SEL_RES.
+    CHECK(first[6] == 9);
     CHECK(first[7] == atqa[0] && first[8] == atqa[1]);
     CHECK(first[9] == uid.size());
     CHECK(std::equal(uid.begin(), uid.end(), first.begin() + 10));
-    CHECK(first[14] == 0x20);
-    CHECK(first.size() == 16);
+    CHECK(first[14] == 0x01);
+    CHECK(first[15] == 0x20);
+    CHECK(first.size() == 17);
 
     const std::vector<std::uint8_t> selectFirst{1, kProtocolIsoDep, kRfInterfaceIsoDep};
     const std::vector<std::uint8_t> selectSecond{2, kProtocolIsoDep, kRfInterfaceIsoDep};
