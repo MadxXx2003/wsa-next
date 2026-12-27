@@ -14,7 +14,7 @@
 namespace WN::Nfc::Wire {
 
 inline constexpr std::array<std::uint8_t, 4> kMagic{'W', 'S', 'N', 'F'};
-inline constexpr std::uint8_t kVersion = 1;
+inline constexpr std::uint8_t kVersion = 2;
 inline constexpr std::size_t kHeaderSize = 10;
 inline constexpr std::size_t kMaxPayload = 1024 * 1024;
 inline constexpr std::size_t kMaxBuffered = 2 * (kHeaderSize + kMaxPayload);
