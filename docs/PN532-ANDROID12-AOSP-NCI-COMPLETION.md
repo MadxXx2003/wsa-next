@@ -319,7 +319,7 @@ Do not change this baseline section retroactively. Append dated implementation e
 - Added distinct host wire FrameRequest/FrameResponse message types, separate PN532 serial FrameRequest/FrameResponse commands, a dedicated PN532 raw-frame exchange routine, and HAL dispatch based on the active RF interface. Type-2 commands are not passed through the APDU compatibility path or SELECT workaround.
 - Raw Frame errors do not generate synthetic APDU 6F00 responses. The Frame interface leaves RF protocol/timeout error interpretation to the DH, consistent with NCI's Frame-interface behavior.
 - Added tests for Type-2 Frame activation packet bytes and the distinct host wire message types.
-- Scope limitation: Type-1 support is limited to PN532-native Jewel RALL/READ/RSEG/WRITE-NE/WRITE-NE8/WRITE-E/WRITE-E8/RID command opcodes handled by InDataExchange; advanced Type-1 bit-framing/segment commands are rejected rather than approximated. Type-2 supports raw byte-frame exchange. Type-3 now has Frame activation, FeliCa data exchange, and state-gated SENSF_REQ polling; these paths still need physical tag proof. Type-B Frame, NFC-DEP, and physical read/write proof remain outstanding.
+- Scope limitation: Type-1 support is limited to PN532-native Jewel RALL/READ/RSEG/WRITE-NE/WRITE-NE8/WRITE-E/WRITE-E8/RID command opcodes handled by InDataExchange; nonstandard bit-level operations outside the PN532-supported Jewel command set are rejected rather than approximated. Type-2 supports raw byte-frame exchange. Type-3 now has Frame activation, FeliCa data exchange, and state-gated SENSF_REQ polling; these paths still need physical tag proof. Type-B Frame, NFC-DEP, and physical read/write proof remain outstanding.
 - Evidence level: Windows protocol tests, Windows host compile, Android ARM64 HAL build, and Blue Pill PlatformIO firmware build passed on the previous discovery-scheduler commit (Actions run 52054484022). The current Frame-interface changes are queued for a fresh CI run; no build pass is claimed for them yet.
 ### 2026-12-27 — Stage 2 extension: Type-1/Jewel Frame support
 
@@ -333,3 +333,10 @@ Do not change this baseline section retroactively. Append dated implementation e
 - RF_DISCOVER_SELECT_CMD now accepts (PROTOCOL_T3T, Frame) only for a validated Type-3 record. Frame data exchange routes the full FeliCa LEN/CMD/data frame through PN532 InDataExchange.
 - Implemented RF_T3T_POLLING_CMD for the correct NCI state only: activated poll-side Frame interface + PROTOCOL_T3T. The four SENSF_REQ parameter bytes are preserved and sent as LEN/CMD/parameters; the HAL returns RF_T3T_POLLING_RSP and then a validated RF_T3T_POLLING_NTF containing one SENSF_RES or STATUS_FAILED with no additional fields. Invalid state returns STATUS_SEMANTIC_ERROR and no notification.
 - Added portable tests for Type-3 discovery/activation bytes and successful/failed T3T polling notification layouts. These are protocol tests only; actual SENSF_REQ RF behavior remains unverified on the physical PN532.
+### 2026-12-27 — Full CI pass after Frame/Type-3 implementation
+
+- GitHub Actions run [52056608802](https://github.com/MadxXx2003/wsa-next/actions/runs/52056608802) passed all three jobs on commit 0ab3c38e97de72159bc35ce1fc117b1830ca2a00.
+- Windows: NCI/protocol regression tests passed; PC/SC host and bridge compiled; artifacts uploaded.
+- Android: Android 12L HIDL 1.2 ARM64 HAL compiled; Magisk module and vendor installer packaging passed; artifacts uploaded.
+- Firmware: PlatformIO Blue Pill PN532 build passed.
+- This validates source compilation and portable packet tests for the Type-1, Type-2, Type-3 and T3T notification paths. It does not establish RF interoperability, tag read/write behavior, SENSF_REQ operation on real FeliCa, or NFC-DEP support.
