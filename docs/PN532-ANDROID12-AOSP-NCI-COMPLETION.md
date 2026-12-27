@@ -311,3 +311,13 @@ Do not change this baseline section retroactively. Append dated implementation e
 - Blue Pill firmware compilation did not start on the first attempt because of the PlatformIO executable path. The corrected workflow will retry it.
 - Android ARM64 build was still running when this entry was written.
 - Corrected NCI response status values for the new discovery handlers: malformed command lengths -> STATUS_SYNTAX_ERROR (0x05), unsupported/RFU technology parameters -> STATUS_INVALID_PARAM (0x09), invalid T3T state -> STATUS_SEMANTIC_ERROR (0x06), and active discovery -> STATUS_DISCOVERY_ALREADY_STARTED (0xA0).
+
+### 2026-12-27 — Stage 2: NFC-A Type-2 Frame interface path
+
+- Added a real NCI Frame-interface activation notification for NFC-A Type-2 targets. The activation packet advertises Frame + PROTOCOL_T2T, carries the physical NFC-A technology parameters, uses the actual 62-byte raw-frame transport limit, and has zero activation-parameter bytes as required for the NCI Frame interface.
+- RF_DISCOVER_SELECT_CMD now accepts the explicit (PROTOCOL_T2T, Frame RF Interface) pair only when the selected physical PN532 record is a genuine Type-2 candidate (poll type 0x10, SAK 0x00, valid NFCID1, and exact retained raw-record consistency). ISO-DEP selection remains separate and unchanged.
+- Added distinct host wire FrameRequest/FrameResponse message types, separate PN32 serial FrameRequest/FrameResponse commands, a dedicated PN532 raw-frame exchange routine, and HAL dispatch based on the active RF interface. Type-2 commands are not passed through the APDU compatibility path or SELECT workaround.
+- Raw Frame errors do not generate synthetic APDU 6F00 responses. The Frame interface leaves RF protocol/timeout error interpretation to the DH, consistent with NCI's Frame-interface behavior.
+- Added tests for Type-2 Frame activation packet bytes and the distinct host wire message types.
+- Scope limitation: this first Frame slice covers NFC-A Type-2 only. Type-1/Jewel, NFC-F/Type-3, Type-B Frame, NFC-DEP, and physical read/write proof remain outstanding. The PN532 library's InDataExchange raw-frame behavior has compiled but has not yet been verified against a live Type-2 tag.
+- Evidence level: Windows protocol tests, Windows host compile, Android ARM64 HAL build, and Blue Pill PlatformIO firmware build passed on the previous discovery-scheduler commit (Actions run 52054484022). The current Frame-interface changes are queued for a fresh CI run; no build pass is claimed for them yet.
