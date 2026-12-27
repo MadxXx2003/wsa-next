@@ -220,7 +220,14 @@ void Handle(const Pn532Wire::Frame&f){
  }
  case Pn532Wire::Type::BootloaderRequest:{
   if(f.length!=0){const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::BootloaderResponse,f.sequence,e,1);break;}
-  WsaRequestUpdate();
+  // Do not tell the host that the updater request succeeded unless the
+  // backup-domain marker can be read back. The resident updater uses this
+  // marker after reset to decide whether to stay in updater mode.
+  if(!WsaRequestUpdate()){
+   const uint8_t e[]={0x02};
+   Pn532Wire::Send(Serial,Pn532Wire::Type::BootloaderResponse,f.sequence,e,sizeof(e));
+   break;
+  }
   const uint8_t ack[]={0x00};
   Pn532Wire::Send(Serial,Pn532Wire::Type::BootloaderResponse,f.sequence,ack,sizeof(ack));
   Serial.flush();delay(150);Serial.end();delay(100);NVIC_SystemReset();
