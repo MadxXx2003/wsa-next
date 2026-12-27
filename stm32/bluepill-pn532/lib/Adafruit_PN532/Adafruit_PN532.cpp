@@ -822,16 +822,25 @@ bool Adafruit_PN532::inJumpForDEP(uint8_t baudRate,
              S(DESELECT), DSL_REQ, HLTA, or HLTB.
 */
 /**************************************************************************/
-bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout) {
-  if (targetNumber == 0) return false;
+bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t* failureCode) {
+  // Failure codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS.
+  // USB CDC is binary-only; diagnostics travel in the PN32 response frame.
+  if (failureCode) *failureCode = 0;
+  if (targetNumber == 0) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x44; // InDeselect
   pn532_packetbuffer[1] = targetNumber;
-  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout) ||
-      !waitready(timeout)) return false;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout)) {
+    if (failureCode) *failureCode = 2;
+    return false;
+  }
+  if (!waitready(timeout)) { if (failureCode) *failureCode = 3; return false; }
   readdata(pn532_packetbuffer, 9);
-  return pn532_packetbuffer[5] == PN532_PN532TOHOST &&
-         pn532_packetbuffer[6] == 0x45 &&
-         pn532_packetbuffer[7] == 0x00;
+  if (pn532_packetbuffer[5] != PN532_PN532TOHOST || pn532_packetbuffer[6] != 0x45) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
+  if (pn532_packetbuffer[7] != 0) { if (failureCode) *failureCode = 5; return false; }
+  return true;
 }
 
 /**************************************************************************/
