@@ -617,7 +617,8 @@ void PcscNfc::PollLoop() {
             }
         }
 
-        const bool discovery = mDiscoveryActive.load() && mTypeAPollEnabled.load() &&\n                              !mTargetAnnounced.load() && !mActivated.load();
+        const bool discovery = mDiscoveryActive.load() && mTypeAPollEnabled.load() &&
+                              !mTargetAnnounced.load() && !mActivated.load();
         if (bridgeConnected && now >= nextReaderPoll) {
             bool observedPresent = false;
             if (!PollReaderState(observedPresent, discovery)) {
