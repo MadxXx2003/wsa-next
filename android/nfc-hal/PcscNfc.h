@@ -154,6 +154,7 @@ private:
         {0x28, {0x00}},       // PN_NFC_DEP_SPEED: highest available rate
         {0x29, {}},           // PN_ATR_REQ_GEN_BYTES: empty by default
         {0x2A, {0x30}},       // PN_ATR_REQ_CONFIG: NCI 1.0 default
+        {0x52, {0x00}},       // LF_T3T_MAX: no local Type-3 emulation IDs
     };
     std::atomic_bool mActivated{false};
     std::atomic<std::uint64_t> mActivationEpoch{0};
