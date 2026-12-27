@@ -1582,20 +1582,33 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
             // SENSF_REQ is LEN, CMD, then the four opaque bytes supplied by DH.
-            const std::vector<std::uint8_t> sensfRequest{
+            // Queue it on the RF worker so the NCI command loop remains able to
+            // process deactivation and other controller commands during RF I/O.
+            std::vector<std::uint8_t> sensfRequest{
                 0x06, 0x00, packet.payload[0], packet.payload[1],
                 packet.payload[2], packet.payload[3]
             };
-            std::vector<std::uint8_t> sensfResponse;
-            const bool exchanged = ExchangeFrame(sensfRequest, sensfResponse);
-            std::span<const std::uint8_t> responseBytes;
-            if (exchanged) responseBytes = sensfResponse;
-            SendNci(WN::Nfc::Nci::T3tPollingNotification(responseBytes));
+            bool queued = false;
+            {
+                std::lock_guard<std::mutex> lock(mApduMutex);
+                if (mApduQueue.size() < 32) {
+                    mApduQueue.emplace_back(ApduWorkItem{
+                        std::move(sensfRequest), mActivationEpoch.load(), true, true
+                    });
+                    queued = true;
+                }
+            }
+            if (queued) {
+                mApduCv.notify_one();
+            } else {
+                SendNci(WN::Nfc::Nci::T3tPollingNotification({}));
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "RF_T3T_POLLING_CMD could not be queued: RF worker is full");
+            }
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                "RF_T3T_POLLING_CMD system_code=0x%04X request=0x%02X tsn=0x%02X exchange=%u response=%zu",
+                                "RF_T3T_POLLING_CMD queued: system_code=0x%04X request=0x%02X tsn=0x%02X",
                                 parameters.systemCode, parameters.requestCode,
-                                parameters.timeSlotNumber, exchanged ? 1u : 0u,
-                                sensfResponse.size());
+                                parameters.timeSlotNumber);
             return;
         }
         case kRfSetListenModeRouting: {
