@@ -153,7 +153,7 @@ public:
   return false;
  }
  bool ControlTarget(uint8_t targetNumber,uint8_t operation){
-  if(!IsOpen()||targetNumber==0||targetNumber>2||operation>4)return false;
+  if(!IsOpen()||targetNumber>2||(targetNumber==0&&operation!=0)||operation>4)return false;
   const uint16_t seq=++sequence_;
   if(!Send(0x38,seq,std::vector<uint8_t>{targetNumber,operation}))return false;
   const ULONGLONG deadline=GetTickCount64()+2500;
