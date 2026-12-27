@@ -291,3 +291,15 @@ Do not change this baseline section retroactively. Append dated implementation e
 - Windows job: portable NFC protocol/NCI tests passed; PC/SC host compiled; artifact upload passed.
 - Android ARM64 job: Android 12L HIDL 1.2 HAL module compiled; Magisk module and vendor installer packaging passed; artifact upload passed.
 - This verifies compilation and portable tests only. It does not verify NFC RF behavior, target activation, Type-F polling, Frame/NFC-DEP exchanges, or the physical SM-T585 + PN532 setup.
+
+### 2026-12-27 — Stage 1: discovery scheduling and PN532 poll-profile transport
+
+- Implemented strict NCI 1.0 RF_DISCOVER_CMD parsing for passive NFC-A, NFC-B, and NFC-F polling entries. The parser checks exact payload length, duplicate technology modes, and discovery-frequency values 1 through 10. Unsupported active/listen modes are rejected with STATUS_INVALID_PARAM rather than acknowledged and ignored.
+- Converted NCI technology requests into actual PN532 InAutoPoll type/frequency pairs: NFC-A -> generic passive A plus Jewel; NFC-B -> generic passive B plus ISO14443-4B; NFC-F -> 212 and 424 kbps FeliCa/passive-DEP poll types.
+- Extended the HAL-to-Windows READER_STATE control payload to carry the poll profile, then forwarded it over the existing PN32 serial PollControl command. The firmware validates and stores the profile and returns the configured count in its acknowledgement.
+- Reworked the Blue Pill poller to build each InAutoPoll list from technologies due in the current discovery round. A technology with frequency N is included every Nth scheduler round; skipped rounds are not misreported as empty RF inventories. Type-B fallback only retries without B entries after an explicit PN532 command rejection.
+- Preserved the selected profile across PN532 controller re-probes and reset the round counter when a profile changes.
+- Added portable tests for A/B/F configuration parsing, invalid/unsupported modes, duplicate entries, malformed payloads, zero configurations, and conversion to PN532 type/frequency pairs.
+- Important timing limitation: the frequency ratio is enforced over firmware discovery rounds, currently scheduled by the existing approximately 200 ms main-loop cadence and PN532 InAutoPoll transaction duration. It is not yet calibrated against Android's configured NCI TOTAL_DURATION or proven against the exact RF discovery-period timing in the NCI 1.0 specification. Do not claim cycle-accurate timing.
+- Added a dedicated PlatformIO Blue Pill firmware build job to CI. The job has been added but its first run is pending.
+- Evidence level: code committed and portable tests authored; Windows, Android, and firmware CI results pending; physical PN532/Android behavior not yet verified.
