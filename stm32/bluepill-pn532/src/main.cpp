@@ -124,7 +124,8 @@ void Handle(const Pn532Wire::Frame&f){
   uint8_t selectedPollType=0;
   for(uint8_t i=0;i<lastTargets.count;++i){
    const Pn532Target& target=lastTargets.items[i];
-   if(target.targetNumber!=f.payload[0]||target.rawData[0]!=target.targetNumber)continue;
+   if(target.targetNumber!=f.payload[0]||target.rawLength==0||
+      target.rawData[0]!=target.targetNumber)continue;
    if(target.pollType==0x10&&
       (target.rawLength==9||target.rawLength==12||target.rawLength==15)&&
       target.rawData[3]==0x00&&target.rawData[4]+5u==target.rawLength)
