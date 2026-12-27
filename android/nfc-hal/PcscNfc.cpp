@@ -1588,9 +1588,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             };
             std::vector<std::uint8_t> sensfResponse;
             const bool exchanged = ExchangeFrame(sensfRequest, sensfResponse);
-            const std::span<const std::uint8_t> responseBytes(
-                exchanged ? sensfResponse.data() : nullptr,
-                exchanged ? sensfResponse.size() : 0);
+            std::span<const std::uint8_t> responseBytes;
+            if (exchanged) responseBytes = sensfResponse;
             SendNci(WN::Nfc::Nci::T3tPollingNotification(responseBytes));
             __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                                 "RF_T3T_POLLING_CMD system_code=0x%04X request=0x%02X tsn=0x%02X exchange=%u response=%zu",
