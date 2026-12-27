@@ -103,7 +103,8 @@ private:
     std::uint64_t mCallbackGeneration = 0;  // Protected by mStateMutex.
     std::vector<std::uint8_t> mCardAtr;  // Optional reader metadata; never treated as NFC ATS.
     std::vector<WN::Nfc::Nci::NativeTarget> mTargets;  // Exact PN532 inventory, up to two Tg entries.
-    std::vector<WN::Nfc::Nci::NativeTarget> mAdvertisedTargets;  // ISO-DEP endpoints in current NCI batch.
+    std::vector<WN::Nfc::Nci::NativeTarget> mAdvertisedTargets;
+    std::vector<WN::Nfc::Nci::RfProtocolMapping> mRfProtocolMappings;  // RF_DISCOVER_MAP_CMD state.  // ISO-DEP endpoints in current NCI batch.
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
     bool mOpened = false;
