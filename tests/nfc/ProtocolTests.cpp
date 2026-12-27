@@ -283,10 +283,9 @@ void NciT3tPollingParameters() {
     const std::vector<std::uint8_t> noRequest{0xFF, 0xFF, 0x00, 0x00};
     CHECK(ParseT3tPollingParameters(noRequest, parameters));
     CHECK(parameters.systemCode == 0xFFFF);
-    const std::vector<std::uint8_t> badRequest{0xFF, 0xFF, 0x03, 0x00};
-    CHECK(!ParseT3tPollingParameters(badRequest, parameters));
-    const std::vector<std::uint8_t> badSlots{0xFF, 0xFF, 0x00, 0x02};
-    CHECK(!ParseT3tPollingParameters(badSlots, parameters));
+    const std::vector<std::uint8_t> opaqueSensfParams{0x12, 0x34, 0xA5, 0xFE};
+    CHECK(ParseT3tPollingParameters(opaqueSensfParams, parameters));
+    CHECK(parameters.requestCode == 0xA5 && parameters.timeSlotNumber == 0xFE);
     const std::vector<std::uint8_t> shortCommand{0xFF, 0xFF, 0x00};
     CHECK(!ParseT3tPollingParameters(shortCommand, parameters));
 }
