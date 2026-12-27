@@ -275,14 +275,9 @@ void setup() {
     while (!Serial && static_cast<uint32_t>(millis() - started) < 12000u) delay(10);
 }
 void loop() {
-    if (Serial.available() > 0) {
-        ReceiveAndInstall();
-        return;
-    }
-
-    // Repeat the banner while the host is connected and no update header has
-    // arrived. A one-shot edge-triggered banner can be lost during USB CDC
-    // enumeration, DTR changes, or host-side receive-buffer setup.
+    // Advertise updater readiness before examining RX. Even if USB CDC has
+    // stale bytes queued after the application-to-updater reset, the host
+    // must receive UPD1 before the updater waits for the FWU1 header.
     static uint32_t nextBannerAt = 0;
     if (static_cast<bool>(Serial)) {
         const uint32_t now = millis();
@@ -292,6 +287,11 @@ void loop() {
         }
     } else {
         nextBannerAt = 0;
+    }
+
+    if (Serial.available() > 0) {
+        ReceiveAndInstall();
+        return;
     }
     delay(2);
 }
