@@ -394,7 +394,8 @@ void NciTypeBUndeterminedFrameActivation() {
     target.rawData = {
         0x01,
         0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00
+        0x00, 0x00, 0x00, 0x00,
+        0x00
     };
     CHECK(IsTypeBFrameTarget(target));
     const auto discovered = Pn532DiscoveryNotificationForTarget(
@@ -421,6 +422,19 @@ void NciTypeBUndeterminedFrameActivation() {
     CHECK(activated == expectedActivation);
     target.rawData.pop_back();
     CHECK(!IsTypeBFrameTarget(target));
+
+    target.rawData.push_back(0x02); // Two real ATTRIB_RES bytes: Type-4B ISO-DEP.
+    target.rawData.push_back(0x00);
+    target.rawData[13] = 0x02;
+    CHECK(IsIsoDepTarget(target));
+    CHECK(!IsTypeBFrameTarget(target));
+    const auto isoDiscovery = Pn532DiscoveryNotificationForTarget(
+        target, 1, kDiscoverNtfMore);
+    CHECK(!isoDiscovery.empty());
+    const auto isoActivation = TypeBActivatedNotificationForTarget(
+        1, std::span<const std::uint8_t>(target.rawData.data() + 1, 12),
+        std::span<const std::uint8_t>(target.rawData.data() + 14, 2));
+    CHECK(!isoActivation.empty());
 }
 
 void NciType3FelicaFrameActivation() {
