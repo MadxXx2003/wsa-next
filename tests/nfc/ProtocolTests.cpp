@@ -772,6 +772,12 @@ void NciDiscoveryPackets() {
 
     const std::vector<std::uint8_t> deactivated{0x61, 0x06, 0x02, 0x00, 0x02};
     CHECK(DeactivationNotification(0x00, 0x02) == deactivated);
+    CHECK(DeactivationNotification(0x01, 0x00) ==
+          std::vector<std::uint8_t>({0x61, 0x06, 0x02, 0x01, 0x00}));
+    CHECK(DeactivationNotification(0x02, 0x00) ==
+          std::vector<std::uint8_t>({0x61, 0x06, 0x02, 0x02, 0x00}));
+    CHECK(DeactivationNotification(0x03, 0x00) ==
+          std::vector<std::uint8_t>({0x61, 0x06, 0x02, 0x03, 0x00}));
 }
 void Pn532AutoPollTechnologyDiscovery() {
     using namespace WN::Nfc::Nci;
