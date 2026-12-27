@@ -670,12 +670,6 @@ void PcscNfc::PollLoop() {
                 for (const auto& target : physicalTargets) {
                     if (WN::Nfc::Nci::IsIsoDepTarget(target)) isoDepTargets.push_back(target);
                 }
-                if (discovery) {
-                    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                        "PN532 inventory snapshot: physical=%zu valid_ISO_DEP=%zu (hardware Tg limit=%zu)",
-                                        physicalTargets.size(), isoDepTargets.size(),
-                                        WN::Nfc::Nci::kMaxPn532Targets);
-                }
 
                 auto sameInventory = [](const auto& left, const auto& right) {
                     if (left.size() != right.size()) return false;
@@ -692,6 +686,12 @@ void PcscNfc::PollLoop() {
                 if (announced) {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     previousInventory = mAdvertisedTargets;
+                }
+                if (discovery && !announced) {
+                    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                                        "PN532 inventory ready: physical=%zu valid_ISO_DEP=%zu (hardware Tg limit=%zu)",
+                                        physicalTargets.size(), isoDepTargets.size(),
+                                        WN::Nfc::Nci::kMaxPn532Targets);
                 }
                 if (announced && !sameInventory(previousInventory, isoDepTargets)) {
                     const bool wasActivated = mActivated.exchange(false);
