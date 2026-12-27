@@ -30,7 +30,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install PlatformIO
-        run: python3 -m pip install --user platformio
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pipx
+          pipx install platformio
       - name: Build Blue Pill PN532 firmware
         run: ~/.local/bin/pio run -d stm32/bluepill-pn532 -e bluepill_f103c8
 
