@@ -363,6 +363,7 @@ void NciType2FrameActivation() {
     target.uid = {0x04, 0xA1, 0xB2, 0xC3};
     target.atqa = {0x00, 0x04};
     target.sak = 0x00;
+    target.rawData = {0x01, 0x00, 0x04, 0x00, 0x04, 0x04, 0xA1, 0xB2, 0xC3};
     CHECK(IsType2FrameTarget(target));
     const auto activated = TypeAFrameActivatedNotificationForTarget(
         1, target.uid, target.atqa, target.sak);
