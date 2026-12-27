@@ -355,6 +355,47 @@ void NciT3tPollingParameters() {
     CHECK(!ParseT3tPollingParameters(shortCommand, parameters));
 }
 
+void NciType3FelicaFrameActivation() {
+    using namespace WN::Nfc::Nci;
+    NativeTarget target{};
+    target.targetNumber = 1;
+    target.pollType = 0x11;
+    target.rawData = {
+        0x01, 0x12, 0x01,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17
+    };
+    CHECK(IsType3FrameTarget(target));
+    const std::vector<std::uint8_t> sensfResponse(
+        target.rawData.begin() + 3, target.rawData.end());
+    const auto discovered = Pn532DiscoveryNotificationForTarget(
+        target, 1, kDiscoverNtfMore);
+    const auto expectedDiscovery = Control(
+        kMessageNotification, kRfGroup, kRfDiscover,
+        std::vector<std::uint8_t>{
+            0x01, kProtocolType3Tag, kRfTechModePollF, 0x12,
+            0x01, 0x10,
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+            kDiscoverNtfMore
+        });
+    CHECK(discovered == expectedDiscovery);
+    const auto activated = Type3FrameActivatedNotificationForTarget(
+        1, 1, sensfResponse);
+    const auto expectedActivation = Control(
+        kMessageNotification, kRfGroup, kRfIntfActivated,
+        std::vector<std::uint8_t>{
+            0x01, kRfInterfaceFrame, kProtocolType3Tag, kRfTechModePollF,
+            0x3E, 0x01, 0x12, 0x01, 0x10,
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+            kRfTechModePollF, 0x01, 0x01, 0x00
+        });
+    CHECK(activated == expectedActivation);
+    target.rawData.pop_back();
+    CHECK(!IsType3FrameTarget(target));
+}
+
 void NciType1JewelFrameActivation() {
     using namespace WN::Nfc::Nci;
     NativeTarget target{};
@@ -720,6 +761,7 @@ int main() {
     NciNativeAtsValidation();
     NciType2FrameActivation();
     NciType1JewelFrameActivation();
+    NciType3FelicaFrameActivation();
     NciDiscoveryPackets();
     NciDynamicDiscoveryBatch();
     Pn532AutoPollTechnologyDiscovery();
