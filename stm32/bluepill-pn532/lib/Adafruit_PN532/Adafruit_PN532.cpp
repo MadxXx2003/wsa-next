@@ -832,7 +832,7 @@ bool Adafruit_PN532::inAutoPoll(const uint8_t *targetTypes,
     return false;
   }
   pn532_packetbuffer[0] = 0x60; // InAutoPoll
-  pn532_packetbuffer[1] = 0x01; // One pass over each requested type.
+  pn532_packetbuffer[1] = 0x02; // MaxTg: initialize up to two targets per inventory.
   pn532_packetbuffer[2] = 0x01; // 150 ms polling period.
   for (uint8_t i = 0; i < targetTypeCount; ++i) {
     pn532_packetbuffer[3 + i] = targetTypes[i];
