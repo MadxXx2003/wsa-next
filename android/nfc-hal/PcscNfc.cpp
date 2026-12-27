@@ -1682,8 +1682,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     return;
                 }
 
-                const bool invalidTotalDuration = id == 0x00 && length == 2 &&
-                    packet.payload[offset] == 0x00 && packet.payload[offset + 1] == 0x00;
                 const bool invalidPaBailOut = id == 0x08 && length != 0 &&
                     (length != 1 || packet.payload[offset] != 0x00);
                 const bool invalidPbAfi = id == 0x10 && length != 0 &&
@@ -1719,7 +1717,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     invalid = found == mConfigParameters.end() || id == 0x01 || id == 0x12 || id == 0x4E ||
                         (found != mConfigParameters.end() && length != 0 &&
                          id != 0x29 && length != found->second.size()) ||
-                        invalidTotalDuration || invalidPaBailOut || invalidPbAfi ||
+                        invalidPaBailOut || invalidPbAfi ||
                         invalidPbBailOut || invalidPbSensbParam || invalidPiBitRate ||
                         invalidPaAdvanced || invalidNfcDepSpeed ||
                         invalidAtrReqGenBytes || invalidAtrReqConfig ||
