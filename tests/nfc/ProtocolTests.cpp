@@ -784,6 +784,13 @@ void NciDiscoveryPackets() {
           std::vector<std::uint8_t>({0x60, 0x08, 0x02, 0xB1, 0x00}));
     CHECK(CoreInterfaceErrorNotification(kStatusRfTimeoutError) ==
           std::vector<std::uint8_t>({0x60, 0x08, 0x02, 0xB2, 0x00}));
+    CHECK(IsPollDeactivationSupported(0x01, kProtocolIsoDep, kRfInterfaceIsoDep));
+    CHECK(IsPollDeactivationSupported(0x01, kProtocolType2Tag, kRfInterfaceFrame));
+    CHECK(IsPollDeactivationSupported(0x01, kProtocolType3Tag, kRfInterfaceFrame));
+    CHECK(IsPollDeactivationSupported(0x02, kProtocolNfcDep, kRfInterfaceNfcDep));
+    CHECK(!IsPollDeactivationSupported(0x02, kProtocolIsoDep, kRfInterfaceIsoDep));
+    CHECK(!IsPollDeactivationSupported(0x01, kProtocolType1Tag, kRfInterfaceFrame));
+    CHECK(!IsPollDeactivationSupported(0x02, kProtocolType2Tag, kRfInterfaceFrame));
 }
 void Pn532AutoPollTechnologyDiscovery() {
     using namespace WN::Nfc::Nci;
