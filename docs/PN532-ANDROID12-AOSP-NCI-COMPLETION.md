@@ -637,3 +637,37 @@ application or metadata verification remains `ERRV`.
 
 The Windows host now distinguishes a failed DONE write, a missing/partial
 final response, and a four-byte device rejection such as `ERRD` or `ERRV`.
+
+
+## Resident updater hardening follow-up
+
+The updater path now verifies both backup-register transitions instead of assuming
+that a write succeeded:
+
+- The application writes `WSA_UPDATE_MAGIC` to backup register DR1 and reads it
+  back before sending a successful `BootloaderResponse`. A failed readback returns
+  status `0x02` and does not reset the MCU.
+- The resident updater clears DR1 only after the application bytes and WSA1
+  validity record have both passed verification. It reads DR1 back; failure
+  returns `ERRM` and leaves the updater request asserted.
+- On updater startup, a fixed 12-byte diagnostic record is sent before the
+  periodic `UPD1` banner: `DBG1`, a little-endian 32-bit update-request flag,
+  and a little-endian 32-bit application-valid flag. The Windows host scanner
+  ignores these aligned four-byte words while waiting for `UPD1`.
+  `DBG1 / 1 / 1` means the request marker was seen and the installed
+  application metadata/CRC/vector table are valid. `DBG1 / 0 / 0` means the
+  updater was entered without a request and the application is invalid.
+- The application image limit is now calculated against
+  `flashEnd - kMetadataBytes`; the final 1 KiB page is reserved exclusively
+  for the WSA1 validity record and cannot be overwritten by an application.
+- The application handoff masks and clears external NVIC interrupts, stops
+  SysTick, clears pending SysTick/PendSV, sets VTOR, and enters the validated
+  Thumb reset vector through a naked assembly trampoline. No ordinary C++
+  instructions execute after MSP is changed.
+
+These checks harden the updater state machine, but they do not prove that a
+particular board has the resident updater installed. The first-flash combined
+image must still be installed at `0x08000000`; the application-only update
+binary is linked at `0x08005800`. After installing a new updater build, capture
+the `DBG1` record and the first `UPD1` banner to confirm the board actually
+reached the resident updater.
