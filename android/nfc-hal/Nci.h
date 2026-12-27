@@ -39,6 +39,20 @@ inline constexpr std::uint8_t kMaxControlPayload = 0xFF;
 inline constexpr std::uint8_t kMaxDataPacketPayload = 0xF0;
 inline constexpr std::size_t kMaxReassembledApdu = 65535;
 
+struct NativeTarget {
+    std::uint8_t targetNumber = 0;  // PN532 Tg value, used for InDataExchange.
+    std::vector<std::uint8_t> uid;
+    std::array<std::uint8_t, 2> atqa{};
+    std::uint8_t sak = 0;
+    std::vector<std::uint8_t> ats;
+};
+
+inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
+    return (target.targetNumber == 1 || target.targetNumber == 2) &&
+           IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0 &&
+           IsValidAtsResponseParameters(target.ats);
+}
+
 struct PacketView {
     std::uint8_t messageType{};
     bool moreFragments{};
