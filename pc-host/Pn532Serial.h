@@ -144,5 +144,6 @@ private:
  HANDLE handle_=INVALID_HANDLE_VALUE;
  std::vector<uint8_t> buffer_;
  std::vector<Target> targets_;
- uint16_t sequence_=100;\n bool polling_=true;
+ uint16_t sequence_=100;
+ bool polling_=true;
 };
