@@ -49,7 +49,7 @@ pio run -e bluepill_f103c8_usb_app
 py ..\\..\\tools\\pn532\\merge_firmware.py --bootloader .pio/build/bluepill_f103c8_updater/firmware.bin --application .pio/build/bluepill_f103c8_usb_app/firmware.bin --output .pio/build/firmware-usb-updater.bin
 ```
 
-The workflow publishes two artifacts: `bluepill-pn532-usb-updater` contains the **combined 64 KiB first-flash image**, and `bluepill-pn532-usb-app` contains the **application-only update image**. Flash the combined `firmware-usb-updater.bin` once with the ordinary STM32F1 ROM USART procedure (USB-to-UART adapter, BOOT0 high, write at `0x08000000`). Do not UART-flash the application-only image at `0x08000000`; it is linked for `0x08005C00`. Then return BOOT0 low. No Maple installation is involved. The configured C8 target reserves 22 KiB for the updater and limits the application to 41 KiB and reserves the final 1 KiB page for a CRC-protected validity record. The merge script rejects either component if it exceeds its region.
+The workflow publishes two artifacts: `bluepill-pn532-usb-updater` contains the **combined 64 KiB first-flash image**, and `bluepill-pn532-usb-app` contains the **application-only update image**. Flash the combined `firmware-usb-updater.bin` once with the ordinary STM32F1 ROM USART procedure (USB-to-UART adapter, BOOT0 high, write at `0x08000000`). Do not UART-flash the application-only image at `0x08000000`; it is linked for `0x08005800`. Then return BOOT0 low. No Maple installation is involved. The configured C8 target reserves 22 KiB for the updater and limits the application to 41 KiB and reserves the final 1 KiB page for a CRC-protected validity record. The merge script rejects either component if it exceeds its region.
 
 Routine update from Windows:
 
