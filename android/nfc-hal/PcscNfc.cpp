@@ -523,7 +523,11 @@ bool PcscNfc::PollReaderState(bool& ready, bool pollInventory) {
 }
 
 bool PcscNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response) {
-    if (apdu.size() < 4 || apdu.size() > WN::Nfc::Nci::kMaxReassembledApdu) return false;
+    // An empty NCI DATA payload is the ISO-DEP I_BLOCK presence check
+    // configured through HIDL. The PN532 InDataExchange command accepts a
+    // zero-byte INF field; normal APDUs still require at least four bytes.
+    if ((!apdu.empty() && apdu.size() < 4) ||
+        apdu.size() > WN::Nfc::Nci::kMaxReassembledApdu) return false;
     std::lock_guard<std::mutex> lock(mBridgeMutex);
     const std::uint8_t targetNumber = mActivePn532TargetNumber.load();
     if (targetNumber == 0) {
@@ -576,7 +580,7 @@ bool PcscNfc::ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::
                             "Reader bridge APDU exchange returned a short response: command=%zu bytes response=%zu bytes",
                             apdu.size(), response.size());
     }
-    return !response.empty();
+    return apdu.empty() || !response.empty();
 }
 
 void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
@@ -1807,12 +1811,8 @@ void PcscNfc::HandleData(const PacketView& packet) {
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
                         "NCI DATA APDU reassembled: bytes=%zu", apdu.size());
     if (apdu.empty()) {
-        // Some Android NFC stacks emit a zero-length DATA packet while
-        // tearing down a failed selection. It is not an APDU and must never
-        // reach PC/SC as an empty transaction.
         __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG,
-                            "Ignoring empty NCI DATA payload; no APDU transaction queued");
-        return;
+                            "Empty NCI DATA payload: queueing ISO-DEP I_BLOCK presence check");
     }
 
     bool queued = false;
@@ -1853,6 +1853,23 @@ void PcscNfc::ApduLoop() {
 
         std::vector<std::uint8_t> response;
         if (!ExchangeApdu(work.command, response)) {
+            if (work.command.empty()) {
+                // A failed empty I-block means the RF endpoint did not answer
+                // the configured presence check. Report link loss rather than
+                // returning a fabricated APDU status word as a valid response.
+                __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                                    "ISO-DEP I_BLOCK presence check failed; deactivating lost endpoint");
+                mDiscoveryActive = false;
+                mPollingEnabled = false;
+                mTargetAnnounced = false;
+                mTargetSleepingMask = 0;
+                {
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    mAdvertisedTargets.clear();
+                }
+                SendDeactivation(0x00, 0x02); // IDLE, RF_Link_Loss
+                continue;
+            }
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                 "APDU worker returning 6F00: command=%zu bytes",
                                 work.command.size());
