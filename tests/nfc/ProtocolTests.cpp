@@ -271,6 +271,45 @@ void NciRfProtocolMapping() {
     CHECK(!ParseRfProtocolMappings(excessive, mappings));
 }
 
+void NciRfDiscoveryConfigurations() {
+    using namespace WN::Nfc::Nci;
+    std::vector<RfDiscoveryConfiguration> configs;
+    const std::vector<std::uint8_t> requested{
+        0x03,
+        kRfTechModePollA, 0x01,
+        kRfTechModePollB, 0x03,
+        kRfTechModePollF, 0x0A
+    };
+    CHECK(ParseRfDiscoveryConfigurations(requested, configs));
+    CHECK(configs.size() == 3);
+    const auto profile = BuildPn532PollProfile(configs);
+    CHECK(profile.size() == 6);
+    CHECK(profile[0] == std::pair<std::uint8_t, std::uint8_t>{0x00, 0x01});
+    CHECK(profile[1] == std::pair<std::uint8_t, std::uint8_t>{0x04, 0x01});
+    CHECK(profile[2] == std::pair<std::uint8_t, std::uint8_t>{0x03, 0x03});
+    CHECK(profile[3] == std::pair<std::uint8_t, std::uint8_t>{0x23, 0x03});
+    CHECK(profile[4] == std::pair<std::uint8_t, std::uint8_t>{0x01, 0x0A});
+    CHECK(profile[5] == std::pair<std::uint8_t, std::uint8_t>{0x02, 0x0A});
+
+    const std::vector<std::uint8_t> noPoll{0x00};
+    CHECK(ParseRfDiscoveryConfigurations(noPoll, configs));
+    CHECK(configs.empty());
+    CHECK(BuildPn532PollProfile(configs).empty());
+
+    const std::vector<std::uint8_t> badFrequency{0x01, kRfTechModePollA, 0x00};
+    CHECK(!ParseRfDiscoveryConfigurations(badFrequency, configs));
+    const std::vector<std::uint8_t> unsupportedListen{0x01, 0x80, 0x01};
+    CHECK(!ParseRfDiscoveryConfigurations(unsupportedListen, configs));
+    const std::vector<std::uint8_t> unsupportedActive{0x01, kRfTechModePollActive, 0x01};
+    CHECK(!ParseRfDiscoveryConfigurations(unsupportedActive, configs));
+    const std::vector<std::uint8_t> duplicateMode{
+        0x02, kRfTechModePollA, 0x01, kRfTechModePollA, 0x02
+    };
+    CHECK(!ParseRfDiscoveryConfigurations(duplicateMode, configs));
+    const std::vector<std::uint8_t> truncated{0x01, kRfTechModePollA};
+    CHECK(!ParseRfDiscoveryConfigurations(truncated, configs));
+}
+
 void NciT3tPollingParameters() {
     using namespace WN::Nfc::Nci;
     T3tPollingParameters parameters{};
@@ -597,6 +636,7 @@ int main() {
     NciInitializationPackets();
     NciRfProtocolMapping();
     NciT3tPollingParameters();
+    NciRfDiscoveryConfigurations();
     NciNativeAtsValidation();
     NciDiscoveryPackets();
     NciDynamicDiscoveryBatch();
