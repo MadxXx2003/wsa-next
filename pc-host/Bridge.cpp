@@ -271,13 +271,28 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 break;
             }
             case Type::ReaderState:
-                if (!greeted || !frame->payload.empty()) {
+                if (!greeted ||
+                    (pn532Reader && (frame->payload.size() != 1 || frame->payload[0] > 1)) ||
+                    (!pn532Reader && !frame->payload.empty())) {
                     endReason = "invalid READER_STATE request";
-                    Log("ERROR", id, "invalid READER_STATE request greeted=%d payload=%zu", greeted, frame->payload.size());
+                    Log("ERROR", id, "invalid READER_STATE request greeted=%d payload=%zu backend=%s",
+                        greeted, frame->payload.size(), pn532Reader ? "PN532" : "PCSC");
                     return;
                 }
-                if (pn532Reader) pn532Reader->Pump();
-                else Refresh(card, error, id, "reader-state request");
+                if (pn532Reader) {
+                    const bool enableInventory = frame->payload[0] != 0;
+                    if (!pn532Reader->SetPolling(enableInventory)) {
+                        endReason = "PN532 poll-control transaction failed";
+                        Log("ERROR", id, "PN532 poll-control failed: requested=%u",
+                            enableInventory ? 1u : 0u);
+                        return;
+                    }
+                    Log("RF", id, "PN532 inventory polling %s",
+                        enableInventory ? "enabled (discovery)" : "paused (target session/batch)");
+                    pn532Reader->Pump();
+                } else {
+                    Refresh(card, error, id, "reader-state request");
+                }
                 if (!sendState()) { endReason = "reader state send failed"; return; }
                 break;
             case Type::ApduRequest: {
