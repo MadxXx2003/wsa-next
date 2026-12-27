@@ -517,7 +517,7 @@ bool PcscNfc::PollReaderState(bool& ready, bool pollInventory) {
     // are debounced by PollLoop so one missed PN532 inventory cycle cannot
     // withdraw a stable ISO-DEP target.
     if (ready && !mCardReady.exchange(true)) {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "Native NFC-A target present");
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "Native PN532 RF target present");
     }
     return true;
 }
