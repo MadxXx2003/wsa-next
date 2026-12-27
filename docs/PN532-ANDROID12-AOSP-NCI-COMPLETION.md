@@ -441,3 +441,49 @@ The PN532 User Manual UM0701-02 defines InAutoPoll type 0x20 as passive 106-kbps
 GitHub Actions run [52156938583](https://github.com/MadxXx2003/wsa-next/actions/runs/52156938583) passed all three jobs on implementation commit 0fd86252bcb22639685812674b21a3681e7f6f86: Windows NCI/protocol tests and PC/SC host build; Android 12L HIDL 1.2 ARM64 HAL build plus Magisk/vendor installer packaging; and Blue Pill PN532 firmware build. The run uploaded the Windows host, Android HAL installer, and Blue Pill firmware artifacts.
 
 This CI pass proves compilation, packaging, and the portable packet fixtures; it does not prove physical RF activation or APDU exchange on the SM-T585 setup. The next hardware trace must show, for one ISO-DEP card, the PN532 AutoPoll record with poll type 0x20 and actual ATS, followed by RF_INTF_ACTIVATED_NTF and no RF_DISCOVER_NTF / RF_DISCOVER_SELECT_CMD. Then verify an APDU round trip. For two endpoints, verify MORE/LAST followed by Android's select command and activation.
+
+## 2026-12-27 — Poll-side RF deactivation and sleeping-target reactivation
+
+### Specification findings
+
+The previous implementation rejected both SLEEP and SLEEP_AF for every active target. That was too broad and caused the hardware trace's repeated Android timeout. NCI 1.0 §5.2.5 and §7.3.2 require the NFCC to perform the RF-protocol deactivation before sending the response/notification pair, retain the discovery entry as sleeping, and move to RFST_W4_HOST_SELECT. NCI 1.0 §8.3.2.3 allows Sleep Mode on the poll-side ISO-DEP interface but explicitly disallows Sleep_AF there. NCI 1.0 §8.4.3.3 defines NFC-DEP deactivation differently: Idle/Discovery require RLS_REQ; Sleep_AF requires DSL_REQ; Sleep Mode is not allowed.
+
+NXP PN532 UM0701-02 §§7.3.10–7.3.12 confirms the correct command mapping:
+- InDeselect (D4 44 Tg / D5 45 Status) preserves the target context and uses the technology-specific deselect action. For ISO/IEC 14443-4 it sends S(DESELECT); for NFC-DEP it sends DSL_REQ; for Type A/B it sends HLTA/HLTB.
+- InRelease (D4 52 Tg / D5 53 Status) removes the target context. For ISO/IEC 14443-4 it sends DESELECT; for NFC-DEP it sends RLS_REQ.
+- InSelect (D4 54 Tg / D5 55 Status) reactivates a previously deselected target. For ISO/IEC 14443-4 Type A it repeats WUPA/anticollision/SELECT and RATS; for passive NFC-DEP it performs the technology-specific wake-up and ATR activation.
+- InDataExchange can automatically reselect a deselected target, but that is too late to use as the NCI activation procedure: the NFCC must finish activation before it sends RF_INTF_ACTIVATED_NTF.
+
+### Code changes
+
+- **stm32/bluepill-pn532/lib/Adafruit_PN532/Adafruit_PN532.cpp/.h**
+  - Added checked InDeselect and InSelect commands. Both validate the PN532 response direction, response opcode, and status byte; neither fabricates a successful result.
+- **stm32/bluepill-pn532/src/Pn532Controller.cpp/.h**
+  - Added a target lifecycle operation. NCI Idle/Discovery route to InRelease; Sleep/Sleep_AF route to InDeselect; the bridge-private reselect operation routes to InSelect.
+- **stm32/bluepill-pn532/src/main.cpp**
+  - Extended the existing target-control request payload to carry both PN532 Tg and operation. The response reports the actual PN532 command result.
+- **pc-host/Pn532Serial.h and pc-host/Bridge.cpp**
+  - Forward Tg and operation without translating a PN532 status into success. The existing wire message identifiers are retained for compatibility with the current v2 bridge framing; the payload contract is now two bytes.
+- **android/nfc-hal/PcscNfc.cpp/.h**
+  - Added a generic target-control bridge operation.
+  - SLEEP is accepted for the Poll ISO-DEP interface; SLEEP_AF is accepted for Poll NFC-DEP; incompatible interface/type combinations are rejected without an NTF, as NCI requires.
+  - Successful Sleep/Sleep_AF keeps the advertised discovery collection and marks the NCI discovery ID as sleeping. A later host selection issues PN532 InSelect before RF_INTF_ACTIVATED_NTF.
+  - Idle/Discovery now release the active PN532 target instead of only clearing software state.
+  - If a required protocol deactivation fails, the HAL falls back to an Idle notification with RF_Link_Loss rather than claiming that the requested sleep succeeded.
+  - RF_DISCOVER_SELECT activation failures are reported as CORE_GENERIC_ERROR_NTF(DISCOVERY_TARGET_ACTIVATION_FAILED), separate from the successful RF_DISCOVER_SELECT_RSP, and the controller remains in host-select state.
+- **tests/nfc/ProtocolTests.cpp**
+  - Added exact packet assertions for Idle, Sleep, Sleep_AF, and Discovery RF_DEACTIVATE_NTF payloads. Hardware-specific PN532 command execution still requires the firmware build and physical retest.
+
+### Full-project audit findings still open
+
+This is not a claim that the entire NCI 1.0 feature set is complete. The first pass against NCI 1.0, the Android 12 AOSP NFA/NCI state machine, and PN532 UM0701-02 identified these separate work items:
+1. **NFC-DEP:** activation, ATR/PSL parameter handling, complete data exchange/chaining/error recovery, and correct RLS_REQ/DSL_REQ lifecycle still need end-to-end conformance tests. Do not infer NFC-DEP support from an ISO-DEP target.
+2. **RF discovery collection:** PN532 InAutoPoll returns when a poll family finds a target; it is not a simultaneous inventory across all NCI technologies. The firmware's current pause-on-target behavior needs review against NCI greedy collection, multiple technologies, multiple endpoints, and sleeping-target rediscovery.
+3. **CORE_SET_CONFIG / CORE_GET_CONFIG:** the hardware trace contained unresolved parameter IDs (SET 0x51/0x58 and GET 0x30/0x31/0x32/0x38/0x50). Validate each against the NCI 1.0 parameter tables and Android 12's actual request sequence; do not accept unknown IDs as no-op success.
+4. **Frame RF interface:** Type-1 bit-level framing, NFC-V, technology-specific sleep handling, and complete Type-3/FeliCa payload and time-slot semantics require separate coverage.
+5. **RF_DISCOVER_MAP and RF_DISCOVER_SELECT:** test atomic map replacement, protocol/interface compatibility, invalid IDs, multiple protocols per endpoint, and activation failures against AOSP's state machine.
+6. **NCI connection/data path:** audit CORE_CONN_CREATE/CLOSE, connection credits, static connection ID, data packet segmentation/reassembly, maximum payload, queue cancellation, and timeout/error notification behavior under concurrent deactivation.
+7. **Lifecycle and reset:** test CORE_RESET, CORE_INIT, HIDL open/close/death, reader removal, USB bridge loss, and reset during in-flight APDUs so stale RF sessions cannot survive.
+8. **Physical validation:** CI cannot prove RF correctness. Required hardware evidence includes Type-A ISO-DEP APDU/NDEF read, repeated Sleep/Select cycles, Idle and Discovery release, multiple tags, Type-B, Type-2 Frame, and a clean NFC disable/enable cycle.
+
+Each item remains open until source review, targeted tests, CI, and where relevant physical-reader evidence are recorded.
