@@ -1684,7 +1684,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
             if (packet.payload.size() != 3) {
-                SendNci(StatusResponse(kRfGroup, packet.opcode, 0x02));
+                SendNci(StatusResponse(kRfGroup, packet.opcode,
+                                       WN::Nfc::Nci::kStatusSyntaxError));
                 return;
             }
             const bool isoDepSelection =
@@ -1757,8 +1758,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             if (activation.empty()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0xA1));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                    "ISO-DEP selection has no valid physical activation parameters: Tg=%u pollType=0x%02X ATS=%zu",
-                                    target.targetNumber, target.pollType, target.ats.size());
+                                    "RF selection has no valid physical activation parameters: Tg=%u pollType=0x%02X interface=0x%02X ATS=%zu",
+                                    target.targetNumber, target.pollType, requestedInterface,
+                                    target.ats.size());
                 return;
             }
             SendNci(StatusResponse(kRfGroup, packet.opcode));
