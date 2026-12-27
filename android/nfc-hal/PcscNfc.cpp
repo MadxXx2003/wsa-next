@@ -1752,7 +1752,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         invalidPbBailOut || invalidPbSensbParam || invalidPiBitRate ||
                         invalidPaAdvanced || invalidNfcDepSpeed ||
                         invalidAtrReqGenBytes || invalidAtrReqConfig ||
-                        invalidFRate || unsupportedFRequestCode ||\n                        unsupportedRfFieldInfo || invalidNfceeAction;
+                        invalidFRate || unsupportedFRequestCode ||
+                        unsupportedRfFieldInfo || invalidNfceeAction;
                     if (!invalid && length == 0) {
                         // NCI 1.0 defines Len=0 as restoring the parameter's
                         // default value, not as an empty value.
