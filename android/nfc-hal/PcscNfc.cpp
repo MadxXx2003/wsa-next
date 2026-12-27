@@ -2640,6 +2640,8 @@ void PcscNfc::HandleData(const PacketView& packet) {
         result != WN::Nfc::Nci::ReassemblyResult::Complete) {
         __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                             "Discarded invalid or oversized NCI data chain; receive credit returned");
+        if (activeInterface == kRfInterfaceIsoDep)
+            SendNci(CoreInterfaceErrorNotification(kStatusRfProtocolError, 0));
         return;
     }
 
@@ -2728,26 +2730,23 @@ void PcscNfc::ApduLoop() {
                 continue;
             }
             if (work.command.empty()) {
-                // A failed empty I-block means the RF endpoint did not answer
-                // the configured presence check. Report link loss rather than
-                // returning a fabricated APDU status word as a valid response.
+                // NCI 1.0 §8.3.2.4 requires an RF_TIMEOUT_ERROR notification
+                // for a failed ISO-DEP presence-check I-Block. The DH decides
+                // whether to deactivate; the NFCC remains in POLL_ACTIVE.
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                    "ISO-DEP I_BLOCK presence check failed; deactivating lost endpoint");
-                mDiscoveryActive = false;
-                mPollingEnabled = false;
-                mTargetAnnounced = false;
-                mTargetSleepingMask = 0;
-                {
-                    std::lock_guard<std::mutex> stateLock(mStateMutex);
-                    mAdvertisedTargets.clear();
-                }
-                SendDeactivation(0x00, 0x02); // IDLE, RF_Link_Loss
+                                    "ISO-DEP I_BLOCK presence check timed out; sending CORE_INTERFACE_ERROR_NTF");
+                SendNci(WN::Nfc::Nci::CoreInterfaceErrorNotification(
+                    WN::Nfc::Nci::kStatusRfTimeoutError, 0));
                 continue;
             }
+            // Never synthesize an APDU status word for a failed RF exchange.
+            // NCI reports transport failure on the active ISO-DEP connection.
             __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
-                                "APDU worker returning 6F00: command=%zu bytes",
+                                "APDU RF exchange failed: command=%zu bytes; sending RF_TRANSMISSION_ERROR",
                                 work.command.size());
-            response = {0x6F, 0x00};
+            SendNci(WN::Nfc::Nci::CoreInterfaceErrorNotification(
+                WN::Nfc::Nci::kStatusRfTransmissionError, 0));
+            continue;
         }
 
         // Never deliver a response from a previous RF activation into a new
