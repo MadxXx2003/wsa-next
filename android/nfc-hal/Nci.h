@@ -537,8 +537,7 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     const std::span<const std::uint8_t> raw(target.rawData.data(), target.rawData.size());
     if (discoveryId == 0 || raw.empty()) return {};
 
-    if (target.pollType == 0x10 || target.pollType == 0x20 ||
-        target.pollType == 0x40) {
+    if (target.pollType == 0x10 || target.pollType == 0x20) {
         if (raw.size() < 5 || raw[0] != target.targetNumber) return {};
         const std::size_t uidLength = raw[4];
         if (uidLength == 0 || uidLength > raw.size() - 5) return {};
@@ -546,7 +545,6 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
         const std::array<std::uint8_t, 2> atqa{raw[1], raw[2]};
         const std::uint8_t sak = raw[3];
         const std::uint8_t protocol = target.pollType == 0x20 ? kProtocolIsoDep :
-            target.pollType == 0x40 ? kProtocolNfcDep :
             sak == 0x00 ? kProtocolType2Tag : kProtocolMifare;
         return TypeADiscoveryNotificationForProtocol(
             discoveryId, protocol, uid, atqa, sak, notificationType);
@@ -560,8 +558,7 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
             discoveryId, raw.subspan(1, 12), notificationType);
     }
 
-    if (target.pollType == 0x11 || target.pollType == 0x12 ||
-        target.pollType == 0x41 || target.pollType == 0x42) {
+    if (target.pollType == 0x11 || target.pollType == 0x12) {
         // POL_RES length is 18/20. Passive DEP appends the genuine ATR_RES
         // after the same SENSF_RES fields; retain it in rawData without
         // pretending it is part of the NCI technology parameters.
@@ -569,22 +566,21 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
             (raw[1] != 18 && raw[1] != 20) || raw[2] != 0x01) return {};
         const std::size_t pollResponseLength = raw[1];
         const std::size_t baseLength = 1 + pollResponseLength;
-        const bool dep = target.pollType == 0x41 || target.pollType == 0x42;
-        if (raw.size() < baseLength || (!dep && raw.size() != baseLength) ||
-            (dep && raw.size() < baseLength + 16)) return {};
-        const std::uint8_t bitRate =
-            (target.pollType == 0x12 || target.pollType == 0x42) ? 2 : 1;
-        const std::uint8_t protocol = dep ? kProtocolNfcDep : kProtocolType3Tag;
+        if (raw.size() != baseLength) return {};
+        const std::uint8_t bitRate = target.pollType == 0x12 ? 2 : 1;
+        const std::uint8_t protocol = kProtocolType3Tag;
         return TypeFDiscoveryNotificationForTarget(
             discoveryId, bitRate, raw.subspan(3, pollResponseLength - 2),
             protocol, notificationType);
     }
 
     if (target.pollType == 0x04) {
-        if (raw.size() != 7 || raw[0] != target.targetNumber) return {};
+        if (!IsType1FrameTarget(target)) return {};
         const std::array<std::uint8_t, 2> sensRes{raw[1], raw[2]};
         return Type1DiscoveryNotificationForTarget(discoveryId, sensRes, notificationType);
     }
+    // NFC-DEP targets are retained by the inventory parser, but this branch
+    // does not advertise them until the NFC-DEP RF interface/data path exists.
     return {};
 }
 
