@@ -42,7 +42,10 @@ void WriteLe16(uint8_t* p, uint16_t v) {
     p[0] = static_cast<uint8_t>(v); p[1] = static_cast<uint8_t>(v >> 8);
 }
 void WriteLe32(uint8_t* p, uint32_t v) {
-    p[0] = static_cast<uint8_t>(v); p[1] = static_cast<uint8_t>(v >> 8);
+    p[0] = static_cast<uint8_t>(v);
+    p[1] = static_cast<uint8_t>(v >> 8);
+    p[2] = static_cast<uint8_t>(v >> 16);
+    p[3] = static_cast<uint8_t>(v >> 24);
 }
 uint32_t Crc32Update(uint32_t crc, const uint8_t* data, size_t size) {
     for (size_t i = 0; i < size; ++i) {
@@ -138,8 +141,6 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
     std::printf("Updater: requesting resident USB updater on %s...\n", port.c_str());
 
     HANDLE h = INVALID_HANDLE_VALUE;
-    // The resident updater announces itself with UPD1. This avoids sending
-    // application protocol bytes into an updater during recovery/retry.
     if (!WaitForUpdaterPort(port, h, 4000)) {
         Pn532Serial app;
         std::string error;
@@ -152,7 +153,7 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
             app.Close(); return 3;
         }
         app.Close();
-        Sleep(1200); // allow USB CDC to detach and enumerate in updater mode
+        Sleep(1200);
         if (!WaitForUpdaterPort(port, h, 20000)) {
             std::fprintf(stderr, "Updater: USB updater did not announce itself on %s.\\n", port.c_str());
             return 4;
@@ -170,7 +171,6 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
         std::fprintf(stderr, "Updater: device rejected image header or flash erase failed.\n"); CloseHandle(h); return 5;
     }
 
-    // USB CDC is a byte stream; its DCB baud rate does not set USB signaling speed.
     size_t chunkSize = ReadUpdateSetting("WSA_UPDATE_CHUNK", kDefaultChunk, kMinChunk, kMaxChunk);
     chunkSize &= ~size_t(1);
     if (chunkSize < kMinChunk) chunkSize = kMinChunk;
@@ -186,7 +186,6 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
         uint32_t crc = Crc32Update(0xFFFFFFFFu, packetHeader + 4, 6);
         crc = Crc32Update(crc, image.data() + offset, count) ^ 0xFFFFFFFFu;
         WriteLe32(packetHeader + 10, crc);
-        // Send the header and payload as one contiguous USB CDC write.
         std::vector<uint8_t> packet(sizeof(packetHeader) + count);
         std::memcpy(packet.data(), packetHeader, sizeof(packetHeader));
         std::memcpy(packet.data() + sizeof(packetHeader), image.data() + offset, count);
@@ -194,9 +193,6 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
             std::fprintf(stderr, "Updater: USB write failed at offset 0x%zX.\\n", offset);
             CloseHandle(h); return 6;
         }
-        // The updater returns four-byte ERR* status codes on failure, but
-        // eight-byte ACK1 records on success. Read the status first so an
-        // updater-side failure is not hidden behind an ACK-sized timeout.
         uint8_t status[4]{};
         if (!ReadExact(h, status, sizeof(status), 20000)) {
             std::fprintf(stderr, "Updater: timed out waiting for the device response at offset 0x%zX.\\n", offset);
@@ -210,8 +206,8 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
             const char* reason = "unknown updater response";
             if (std::strcmp(code, "ERRP") == 0) reason = "invalid DATA packet header, offset, or length";
             else if (std::strcmp(code, "ERRT") == 0) reason = "timed out receiving the DATA packet";
-            else if (std::strcmp(code, "ECRC") == 0) reason = "DATA packet CRC mismatch (transport bytes differ from the host packet)";
-            else if (std::strcmp(code, "EFLA") == 0) reason = "STM32 flash programming failed after the packet passed CRC validation";
+            else if (std::strcmp(code, "ECRC") == 0) reason = "DATA packet CRC mismatch";
+            else if (std::strcmp(code, "EFLA") == 0) reason = "STM32 flash programming failed after packet CRC validation";
             else if (std::strcmp(code, "ERRW") == 0) reason = "legacy updater reported packet CRC mismatch or flash programming failure";
             else if (std::strcmp(code, "ERRD") == 0) reason = "invalid finalization record";
             else if (std::strcmp(code, "ERRV") == 0) reason = "final image verification failed";
@@ -219,22 +215,22 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
                 uint8_t crcDetail[8]{};
                 if (ReadExact(h, crcDetail, sizeof(crcDetail), 1200)) {
                     std::fprintf(stderr,
-                        "Updater: ECRC at offset 0x%zX, length %u; device calculated %08X, host supplied %08X.\\n",
+                        "Updater: ECRC at offset 0x%zX, length %u; device calculated %08X, host supplied %08X.\n",
                         offset, count, ReadLe32(crcDetail), ReadLe32(crcDetail + 4));
                 } else {
                     std::fprintf(stderr,
-                        "Updater: ECRC at offset 0x%zX, length %u; no CRC detail received (older updater or truncated reply).\\n",
+                        "Updater: ECRC at offset 0x%zX, length %u; no CRC detail received (older updater or truncated reply).\n",
                         offset, count);
                 }
             } else {
-                std::fprintf(stderr, "Updater: device returned %s at offset 0x%zX (%s).\\n", code, offset, reason);
+                std::fprintf(stderr, "Updater: device returned %s at offset 0x%zX (%s).\n", code, offset, reason);
             }
             CloseHandle(h); return 6;
         }
         uint8_t nextOffset[4]{};
         if (!ReadExact(h, nextOffset, sizeof(nextOffset), 5000) ||
             ReadLe32(nextOffset) != offset + count) {
-            std::fprintf(stderr, "Updater: invalid ACK offset at 0x%zX.\\n", offset);
+            std::fprintf(stderr, "Updater: invalid ACK offset at 0x%zX.\n", offset);
             CloseHandle(h); return 6;
         }
         offset += count;
