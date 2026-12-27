@@ -308,7 +308,7 @@ void NciRfDiscoveryConfigurations() {
     CHECK(ParseRfDiscoveryConfigurations(requested, configs));
     CHECK(configs.size() == 3);
     const auto profile = BuildPn532PollProfile(configs);
-    CHECK(profile.size() == 6);
+    CHECK(profile.size() == 5);
     CHECK(profile[0].first == 0x00);
     CHECK(profile[0].second == 0x01);
     CHECK(profile[1].first == 0x04);
@@ -319,8 +319,6 @@ void NciRfDiscoveryConfigurations() {
     CHECK(profile[3].second == 0x03);
     CHECK(profile[4].first == 0x01);
     CHECK(profile[4].second == 0x0A);
-    CHECK(profile[5].first == 0x02);
-    CHECK(profile[5].second == 0x0A);
 
     const std::vector<std::uint8_t> noPoll{0x00};
     CHECK(ParseRfDiscoveryConfigurations(noPoll, configs));
@@ -403,9 +401,9 @@ void NciTypeBUndeterminedFrameActivation() {
     const auto expectedDiscovery = Control(
         kMessageNotification, kRfGroup, kRfDiscover,
         std::vector<std::uint8_t>{
-            0x01, kProtocolUndetermined, kRfTechModePollB, 0x0D, 0x0C,
-            0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, kDiscoverNtfMore
+            0x01, kProtocolUndetermined, kRfTechModePollB, 0x0C, 0x0B,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            kDiscoverNtfMore
         });
     CHECK(discovered == expectedDiscovery);
     const auto activated = TypeBFrameActivatedNotificationForTarget(
@@ -414,9 +412,8 @@ void NciTypeBUndeterminedFrameActivation() {
         kMessageNotification, kRfGroup, kRfIntfActivated,
         std::vector<std::uint8_t>{
             0x01, kRfInterfaceFrame, kProtocolUndetermined,
-            kRfTechModePollB, 0x3E, 0x01, 0x0D, 0x0C,
-            0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00,
+            kRfTechModePollB, 0x3E, 0x01, 0x0C, 0x0B,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             kRfTechModePollB, 0x00, 0x00, 0x00
         });
     CHECK(activated == expectedActivation);
@@ -449,7 +446,8 @@ void NciTypeBFrameParameters() {
     const std::vector<std::uint8_t> expectedDiscovery{
         0x61, 0x03, 0x11,
         0x01, kProtocolUndetermined, kRfTechModePollB, 0x0C, 0x0B,
-        0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        kDiscoverNtfLast
     };
     CHECK(discovery == expectedDiscovery);
 
@@ -458,7 +456,7 @@ void NciTypeBFrameParameters() {
         0x61, 0x05, 0x17,
         0x01, kRfInterfaceFrame, kProtocolUndetermined, kRfTechModePollB,
         0x3E, 0x01, 0x0C, 0x0B,
-        0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         kRfTechModePollB, 0x00, 0x00, 0x00
     };
     CHECK(activated == expectedActivation);
@@ -673,9 +671,9 @@ void Pn532AutoPollTechnologyDiscovery() {
     CHECK(!packet.empty());
     CHECK(packet[4] == kProtocolIsoDep);
     CHECK(packet[5] == kRfTechModePollB);
-    CHECK(packet[6] == 13);
-    CHECK(packet[7] == 12);
-    CHECK(packet[8] == 0x50); // The NCI SENSB_RES starts at the ATQB, not Tg.
+    CHECK(packet[6] == 12);
+    CHECK(packet[7] == 11);
+    CHECK(packet[8] == 0x12); // NCI omits the ATQB 0x50 response code.
 
     // ISO14443-4B activation carries the exact ATQB and ATTRIB_RES bytes.
     const std::vector<std::uint8_t> atqb{
@@ -689,7 +687,7 @@ void Pn532AutoPollTechnologyDiscovery() {
     CHECK(typeBActivation[4] == kRfInterfaceIsoDep);
     CHECK(typeBActivation[5] == kProtocolIsoDep);
     CHECK(typeBActivation[6] == kRfTechModePollB);
-    CHECK(typeBActivation[10] == 12);
+    CHECK(typeBActivation[10] == 11);
     CHECK(typeBActivation[typeBActivation.size() - 2] == 1);
     CHECK(typeBActivation.back() == 0x00);
 
