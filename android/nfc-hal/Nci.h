@@ -217,7 +217,7 @@ inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
             append(fBitRate == 0x01 ? 0x01 : 0x02, config.frequency);
             break;
         default:
-            break; // Parser rejects unsupported modes.
+            break; // Valid NCI modes outside passive A/B/F are not serviced here.
         }
     }
     return profile;
