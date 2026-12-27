@@ -221,6 +221,9 @@ void NciDynamicDiscoveryBatch() {
     native.sak = 0x20;
     native.ats.assign(ats.begin(), ats.end());
     CHECK(IsIsoDepTarget(native));
+    native.ats.clear();
+    CHECK(IsIsoDepTarget(native)); // ATS is not a discovery prerequisite.
+    native.ats = {0x06, 0x75, 0x77, 0x81};
     native.sak = 0x00;
     CHECK(!IsIsoDepTarget(native));
     native.sak = 0x20;
