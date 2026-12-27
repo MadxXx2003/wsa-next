@@ -125,6 +125,9 @@ private:
     std::atomic<std::uint8_t> mActivePn532TargetNumber{0};
     std::atomic<std::uint8_t> mActiveRfInterface{0};
     std::atomic<std::uint8_t> mActiveProtocol{0};
+    std::atomic<std::uint8_t> mActiveRfTechMode{0};
+    std::atomic<std::uint8_t> mActiveTxBitRate{0};
+    std::atomic<std::uint8_t> mActiveRxBitRate{0};
     std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
         {0x01, {0x01}},       // CON_DEVICE_LIMIT: one native target (read-only)
