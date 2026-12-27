@@ -1432,10 +1432,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
                         {0x19, {0x00}},       // PF_RC_CODE: default SENSF_REQ request code
                     };
+                    mRfProtocolMappings.clear();
+                    mRfProtocolMappingValid = true;
                 }
                 mPendingData.Reset();
-                mRfProtocolMappings.clear();
-                mRfProtocolMappingValid = true;
             }
             SendNci(CoreResetResponse(resetConfig ? 0x01 : 0x00));
             return;
