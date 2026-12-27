@@ -691,3 +691,17 @@ NCI Sleep must allow a later `InSelect` to reactivate that same physical target.
 Failed release commands do not alter the cache. The fix changes only firmware
 bookkeeping after a confirmed successful command; it does not reinterpret
 PN532 status 0x27 or turn a failed `InDeselect` into success.
+
+
+### HAL build identity for device-log correlation
+
+Every HIDL `open` now logs the literal build marker
+`pn532-aosp12-completion-target-cache-fix-1`. Capture that line before
+interpreting RF deactivation traces. In this source, a host-requested
+Sleep failure followed by a successful all-target InRelease clears the active
+PN532 target number before the HAL can process another deactivation command.
+The corresponding fallback notification uses NCI reason `DH_REQUEST`
+(`0x00`). A device log that instead shows a host-requested fallback with
+reason `0x02`, or repeated Tg-specific InDeselect requests after the fallback,
+does not match this build's state transitions and must be correlated with the
+installed binary and the complete RX/TX NCI command sequence.
