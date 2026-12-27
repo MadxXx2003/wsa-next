@@ -185,7 +185,9 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
             const char* reason = "unknown updater response";
             if (std::strcmp(code, "ERRP") == 0) reason = "invalid DATA packet header, offset, or length";
             else if (std::strcmp(code, "ERRT") == 0) reason = "timed out receiving the DATA packet";
-            else if (std::strcmp(code, "ERRW") == 0) reason = "packet CRC mismatch or flash programming failure";
+            else if (std::strcmp(code, "ECRC") == 0) reason = "DATA packet CRC mismatch (transport bytes differ from the host packet)";
+            else if (std::strcmp(code, "EFLA") == 0) reason = "STM32 flash programming failed after the packet passed CRC validation";
+            else if (std::strcmp(code, "ERRW") == 0) reason = "legacy updater reported packet CRC mismatch or flash programming failure";
             else if (std::strcmp(code, "ERRD") == 0) reason = "invalid finalization record";
             else if (std::strcmp(code, "ERRV") == 0) reason = "final image verification failed";
             std::fprintf(stderr, "Updater: device returned %s at offset 0x%zX (%s).\\n", code, offset, reason);
