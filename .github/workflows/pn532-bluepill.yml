@@ -33,7 +33,7 @@ jobs:
 
       - name: Build firmware
         working-directory: stm32/bluepill-pn532
-        run: pio run
+        run: pio run -e bluepill_f103c8
 
       - name: Build resident USB updater and offset application
         working-directory: stm32/bluepill-pn532
