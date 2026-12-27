@@ -2436,14 +2436,12 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
 
-            // NCI 1.0 Poll-side ISO-DEP supports Sleep Mode, but not Sleep_AF.
-            // Poll-side NFC-DEP supports Sleep_AF, but not Sleep Mode.
-            if ((requestedType == 0x01 &&
-                 (activeInterface != WN::Nfc::Nci::kRfInterfaceIsoDep ||
-                  activeProtocol != WN::Nfc::Nci::kProtocolIsoDep)) ||
-                (requestedType == 0x02 &&
-                 (activeInterface != WN::Nfc::Nci::kRfInterfaceNfcDep ||
-                  activeProtocol != WN::Nfc::Nci::kProtocolNfcDep))) {
+            // NCI 1.0 permits Poll Frame Sleep for Type-2/Type-3 targets,
+            // Poll ISO-DEP Sleep (not Sleep_AF), and Poll NFC-DEP Sleep_AF
+            // (not Sleep). Other combinations are rejected until their
+            // technology-specific PN532 release path is implemented.
+            if (!WN::Nfc::Nci::IsPollDeactivationSupported(
+                    requestedType, activeProtocol, activeInterface)) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode,
                                        WN::Nfc::Nci::kStatusRejected));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
