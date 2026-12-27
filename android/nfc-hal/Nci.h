@@ -373,6 +373,14 @@ inline bool IsValidAtsResponseParameters(
     return offset <= atsResponseParameters.size();
 }
 
+inline bool IsType2FrameTarget(const NativeTarget& target) noexcept {
+    // PN532 0x10 is the MIFARE-family poll result. A genuine NFC Forum T2T
+    // endpoint is identified by the physical SAK value 0x00 and real NFCID1.
+    return target.pollType == 0x10 && target.sak == 0x00 &&
+           IsValidNfcId1Length(target.uid.size()) &&
+           target.targetNumber >= 1 && target.targetNumber <= 2;
+}
+
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.targetNumber != 1 && target.targetNumber != 2) return false;
 
@@ -529,6 +537,30 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
         return Type1DiscoveryNotificationForTarget(discoveryId, sensRes, notificationType);
     }
     return {};
+}
+
+inline std::vector<std::uint8_t> TypeAFrameActivatedNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> nfcid1,
+    std::span<const std::uint8_t, 2> atqa, std::uint8_t sak) {
+    if (discoveryId == 0 || !IsValidNfcId1Length(nfcid1.size()) || sak != 0x00)
+        return {};
+    // NCI 1.0 Frame activation has no Activation Parameters. The DH performs
+    // the Type-2 protocol activation itself over subsequent NCI DATA messages.
+    const auto techParamsLength = static_cast<std::uint8_t>(5 + nfcid1.size());
+    std::vector<std::uint8_t> payload{
+        discoveryId, kRfInterfaceFrame, kProtocolType2Tag,
+        kRfTechModePollA, kMaxDataPacketPayload, 0x01,
+        techParamsLength,
+        atqa[0], atqa[1], static_cast<std::uint8_t>(nfcid1.size())
+    };
+    payload.insert(payload.end(), nfcid1.begin(), nfcid1.end());
+    payload.push_back(0x01);
+    payload.push_back(sak);
+    payload.push_back(kRfTechModePollA); // Data-exchange RF technology/mode.
+    payload.push_back(0x00);              // TX 106 kbit/s.
+    payload.push_back(0x00);              // RX 106 kbit/s.
+    payload.push_back(0x00);              // No Frame-interface activation parameters.
+    return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
 }
 
 inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
