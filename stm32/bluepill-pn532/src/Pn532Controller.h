@@ -29,7 +29,9 @@ public:
  uint8_t firmwareMajor() const{return static_cast<uint8_t>(firmwareVersion_>>16);}
  uint8_t firmwareMinor() const{return static_cast<uint8_t>(firmwareVersion_>>8);}
  uint8_t supportFlags() const{return static_cast<uint8_t>(firmwareVersion_);}
- // Type A/MIFARE, Type B, FeliCa and Jewel in one InAutoPoll pass.
+ // Generic Type-A/FeliCa/DEP, Type-B ISO-DEP and Jewel poll families. PN532
+ // InAutoPoll returns as soon as a poll family finds targets; this is not a
+ // simultaneous cross-technology inventory.
  // A valid zero-target response returns true with targets.count == 0.
  bool pollAuto(Pn532Targets& targets,uint16_t timeoutMs=1800);
  bool exchangeApdu(uint8_t targetNumber,const uint8_t* command,uint8_t commandLength,uint8_t* response,uint8_t& responseLength);

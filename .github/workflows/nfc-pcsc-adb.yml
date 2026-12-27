@@ -1,7 +1,8 @@
+# Regression coverage: NCI Type-A/B activation, empty I_BLOCK presence checks, NFCEE discovery, and empty-span regression.
 name: NFC PC/SC ADB bridge
 on:
   push:
-    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware, nci-physical-reselect-experiment, nci-type2-fallback-and-apdu-guard, pn532-driven-nci-discovery]
+    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware, nci-physical-reselect-experiment, nci-type2-fallback-and-apdu-guard, pn532-driven-nci-discovery, pn532-iso-dep-aosp12l-fix]
   pull_request:
     branches: [nfc-pcsc-adb-magisk]
   workflow_dispatch:

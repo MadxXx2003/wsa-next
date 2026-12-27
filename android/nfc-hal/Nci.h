@@ -161,7 +161,7 @@ inline std::vector<std::uint8_t> CoreResetResponse(std::uint8_t configStatus = 0
 
 inline std::vector<std::uint8_t> CoreInitResponse() {
     // Frame RF interface is needed for T1T/T2T/T3T discovery; ISO-DEP
-    // remains advertised for the existing Type-A APDU path.
+    // remains advertised for the implemented Type-A/Type-B APDU paths.
     constexpr std::array<std::uint8_t, 19> payload{
         0x00,                         // status
         0x00, 0x00, 0x00, 0x00,       // NFCC features (no optional features)
@@ -197,7 +197,10 @@ inline bool IsValidNfcId1Length(std::size_t length) noexcept {
 
 inline bool IsValidAtsResponseParameters(
     std::span<const std::uint8_t> atsResponseParameters) noexcept {
-    if (atsResponseParameters.empty() || atsResponseParameters.size() > 20) return false;
+    // NCI permits an empty ATS response parameter field; do not fabricate ATS
+    // bytes when the reader did not return them. Validate only bytes we have.
+    if (atsResponseParameters.empty()) return true;
+    if (atsResponseParameters.size() > 20) return false;
 
     // NCI carries the RATS response starting at T0 (the ISO 14443-4 TL byte
     // is represented by the NCI length octet). T0's high bits announce TA/TB/TC.
@@ -215,12 +218,20 @@ inline bool IsValidAtsResponseParameters(
 }
 
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
-    // The implemented APDU path remains Type-A ISO-DEP only. Type-B ISO-DEP
-    // is still advertised from genuine metadata but rejected at HAL selection.
-    return (target.targetNumber == 1 || target.targetNumber == 2) &&
-           (target.pollType == 0 || target.pollType == 0x20) &&
-           IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0 &&
-           IsValidAtsResponseParameters(target.ats);
+    if (target.targetNumber != 1 && target.targetNumber != 2) return false;
+
+    // PN532 AutoPoll result types are specific, not interchangeable:
+    // 0x20 = ISO14443-4A (RATS/ATS performed), 0x23 = ISO14443-4B.
+    // ATS/ATTRIB_RES are activation parameters, not discovery prerequisites.
+    if (target.pollType == 0x20) {
+        return IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0;
+    }
+    if (target.pollType == 0x23) {
+        const auto raw = std::span<const std::uint8_t>(target.rawData);
+        return raw.size() >= 14 && raw[0] == target.targetNumber &&
+               static_cast<std::size_t>(14 + raw[13]) == raw.size();
+    }
+    return false;
 }
 
 inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
@@ -277,7 +288,7 @@ inline std::vector<std::uint8_t> Type1DiscoveryNotificationForTarget(
 inline std::vector<std::uint8_t> TypeBDiscoveryNotificationForTarget(
     std::uint8_t discoveryId, std::span<const std::uint8_t> sensbResponse,
     std::uint8_t notificationType) {
-    if (discoveryId == 0 || (sensbResponse.size() != 11 && sensbResponse.size() != 12) ||
+    if (discoveryId == 0 || sensbResponse.size() != 12 ||
         notificationType > kDiscoverNtfMore) return {};
     std::vector<std::uint8_t> payload{
         discoveryId, kProtocolIsoDep, kRfTechModePollB,
@@ -313,14 +324,16 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     const std::span<const std::uint8_t> raw(target.rawData.data(), target.rawData.size());
     if (discoveryId == 0 || raw.empty()) return {};
 
-    if (target.pollType == 0x10 || target.pollType == 0x20) {
+    if (target.pollType == 0x10 || target.pollType == 0x20 ||
+        target.pollType == 0x40) {
         if (raw.size() < 5 || raw[0] != target.targetNumber) return {};
         const std::size_t uidLength = raw[4];
-        if (uidLength > raw.size() - 5) return {};
+        if (uidLength == 0 || uidLength > raw.size() - 5) return {};
         const auto uid = raw.subspan(5, uidLength);
         const std::array<std::uint8_t, 2> atqa{raw[1], raw[2]};
         const std::uint8_t sak = raw[3];
         const std::uint8_t protocol = target.pollType == 0x20 ? kProtocolIsoDep :
+            target.pollType == 0x40 ? kProtocolNfcDep :
             sak == 0x00 ? kProtocolType2Tag : kProtocolMifare;
         return TypeADiscoveryNotificationForProtocol(
             discoveryId, protocol, uid, atqa, sak, notificationType);
@@ -334,19 +347,21 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
             discoveryId, raw.subspan(1, 12), notificationType);
     }
 
-    if (target.pollType == 0x11 || target.pollType == 0x12) {
-        // POL_RES length is 18/20; AutoPollTargetData contains Tg, length,
-        // response code, then the 16/18-byte SENSF_RES body (plus ATR_RES for DEP).
+    if (target.pollType == 0x11 || target.pollType == 0x12 ||
+        target.pollType == 0x41 || target.pollType == 0x42) {
+        // POL_RES length is 18/20. Passive DEP appends the genuine ATR_RES
+        // after the same SENSF_RES fields; retain it in rawData without
+        // pretending it is part of the NCI technology parameters.
         if (raw.size() < 19 || raw[0] != target.targetNumber ||
             (raw[1] != 18 && raw[1] != 20) || raw[2] != 0x01) return {};
         const std::size_t pollResponseLength = raw[1];
         const std::size_t baseLength = 1 + pollResponseLength;
-        if (baseLength > raw.size() ||
-            baseLength != raw.size()) return {};
+        const bool dep = target.pollType == 0x41 || target.pollType == 0x42;
+        if (raw.size() < baseLength || (!dep && raw.size() != baseLength) ||
+            (dep && raw.size() < baseLength + 16)) return {};
         const std::uint8_t bitRate =
-            target.pollType == 0x12 ? 2 : 1;
-        const std::uint8_t protocol =
-            kProtocolType3Tag;
+            (target.pollType == 0x12 || target.pollType == 0x42) ? 2 : 1;
+        const std::uint8_t protocol = dep ? kProtocolNfcDep : kProtocolType3Tag;
         return TypeFDiscoveryNotificationForTarget(
             discoveryId, bitRate, raw.subspan(3, pollResponseLength - 2),
             protocol, notificationType);
@@ -386,6 +401,31 @@ inline std::vector<std::uint8_t> TypeAActivatedNotificationForTarget(
     payload.push_back(activationParametersLength);
     payload.push_back(atsLength);
     payload.insert(payload.end(), atsResponseParameters.begin(), atsResponseParameters.end());
+    return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
+}
+
+inline std::vector<std::uint8_t> TypeBActivatedNotificationForTarget(
+    std::uint8_t discoveryId, std::span<const std::uint8_t> sensbResponse,
+    std::span<const std::uint8_t> attribResponse) {
+    // RF_INTF_ACTIVATED_NTF carries SENSB_RES in RF technology parameters
+    // and the real ATTRIB_RES in activation parameters. Empty ATTRIB_RES is
+    // represented as length zero; no bytes are synthesized.
+    if (discoveryId == 0 || sensbResponse.size() != 12 ||
+        attribResponse.size() > 240) return {};
+    const auto techParamsLength = static_cast<std::uint8_t>(1 + sensbResponse.size());
+    const auto activationParamsLength = static_cast<std::uint8_t>(1 + attribResponse.size());
+    std::vector<std::uint8_t> payload{
+        discoveryId, kRfInterfaceIsoDep, kProtocolIsoDep,
+        kRfTechModePollB, kMaxDataPacketPayload, 0x01,
+        techParamsLength, static_cast<std::uint8_t>(sensbResponse.size())
+    };
+    payload.insert(payload.end(), sensbResponse.begin(), sensbResponse.end());
+    payload.push_back(0x00); // data exchange mode
+    payload.push_back(0x00); // TX 106 kbit/s
+    payload.push_back(0x00); // RX 106 kbit/s
+    payload.push_back(activationParamsLength);
+    payload.push_back(static_cast<std::uint8_t>(attribResponse.size()));
+    payload.insert(payload.end(), attribResponse.begin(), attribResponse.end());
     return Control(kMessageNotification, kRfGroup, kRfIntfActivated, payload);
 }
 

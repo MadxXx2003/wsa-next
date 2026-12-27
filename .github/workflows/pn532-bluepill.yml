@@ -1,3 +1,4 @@
+# Regression coverage: generic AutoPoll and zero-length ISO-DEP presence checks.
 name: Blue Pill PN532 firmware
 
 on:
@@ -6,6 +7,7 @@ on:
     branches:
       - pn532-bluepill-firmware
       - pn532-driven-nci-discovery
+      - pn532-iso-dep-aosp12l-fix
     paths:
       - "stm32/bluepill-pn532/**"
       - ".github/workflows/pn532-bluepill.yml"
