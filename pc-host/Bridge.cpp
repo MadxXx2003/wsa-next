@@ -553,8 +553,8 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
             }
             case Type::DepReleaseRequest: {
                 const bool valid = frame->payload.size() == 2 &&
-                    frame->payload[0] >= 1 && frame->payload[0] <= 2 &&
-                    frame->payload[1] <= 4;
+                    frame->payload[0] <= 2 && frame->payload[1] <= 4 &&
+                    (frame->payload[0] != 0 || frame->payload[1] == 0);
                 const bool ok = greeted && pn532Reader && valid &&
                     pn532Reader->ControlTarget(frame->payload[0], frame->payload[1]);
                 std::vector<std::uint8_t> response;
