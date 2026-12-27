@@ -301,8 +301,8 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 std::vector<std::pair<std::uint8_t, std::uint8_t>> pollProfile;
                 pollProfile.reserve(frame->payload[1]);
                 for (std::size_t i = 0; i < frame->payload[1]; ++i) {
-                    pollProfile.emplace_back(frame->payload[2 + i * 2],
-                                              frame->payload[3 + i * 2]);
+                    pollProfile.emplace_back(frame->payload[4 + i * 2],
+                                              frame->payload[5 + i * 2]);
                 }
                 if (pn532Reader) {
                     if (!pn532Reader->SetPolling(enableInventory, pollProfile, totalDurationMs)) {
