@@ -1,4 +1,4 @@
-# Regression coverage: NCI Type-A/B activation, empty I_BLOCK presence checks, and NFCEE discovery.
+# Regression coverage: NCI Type-A/B activation, empty I_BLOCK presence checks, NFCEE discovery, and empty-span regression.
 name: NFC PC/SC ADB bridge
 on:
   push:
