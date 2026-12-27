@@ -114,16 +114,17 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
 
     Pn532Serial app;
     std::string error;
-    if (!app.Open(port, error)) {
-        std::fprintf(stderr, "Updater: application handshake failed: %s\n", error.c_str());
-        return 3;
+    if (app.Open(port, error, false)) {
+        if (!app.RequestBootloader()) {
+            std::fprintf(stderr, "Updater: running firmware did not acknowledge update mode.\n");
+            app.Close(); return 3;
+        }
+        app.Close();
+    } else {
+        std::printf("Updater: application handshake unavailable; checking whether resident updater is already waiting.\n");
     }
-    if (!app.RequestBootloader()) {
-        std::fprintf(stderr, "Updater: application did not acknowledge update mode.\n");
-        return 3;
-    }
-    app.Close();
 
+    Sleep(1200); // allow USB CDC to detach and enumerate in updater mode
     HANDLE h = INVALID_HANDLE_VALUE;
     if (!WaitForUpdaterPort(port, h)) {
         std::fprintf(stderr, "Updater: USB updater did not reappear on %s.\n", port.c_str());
