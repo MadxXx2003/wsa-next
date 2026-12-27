@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [nfc-pcsc-adb-magisk, pn532-iso-dep-aosp12l-fix]
   workflow_dispatch:
+concurrency:
+  group: nfc-pcsc-adb-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
