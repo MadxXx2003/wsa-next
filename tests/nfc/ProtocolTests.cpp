@@ -355,6 +355,32 @@ void NciT3tPollingParameters() {
     CHECK(!ParseT3tPollingParameters(shortCommand, parameters));
 }
 
+void NciT3tPollingNotification() {
+    using namespace WN::Nfc::Nci;
+    const std::vector<std::uint8_t> response{
+        0x12, 0x01,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17
+    };
+    const auto notification = T3tPollingNotification(response);
+    const auto expected = Control(
+        kMessageNotification, kRfGroup, kRfT3tPolling,
+        std::vector<std::uint8_t>{
+            kStatusOk, 0x01, 0x10,
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17
+        });
+    CHECK(notification == expected);
+    auto invalid = response;
+    invalid[1] = 0x00;
+    const auto failed = T3tPollingNotification(invalid);
+    const auto expectedFailed = Control(
+        kMessageNotification, kRfGroup, kRfT3tPolling,
+        std::vector<std::uint8_t>{kStatusFailed});
+    CHECK(failed == expectedFailed);
+    CHECK(T3tPollingNotification({}) == expectedFailed);
+}
+
 void NciType3FelicaFrameActivation() {
     using namespace WN::Nfc::Nci;
     NativeTarget target{};
@@ -762,6 +788,7 @@ int main() {
     NciType2FrameActivation();
     NciType1JewelFrameActivation();
     NciType3FelicaFrameActivation();
+    NciT3tPollingNotification();
     NciDiscoveryPackets();
     NciDynamicDiscoveryBatch();
     Pn532AutoPollTechnologyDiscovery();
