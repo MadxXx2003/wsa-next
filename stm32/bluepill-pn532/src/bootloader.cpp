@@ -95,9 +95,9 @@ bool ValidApplication() {
 __attribute__((naked, noreturn)) void BranchToApplication(uint32_t stack,
                                                           uint32_t reset) {
     __asm volatile(
-        "msr msp, r0\\n"
-        "cpsie i\\n"
-        "bx r1\\n"
+        "msr msp, r0\n"
+        "cpsie i\n"
+        "bx r1\n"
     );
 }
 
