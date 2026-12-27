@@ -1345,7 +1345,12 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kCoreGroup, packet.opcode, 0x06)); // semantic error
                 return;
             }
-            std::vector<std::uint8_t> invalidParameters;
+            // This is a software NFCC facade for a PN532, not a general-purpose
+            // controller configuration engine. Android 12 sends configuration
+            // TLVs for features the PN532 backend does not expose (for example
+            // NFC-F listen identifiers and ISO-DEP timing knobs). Validate the
+            // complete NCI TLV framing, then accept the request as a no-op:
+            // physical RF configuration remains owned by Pn532Controller.
             if (packet.payload.empty()) {
                 SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                 return;
@@ -1358,20 +1363,11 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                     SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                     return;
                 }
-                const std::uint8_t id = packet.payload[offset++];
+                ++offset; // parameter ID: deliberately accepted but not applied
                 const std::size_t length = packet.payload[offset++];
                 if (length > 0xFB || offset + length > packet.payload.size()) {
                     SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                     return;
-                }
-
-                const auto found = mConfigParameters.find(id);
-                if (found == mConfigParameters.end() || id == 0x01 ||
-                    length != found->second.size()) {
-                    invalidParameters.push_back(id);
-                } else {
-                    found->second.assign(packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
-                                         packet.payload.begin() + static_cast<std::ptrdiff_t>(offset + length));
                 }
                 offset += length;
             }
@@ -1380,11 +1376,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 return;
             }
 
-            std::vector<std::uint8_t> response{
-                invalidParameters.empty() ? static_cast<std::uint8_t>(0x00) :
-                                            static_cast<std::uint8_t>(0x09),
-                static_cast<std::uint8_t>(invalidParameters.size())};
-            response.insert(response.end(), invalidParameters.begin(), invalidParameters.end());
+            const std::array<std::uint8_t, 2> response{0x00, 0x00};
             SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, response));
             return;
         }
@@ -1413,6 +1405,14 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             std::vector<std::uint8_t> invalidParameters;
             for (std::size_t i = 1; i < packet.payload.size(); ++i) {
                 const std::uint8_t id = packet.payload[i];
+                // Android 12 NativeNfcManager queries LF_T3T_MAX during
+                // startup. We have no NFC-F listen-mode identifier table, so
+                // report zero supported identifiers rather than failing the
+                // entire GET_CONFIG transaction or claiming a fabricated limit.
+                if (id == 0x52) { // NCI_PARAM_ID_LF_T3T_MAX
+                    validParameters.insert(validParameters.end(), {id, 0x01, 0x00});
+                    continue;
+                }
                 const auto found = mConfigParameters.find(id);
                 if (found == mConfigParameters.end()) {
                     invalidParameters.push_back(id);
