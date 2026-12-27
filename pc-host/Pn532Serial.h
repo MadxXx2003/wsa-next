@@ -89,6 +89,25 @@ public:
   }
   return false;
  }
+ bool ExchangeFrame(uint8_t targetNumber,const std::vector<uint8_t>& rfFrame,std::vector<uint8_t>& response){
+  response.clear();
+  if(!IsOpen()||targetNumber==0||!FindTarget(targetNumber)||
+     rfFrame.empty()||rfFrame.size()>62)return false;
+  std::vector<uint8_t> payload;payload.reserve(rfFrame.size()+1);payload.push_back(targetNumber);
+  payload.insert(payload.end(),rfFrame.begin(),rfFrame.end());
+  const uint16_t seq=++sequence_;
+  if(!Send(0x32,seq,payload))return false;
+  const ULONGLONG deadline=GetTickCount64()+3000;
+  while(GetTickCount64()<deadline){
+   Frame f{};if(!ReadFrame(f,50))continue;
+   if(f.type==0x33&&f.sequence==seq){
+    if(f.payload.empty()||f.payload[0]!=0)return false;
+    response.assign(f.payload.begin()+1,f.payload.end());return true;
+   }
+   Process(f);
+  }
+  return false;
+ }
 private:
  struct Frame{uint8_t type=0;uint16_t sequence=0;std::vector<uint8_t> payload;};
  static uint16_t Crc(const uint8_t*p,size_t n){uint16_t c=0xFFFF;for(size_t i=0;i<n;++i){c^=static_cast<uint16_t>(p[i])<<8;for(int b=0;b<8;++b)c=(c&0x8000)?static_cast<uint16_t>((c<<1)^0x1021):static_cast<uint16_t>(c<<1);}return c;}
