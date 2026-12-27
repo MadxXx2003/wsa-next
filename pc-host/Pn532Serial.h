@@ -145,5 +145,6 @@ private:
  std::vector<uint8_t> buffer_;
  std::vector<Target> targets_;
  uint16_t sequence_=100;
- bool polling_=false;\n bool pollingKnown_=false;
+ bool polling_=false;
+ bool pollingKnown_=false;
 };
