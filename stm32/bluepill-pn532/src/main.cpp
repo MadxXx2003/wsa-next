@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <Wire.h>
+#include <cstring>
 #include "Pn532Controller.h"
 #include "SerialProtocol.h"
 
