@@ -563,6 +563,7 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 if (!valid) failure = 1;
                 else if (!available) failure = 6;
                 const char* reason = ok ? "OK" :
+                    (failure & 0x80u) ? "STATUS" :
                     failure == 1 ? "ARG" :
                     failure == 2 ? "ACK" :
                     failure == 3 ? "TIME" :
@@ -577,9 +578,9 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                     return;
                 }
                 Log(ok ? "RF" : "ERROR", id,
-                    "PN532 target control Tg=%u operation=%u %s",
+                    "PN532 target control Tg=%u operation=%u %s failure=0x%02X",
                     valid ? frame->payload[0] : 0u,
-                    valid ? frame->payload[1] : 0u, reason);
+                    valid ? frame->payload[1] : 0u, reason, failure);
                 break;
             }
             case Type::Close:
