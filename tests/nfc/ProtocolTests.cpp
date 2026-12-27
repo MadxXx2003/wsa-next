@@ -180,8 +180,8 @@ void NciDynamicDiscoveryBatch() {
     const std::array<std::uint8_t, 9> ats{
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
 
-    // One real ISO-DEP endpoint is automatically activated: no discovery
-    // notification batch is necessary for this single-target case.
+    // Activation packet construction is tested here. The HAL must still
+    // announce RF_DISCOVER_NTF and wait for RF_DISCOVER_SELECT_CMD.
     const auto singleActivation = TypeAActivatedNotificationForTarget(
         1, uidA, atqa, 0x20, ats);
     CHECK(!singleActivation.empty());
@@ -215,6 +215,7 @@ void NciDynamicDiscoveryBatch() {
 
     NativeTarget native{};
     native.targetNumber = 2;
+    native.pollType = 0x20;
     native.uid = uidB;
     native.atqa = atqa;
     native.sak = 0x20;
@@ -222,6 +223,13 @@ void NciDynamicDiscoveryBatch() {
     CHECK(IsIsoDepTarget(native));
     native.sak = 0x00;
     CHECK(!IsIsoDepTarget(native));
+    native.sak = 0x20;
+    native.pollType = 0x10; // MIFARE AutoPoll result is not ISO-DEP-A.
+    CHECK(!IsIsoDepTarget(native));
+    native.pollType = 0x23;
+    native.rawData = {2, 0x50, 0x12, 0x34, 0x56, 0x78,
+                      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 1, 0x00};
+    CHECK(IsIsoDepTarget(native));
 }
 void NciNativeAtsValidation() {
     using namespace WN::Nfc::Nci;
@@ -230,7 +238,7 @@ void NciNativeAtsValidation() {
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44
     };
     CHECK(IsValidAtsResponseParameters(ats));
-    CHECK(!IsValidAtsResponseParameters({}));
+    CHECK(IsValidAtsResponseParameters({})); // Empty means no ATS bytes were supplied.
     const std::vector<std::uint8_t> truncated{0x78, 0xF7, 0x91};
     CHECK(!IsValidAtsResponseParameters(truncated));
     const std::vector<std::uint8_t> invalidFsci{0x79, 0xF7, 0x91, 0x02};
@@ -249,6 +257,16 @@ void NciNativeAtsValidation() {
         1, uid, atqa, 0x20, ats) == activated);
     CHECK(TypeAActivatedNotificationForTarget(
         1, uid, atqa, 0x20, truncated).empty());
+    const std::vector<std::uint8_t> activationWithoutAts{
+        0x61, 0x05, 0x15,
+        0x01, 0x02, 0x04, 0x00, 0xF0, 0x01, 0x09,
+        0x00, 0x08, 0x04, 0x4F, 0x80, 0x69, 0x30, 0x01, 0x20,
+        0x00, 0x00, 0x00, 0x01, 0x00
+    };
+    CHECK(TypeAActivatedNotificationForTarget(
+        1, uid, atqa, 0x20, {}).empty() == false);
+    CHECK(TypeAActivatedNotificationForTarget(
+        1, uid, atqa, 0x20, {}) == activationWithoutAts);
     const std::vector<std::uint8_t> invalidUid{0x01, 0x02, 0x03};
     CHECK(TypeAActivatedNotificationForTarget(
         1, invalidUid, atqa, 0x20, ats).empty());
@@ -315,6 +333,22 @@ void Pn532AutoPollTechnologyDiscovery() {
     CHECK(packet[6] == 13);
     CHECK(packet[7] == 12);
     CHECK(packet[8] == 0x50); // The NCI SENSB_RES starts at the ATQB, not Tg.
+
+    // ISO14443-4B activation carries the exact ATQB and ATTRIB_RES bytes.
+    const std::vector<std::uint8_t> atqb{
+        0x50,0x12,0x34,0x56,0x78,0x00,0x00,0x00,0x00,0x00,0x00,0x00
+    };
+    const std::vector<std::uint8_t> attrib{0x00};
+    const auto typeBActivation = TypeBActivatedNotificationForTarget(2, atqb, attrib);
+    CHECK(!typeBActivation.empty());
+    CHECK(typeBActivation[1] == kRfIntfActivated);
+    CHECK(typeBActivation[3] == 2);
+    CHECK(typeBActivation[4] == kRfInterfaceIsoDep);
+    CHECK(typeBActivation[5] == kProtocolIsoDep);
+    CHECK(typeBActivation[6] == kRfTechModePollB);
+    CHECK(typeBActivation[10] == 12);
+    CHECK(typeBActivation[typeBActivation.size() - 2] == 1);
+    CHECK(typeBActivation.back() == 0x00);
 
     target = {};
     target.targetNumber = 1;
