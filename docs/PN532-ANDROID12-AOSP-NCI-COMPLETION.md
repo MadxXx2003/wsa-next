@@ -303,3 +303,11 @@ Do not change this baseline section retroactively. Append dated implementation e
 - Important timing limitation: the frequency ratio is enforced over firmware discovery rounds, currently scheduled by the existing approximately 200 ms main-loop cadence and PN532 InAutoPoll transaction duration. It is not yet calibrated against Android's configured NCI TOTAL_DURATION or proven against the exact RF discovery-period timing in the NCI 1.0 specification. Do not claim cycle-accurate timing.
 - Added a dedicated PlatformIO Blue Pill firmware build job to CI. The job has been added but its first run is pending.
 - Evidence level: code committed and portable tests authored; Windows, Android, and firmware CI results pending; physical PN532/Android behavior not yet verified.
+
+### 2026-12-27 — CI feedback and NCI status-code correction
+
+- The first CI attempt after adding firmware coverage exposed two integration issues, not protocol-test failures: the Windows host switch needed a scope around ReaderState-local variables, and the Ubuntu runner's pipx executable was not at the hard-coded `~/.local/bin/pio` path. Both have been corrected; the workflow now invokes PlatformIO via `pipx run`.
+- Windows portable protocol/NCI tests passed on the first attempt. The Windows host compile failed on the switch-scope issue above; it is fixed in commit d85698abfa767159edebbfc08b69dccaa7936dc1.
+- Blue Pill firmware compilation did not start on the first attempt because of the PlatformIO executable path. The corrected workflow will retry it.
+- Android ARM64 build was still running when this entry was written.
+- Corrected NCI response status values for the new discovery handlers: malformed command lengths -> STATUS_SYNTAX_ERROR (0x05), unsupported/RFU technology parameters -> STATUS_INVALID_PARAM (0x09), invalid T3T state -> STATUS_SEMANTIC_ERROR (0x06), and active discovery -> STATUS_DISCOVERY_ALREADY_STARTED (0xA0).
