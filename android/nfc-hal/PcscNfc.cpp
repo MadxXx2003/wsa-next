@@ -750,10 +750,11 @@ bool PcscNfc::ExchangeNfcDep(std::span<const std::uint8_t> data,
 bool PcscNfc::ControlTarget(std::uint8_t targetNumber, std::uint8_t operation) {
     if (targetNumber == 0 || targetNumber > 2 || operation > 4) return false;
     bool knownTarget = targetNumber == mActivePn532TargetNumber.load();
-    if (operation == 4) {
+    if (operation == 4 || operation == 0 || operation == 3) {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
-        knownTarget = std::any_of(mAdvertisedTargets.begin(), mAdvertisedTargets.end(),
+        const bool advertised = std::any_of(mAdvertisedTargets.begin(), mAdvertisedTargets.end(),
             [targetNumber](const auto& target) { return target.targetNumber == targetNumber; });
+        knownTarget = knownTarget || advertised;
     }
     if (!knownTarget) return false;
     std::lock_guard<std::mutex> lock(mBridgeMutex);
