@@ -19,6 +19,7 @@ inline constexpr std::uint8_t kStatusRejected = 0x01;
 inline constexpr std::uint8_t kStatusMessageCorrupted = 0x02;
 inline constexpr std::uint8_t kStatusFailed = 0x03;
 inline constexpr std::uint8_t kStatusNotInitialized = 0x04;
+inline constexpr std::uint8_t kStatusRfFrameCorrupted = 0x02;
 inline constexpr std::uint8_t kStatusSyntaxError = 0x05;
 inline constexpr std::uint8_t kStatusSemanticError = 0x06;
 inline constexpr std::uint8_t kStatusUnknownGid = 0x07;
@@ -397,6 +398,13 @@ inline std::vector<std::uint8_t> StatusResponse(std::uint8_t group, std::uint8_t
 inline std::vector<std::uint8_t> CoreGenericErrorNotification(std::uint8_t status) {
     const std::array<std::uint8_t, 1> payload{status};
     return Control(kMessageNotification, kCoreGroup, kCoreGenericError, payload);
+}
+
+inline std::vector<std::uint8_t> FrameDataPayload(
+    std::span<const std::uint8_t> data, std::uint8_t status = 0x00) {
+    std::vector<std::uint8_t> payload(data.begin(), data.end());
+    payload.push_back(status);
+    return payload;
 }
 
 inline std::vector<std::uint8_t> CoreInterfaceErrorNotification(
