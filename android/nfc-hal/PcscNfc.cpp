@@ -732,6 +732,10 @@ void PcscNfc::PollLoop() {
                                                 target.ats.size());
                         }
                     } else {
+                        {
+                            std::lock_guard<std::mutex> stateLock(mStateMutex);
+                            mAdvertisedTargets = isoDepTargets;
+                        }
                         for (std::size_t i = 0; i < isoDepTargets.size(); ++i) {
                             const auto& target = isoDepTargets[i];
                             const std::uint8_t discoveryId = static_cast<std::uint8_t>(i + 1);
@@ -752,10 +756,6 @@ void PcscNfc::PollLoop() {
                                                 target.targetNumber,
                                                 notificationType == WN::Nfc::Nci::kDiscoverNtfMore ? "MORE" : "LAST",
                                                 FormatBytes(target.uid).c_str(), target.ats.size());
-                        }
-                        if (encodingOk) {
-                            std::lock_guard<std::mutex> stateLock(mStateMutex);
-                            mAdvertisedTargets = isoDepTargets;
                         }
                     }
                     if (!encodingOk) {
