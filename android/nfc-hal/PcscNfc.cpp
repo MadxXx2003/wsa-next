@@ -747,11 +747,11 @@ bool PcscNfc::ExchangeNfcDep(std::span<const std::uint8_t> data,
     return true;
 }
 
-bool PcscNfc::DeactivateTarget(std::uint8_t targetNumber, std::uint8_t deactivationType) {
+bool PcscNfc::ControlTarget(std::uint8_t targetNumber, std::uint8_t operation) {
     std::lock_guard<std::mutex> lock(mBridgeMutex);
-    if (targetNumber == 0 || targetNumber > 2 || deactivationType > 3 ||
+    if (targetNumber == 0 || targetNumber > 2 || operation > 4 ||
         targetNumber != mActivePn532TargetNumber.load()) return false;
-    const std::vector<std::uint8_t> request{targetNumber, deactivationType};
+    const std::vector<std::uint8_t> request{targetNumber, operation};
     if (!SendFrameLocked(Type::DepReleaseRequest, request)) {
         DropBridgeLocked();
         return false;
