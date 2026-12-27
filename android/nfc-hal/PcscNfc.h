@@ -61,6 +61,7 @@ private:
         std::vector<std::uint8_t> command;
         std::uint64_t activationEpoch = 0;
         bool frameInterface = false;
+        bool nfcDepInterface = false;
         bool t3tPolling = false;
     };
 
@@ -82,6 +83,12 @@ private:
     bool PollReaderState(bool& ready, bool pollInventory);
     bool ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response);
     bool ExchangeFrame(std::span<const std::uint8_t> frame, std::vector<std::uint8_t>& response);
+    bool ActivateNfcDep(const WN::Nfc::Nci::NativeTarget& target,
+                        std::span<const std::uint8_t> generalBytes,
+                        std::vector<std::uint8_t>& atrResponse);
+    bool ExchangeNfcDep(std::span<const std::uint8_t> data,
+                        std::vector<std::uint8_t>& response);
+    bool ReleaseNfcDep();
     void PollLoop();
     void NciLoop();
     void ApduLoop();
