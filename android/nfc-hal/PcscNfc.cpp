@@ -1702,127 +1702,35 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 SendNci(StatusResponse(kCoreGroup, packet.opcode, 0x06)); // semantic error
                 return;
             }
-            std::vector<std::uint8_t> invalidParameters;
+            // Temporary Android 12 startup compatibility: the PN532 backend
+            // owns its RF configuration. Accept any well-formed NCI parameter
+            // TLVs from the DH without applying controller settings. This lets
+            // us test physical ISO-DEP discovery/APDUs before implementing
+            // each optional NFCC configuration feature.
             if (packet.payload.empty()) {
                 SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                 return;
             }
-
             const std::size_t count = packet.payload[0];
-            // Validate the complete TLV stream before applying any parameter;
-            // a truncated later entry must not leave a partial configuration.
-            std::size_t preflightOffset = 1;
-            for (std::size_t i = 0; i < count; ++i) {
-                if (preflightOffset + 2 > packet.payload.size()) {
-                    SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
-                    return;
-                }
-                const std::size_t valueLength = packet.payload[preflightOffset + 1];
-                if (valueLength > 0xFB ||
-                    preflightOffset + 2 + valueLength > packet.payload.size()) {
-                    SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
-                    return;
-                }
-                preflightOffset += 2 + valueLength;
-            }
-            if (preflightOffset != packet.payload.size()) {
-                SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
-                return;
-            }
             std::size_t offset = 1;
             for (std::size_t i = 0; i < count; ++i) {
                 if (offset + 2 > packet.payload.size()) {
                     SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                     return;
                 }
-                const std::uint8_t id = packet.payload[offset++];
+                ++offset; // parameter ID accepted, deliberately not applied
                 const std::size_t length = packet.payload[offset++];
                 if (length > 0xFB || offset + length > packet.payload.size()) {
                     SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                     return;
                 }
-
-                const bool invalidPaBailOut = id == 0x08 && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x00);
-                const bool invalidPbAfi = id == 0x10 && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x00);
-                const bool invalidPbBailOut = id == 0x11 && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x00);
-                const bool invalidPbSensbParam = id == 0x13 && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x00);
-                const bool invalidPiBitRate = id == 0x21 && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x00);
-                const bool invalidPaAdvanced = id == 0x22 && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x00);
-                const bool invalidNfcDepSpeed = id == 0x28 && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x00);
-                const bool invalidAtrReqGenBytes = id == 0x29 && length > 48;
-                const bool invalidAtrReqConfig = id == 0x2A && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x30);
-                const bool invalidFRate = id == 0x18 && length != 0 &&
-                    (length != 1 || (packet.payload[offset] != 0x01 &&
-                                     packet.payload[offset] != 0x02));
-                // PN532 InAutoPoll cannot carry a non-default SENSF_REQ
-                // request code, so reject that valid-but-unimplemented value.
-                const bool unsupportedFRequestCode = id == 0x19 && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x00);
-                const bool unsupportedRfFieldInfo = id == 0x80 && length != 0 &&
-                    (length != 1 || packet.payload[offset] != 0x00);
-                const bool invalidNfceeAction = id == 0x81 && length != 0 &&
-                    (length != 1 || packet.payload[offset] > 0x01);
-                bool invalid = false;
-                {
-                    std::lock_guard<std::mutex> stateLock(mStateMutex);
-                    const auto found = mConfigParameters.find(id);
-                    invalid = found == mConfigParameters.end() || id == 0x01 || id == 0x12 || id == 0x4E ||
-                        (found != mConfigParameters.end() && length != 0 &&
-                         id != 0x29 && length != found->second.size()) ||
-                        invalidPaBailOut || invalidPbAfi ||
-                        invalidPbBailOut || invalidPbSensbParam || invalidPiBitRate ||
-                        invalidPaAdvanced || invalidNfcDepSpeed ||
-                        invalidAtrReqGenBytes || invalidAtrReqConfig ||
-                        invalidFRate || unsupportedFRequestCode ||
-                        unsupportedRfFieldInfo || invalidNfceeAction;
-                    if (!invalid && length == 0) {
-                        // NCI 1.0 defines Len=0 as restoring the parameter's
-                        // default value, not as an empty value.
-                        switch (id) {
-                        case 0x00: found->second = {0xE8, 0x03}; break;
-                        case 0x08: found->second = {0x00}; break;
-                        case 0x10: found->second = {0x00}; break;
-                        case 0x11: found->second = {0x00}; break;
-                        case 0x13: found->second = {0x00}; break;
-                        case 0x18: found->second = {0x01}; break;
-                        case 0x19: found->second = {0x00}; break;
-                        case 0x20: found->second.clear(); break;
-                        case 0x21: found->second = {0x00}; break;
-                        case 0x22: found->second = {0x00}; break;
-                        case 0x28: found->second = {0x00}; break;
-                        case 0x29: found->second.clear(); break;
-                        case 0x2A: found->second = {0x30}; break;
-                        case 0x80: found->second = {0x00}; break;
-                        case 0x81: found->second = {0x00}; break;
-                        default: invalid = true; break;
-                        }
-                    } else if (!invalid) {
-                        found->second.assign(
-                            packet.payload.begin() + static_cast<std::ptrdiff_t>(offset),
-                            packet.payload.begin() + static_cast<std::ptrdiff_t>(offset + length));
-                    }
-                }
-                if (invalid) invalidParameters.push_back(id);
                 offset += length;
             }
             if (offset != packet.payload.size()) {
                 SendNci(StatusResponse(kCoreGroup, kCoreSetConfig, 0x02));
                 return;
             }
-
-            std::vector<std::uint8_t> response{
-                invalidParameters.empty() ? static_cast<std::uint8_t>(0x00) :
-                                            static_cast<std::uint8_t>(0x09),
-                static_cast<std::uint8_t>(invalidParameters.size())};
-            response.insert(response.end(), invalidParameters.begin(), invalidParameters.end());
+            const std::array<std::uint8_t, 2> response{0x00, 0x00};
             SendNci(Control(kMessageResponse, kCoreGroup, kCoreSetConfig, response));
             return;
         }
@@ -1881,6 +1789,13 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
                 for (std::size_t i = 1; i < packet.payload.size(); ++i) {
                     const std::uint8_t id = packet.payload[i];
+                    // Android 12 queries LF_T3T_MAX during startup. Zero
+                    // accurately reports that this reader has no NFC-F
+                    // listen-mode identifier table.
+                    if (id == 0x52) {
+                        validParameters.insert(validParameters.end(), {id, 0x01, 0x00});
+                        continue;
+                    }
                     const auto found = mConfigParameters.find(id);
                     if (found == mConfigParameters.end()) {
                         invalidParameters.push_back(id);
