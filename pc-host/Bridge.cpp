@@ -554,9 +554,9 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
             case Type::DepReleaseRequest: {
                 const bool valid = frame->payload.size() == 2 &&
                     frame->payload[0] >= 1 && frame->payload[0] <= 2 &&
-                    frame->payload[1] <= 3;
+                    frame->payload[1] <= 4;
                 const bool ok = greeted && pn532Reader && valid &&
-                    pn532Reader->DeactivateTarget(frame->payload[0], frame->payload[1]);
+                    pn532Reader->ControlTarget(frame->payload[0], frame->payload[1]);
                 std::vector<std::uint8_t> response;
                 U32(response, static_cast<std::uint32_t>(
                     ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
@@ -565,7 +565,7 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                     return;
                 }
                 Log(ok ? "RF" : "ERROR", id,
-                    "PN532 target deactivation Tg=%u NCI-type=%u success=%u",
+                    "PN532 target control Tg=%u operation=%u success=%u",
                     valid ? frame->payload[0] : 0u,
                     valid ? frame->payload[1] : 0u, ok ? 1u : 0u);
                 break;
