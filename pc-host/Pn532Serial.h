@@ -100,12 +100,15 @@ public:
   const bool type1=target&&target->pollType==0x04&&target->rawData.size()==7&&
                    target->rawData[0]==targetNumber;
   const bool type2=target&&target->pollType==0x10&&target->sak==0x00;
+  const bool mifare=target&&target->pollType==0x10&&target->sak!=0x00&&
+                    (target->sak&0x60)==0&&target->rawData.size()==5+target->uid.size()&&
+                    target->rawData[3]==target->sak&&target->rawData[4]==target->uid.size();
   const bool type3=target&&(target->pollType==0x11||target->pollType==0x12)&&
                    (target->rawData.size()==19||target->rawData.size()==21)&&
                    target->rawData[0]==targetNumber;
   const bool typeB=target&&target->pollType==0x03&&target->rawData.size()==14&&target->rawData[13]==0x00&&
                    target->rawData[0]==targetNumber;
-  if(!IsOpen()||!target||targetNumber==0||(!type1&&!type2&&!type3&&!typeB)||
+  if(!IsOpen()||!target||targetNumber==0||(!type1&&!type2&&!mifare&&!type3&&!typeB)||
      rfFrame.empty()||rfFrame.size()>62)return false;
   std::vector<uint8_t> payload;payload.reserve(rfFrame.size()+1);payload.push_back(targetNumber);
   payload.insert(payload.end(),rfFrame.begin(),rfFrame.end());
