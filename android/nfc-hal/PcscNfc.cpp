@@ -1468,9 +1468,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
     if (packet.groupOrConnection == kRfGroup) {
         switch (packet.opcode) {
         case kRfDiscoverMap: {
-            // AOSP RF_DISCOVER_MAP_CMD entries are (protocol, mode, interface).
-            // Commit atomically only after validating every triple; the table is later
-            // used to decide which physical targets can be announced and selected.
+            // NCI 1.0 RF_DISCOVER_MAP_CMD entries are (protocol, POLL/LISTEN flags,
+            // interface). Commit atomically after validating every triple. This table
+            // supplies the default interface; RF_DISCOVER_SELECT_CMD may override it.
             if (mDiscoveryActive.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x06));
                 return;
