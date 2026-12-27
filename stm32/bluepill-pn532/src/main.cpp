@@ -23,10 +23,8 @@ void SendDeviceInfo(uint16_t seq){
  Pn532Wire::Send(Serial,Pn532Wire::Type::DeviceInfo,seq,p,sizeof(p));
 }
 bool SameTarget(const Pn532Target&a,const Pn532Target&b){
- if(a.targetNumber!=b.targetNumber||a.uidLength!=b.uidLength||a.sak!=b.sak||
-    a.atqa[0]!=b.atqa[0]||a.atqa[1]!=b.atqa[1]||a.atsLength!=b.atsLength)return false;
- for(uint8_t i=0;i<a.uidLength;++i)if(a.uid[i]!=b.uid[i])return false;
- for(uint8_t i=0;i<a.atsLength;++i)if(a.ats[i]!=b.ats[i])return false;
+ if(a.targetNumber!=b.targetNumber||a.pollType!=b.pollType||a.rawLength!=b.rawLength)return false;
+ for(uint8_t i=0;i<a.rawLength;++i)if(a.rawData[i]!=b.rawData[i])return false;
  return true;
 }
 bool SameTargets(const Pn532Targets&a,const Pn532Targets&b){
@@ -35,15 +33,13 @@ bool SameTargets(const Pn532Targets&a,const Pn532Targets&b){
  return true;
 }
 void SendTargets(const Pn532Targets& targets){
- // Version 2 inventory: version, count, then Tg/UID/ATQA/SAK/ATS records.
- uint8_t p[96]{};size_t off=0;
- p[off++]=2;p[off++]=targets.count;
+ // Inventory v3: count, then Tg / AutoPoll type / raw length / raw record.
+ uint8_t p[160]{};size_t off=0;
+ p[off++]=3;p[off++]=targets.count;
  for(uint8_t n=0;n<targets.count;++n){
   const Pn532Target&t=targets.items[n];
-  p[off++]=t.targetNumber;p[off++]=t.uidLength;
-  for(uint8_t i=0;i<t.uidLength;++i)p[off++]=t.uid[i];
-  p[off++]=t.atqa[0];p[off++]=t.atqa[1];p[off++]=t.sak;p[off++]=t.atsLength;
-  for(uint8_t i=0;i<t.atsLength;++i)p[off++]=t.ats[i];
+  p[off++]=t.targetNumber;p[off++]=t.pollType;p[off++]=t.rawLength;
+  for(uint8_t i=0;i<t.rawLength;++i)p[off++]=t.rawData[i];
  }
  Pn532Wire::Send(Serial,Pn532Wire::Type::TargetPresent,txSequence++,p,static_cast<uint16_t>(off));
 }
@@ -94,11 +90,11 @@ void Handle(const Pn532Wire::Frame&f){
 }
 void PollCard(){
  Pn532Targets observed{};
- if(pn532.pollTypeA(observed,500)){
+ if(pn532.pollAuto(observed,1800) && observed.count>0){
   missedPolls=0;
   if(!targetsPresent||!SameTargets(observed,lastTargets)){
    lastTargets=observed;targetsPresent=true;SendTargets(lastTargets);
-   // Freeze the initialized RF inventory until the DH finishes this activation.
+   // Hold the initialized Tg identities until Android ends this dynamic batch.
    pollEnabled=false;
   }
   return;

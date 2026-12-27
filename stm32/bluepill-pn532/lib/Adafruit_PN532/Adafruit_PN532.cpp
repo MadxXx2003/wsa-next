@@ -816,6 +816,41 @@ bool Adafruit_PN532::inListPassiveTarget(uint16_t timeout) {
   return true;
 }
 
+
+/**************************************************************************/
+/*!
+    @brief Poll several passive target technologies using PN532 InAutoPoll.
+    The complete D5 61 response remains in pn532_packetbuffer for the caller.
+    A valid response with NbTg == 0 is a successful empty inventory.
+*/
+/**************************************************************************/
+bool Adafruit_PN532::inAutoPoll(const uint8_t *targetTypes,
+                                uint8_t targetTypeCount,
+                                uint16_t timeout) {
+  if (targetTypes == nullptr || targetTypeCount == 0 || targetTypeCount > 15) {
+    return false;
+  }
+  pn532_packetbuffer[0] = 0x60; // InAutoPoll
+  pn532_packetbuffer[1] = 0x01; // One pass over each requested type.
+  pn532_packetbuffer[2] = 0x01; // 150 ms polling period.
+  for (uint8_t i = 0; i < targetTypeCount; ++i) {
+    pn532_packetbuffer[3 + i] = targetTypes[i];
+  }
+  if (!sendCommandCheckAck(pn532_packetbuffer,
+                           static_cast<uint8_t>(3 + targetTypeCount), 1000)) {
+    return false;
+  }
+  if (!waitready(timeout)) return false;
+  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
+  if (pn532_packetbuffer[0] != 0x00 || pn532_packetbuffer[1] != 0x00 ||
+      pn532_packetbuffer[2] != 0xFF) return false;
+  const uint8_t length = pn532_packetbuffer[3];
+  if (length < 3 || pn532_packetbuffer[4] != static_cast<uint8_t>(~length + 1) ||
+      pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+      pn532_packetbuffer[6] != 0x61 || pn532_packetbuffer[7] > 2) return false;
+  return true;
+}
+
 /***** Mifare Classic Functions ******/
 
 /**************************************************************************/
