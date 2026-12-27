@@ -38,9 +38,16 @@ public:
  void resetPollSchedule(){pollRound_=0;}
  bool exchangeApdu(uint8_t targetNumber,const uint8_t* command,uint8_t commandLength,uint8_t* response,uint8_t& responseLength);
  bool exchangeFrame(uint8_t targetNumber,uint8_t pollType,const uint8_t* frame,uint8_t frameLength,uint8_t* response,uint8_t& responseLength);
+ bool activateNfcDep(uint8_t targetNumber,uint8_t pollType,const uint8_t* nfcid1,uint8_t uidLength,
+                     const uint8_t* generalBytes,uint8_t generalBytesLength,
+                     uint8_t* atrResponse,uint8_t& atrResponseLength);
+ bool exchangeNfcDep(const uint8_t* data,uint8_t dataLength,uint8_t* response,uint8_t& responseLength);
+ bool releaseNfcDep();
+ bool nfcDepActive() const{return depActive_;}
 private:
  Adafruit_PN532 nfc_;
  bool ready_=false;
+ bool depActive_=false;
  uint32_t firmwareVersion_=0;
  uint16_t pollRound_=0;
 };
