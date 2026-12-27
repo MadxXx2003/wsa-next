@@ -132,6 +132,10 @@ void Handle(const Pn532Wire::Frame&f){
     selectedPollType=0x10;
    else if(target.pollType==0x04&&target.rawLength==9)
     selectedPollType=0x04;
+   else if((target.pollType==0x11||target.pollType==0x12)&&
+           (target.rawLength==19||target.rawLength==21)&&
+           target.rawData[1]+1u==target.rawLength&&target.rawData[2]==0x01)
+    selectedPollType=target.pollType;
   }
   if(selectedPollType==0){
    const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::FrameResponse,f.sequence,e,1);break;
