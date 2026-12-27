@@ -1820,7 +1820,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             } else if (target.pollType == 0x20) {
                 activation = WN::Nfc::Nci::TypeAActivatedNotificationForTarget(
                     requestedId, target.uid, target.atqa, target.sak, target.ats);
-            } else if (target.pollType == 0x23) {
+            } else if (target.pollType == 0x23 || target.pollType == 0x03) {
                 const std::span<const std::uint8_t> raw(
                     target.rawData.data(), target.rawData.size());
                 if (raw.size() >= 14 && raw[0] == target.targetNumber &&
