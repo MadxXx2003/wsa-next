@@ -2,7 +2,7 @@
 name: NFC PC/SC ADB bridge
 on:
   push:
-    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware, nci-physical-reselect-experiment, nci-type2-fallback-and-apdu-guard, pn532-driven-nci-discovery, pn532-iso-dep-aosp12l-fix]
+    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware, nci-physical-reselect-experiment, nci-type2-fallback-and-apdu-guard, pn532-driven-nci-discovery, pn532-iso-dep-aosp12l-fix, pn532-aosp12-completion]
   pull_request:
     branches: [nfc-pcsc-adb-magisk, pn532-iso-dep-aosp12l-fix]
   workflow_dispatch:
@@ -39,6 +39,12 @@ jobs:
           pipx install platformio
       - name: Build Blue Pill PN532 firmware
         run: pipx run --spec platformio pio run -d stm32/bluepill-pn532 -e bluepill_f103c8
+      - name: Upload Blue Pill firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluepill-pn532-firmware
+          path: stm32/bluepill-pn532/.pio/build/bluepill_f103c8/firmware.bin
+          if-no-files-found: error
 
   android-arm64:
     runs-on: ubuntu-24.04
