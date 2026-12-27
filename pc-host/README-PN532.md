@@ -33,3 +33,5 @@ The `tools/pn532/monitor.py` diagnostic tool and the bridge must not be open on 
 
 - PN532 `InAutoPoll` stops after the first matching technology returns target(s); the current single-command scan therefore cannot guarantee exhaustive cross-technology inventory if an earlier technology already has a target. This is an NXP controller limitation, not an NFC-A/MIFARE filter in the HAL. A multi-pass scan that preserves/reselects target contexts is still outstanding.
 - NFC-DEP/LLCP and Listen Mode are deliberately not advertised as supported until their complete NCI activation, data, and lifecycle paths exist.
+
+- A physical tag exposing multiple RF protocols is not yet enumerated as multiple NCI discovery entries sharing one discovery ID; AOSP's Sleep/next-select path is implemented, but multi-protocol inventory still needs a multi-pass PN532 design.
