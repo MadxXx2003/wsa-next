@@ -376,9 +376,14 @@ inline bool IsValidAtsResponseParameters(
 inline bool IsType2FrameTarget(const NativeTarget& target) noexcept {
     // PN532 0x10 is the MIFARE-family poll result. A genuine NFC Forum T2T
     // endpoint is identified by the physical SAK value 0x00 and real NFCID1.
-    return target.pollType == 0x10 && target.sak == 0x00 &&
-           IsValidNfcId1Length(target.uid.size()) &&
-           target.targetNumber >= 1 && target.targetNumber <= 2;
+    const auto raw = std::span<const std::uint8_t>(target.rawData);
+    if (target.pollType != 0x10 || target.sak != 0x00 ||
+        !IsValidNfcId1Length(target.uid.size()) ||
+        target.targetNumber < 1 || target.targetNumber > 2 ||
+        raw.size() < 5 + target.uid.size() || raw[0] != target.targetNumber ||
+        raw[3] != 0x00 || raw[4] != target.uid.size())
+        return false;
+    return std::equal(target.uid.begin(), target.uid.end(), raw.begin() + 5);
 }
 
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
