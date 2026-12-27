@@ -60,7 +60,7 @@ bool WriteAll(HANDLE h, const uint8_t* data, size_t size) {
     return true;
 }
 HANDLE OpenCom(const std::string& port) {
-    const std::string path = port.rfind("\\\\.\\", 0) == 0 ? port : "\\\\.\" + port;
+    const std::string path = port.rfind("\\\\.\\", 0) == 0 ? port : "\\\\.\\" + port;
     HANDLE h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                            OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return h;
