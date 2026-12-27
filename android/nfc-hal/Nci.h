@@ -96,6 +96,28 @@ inline bool IsRfProtocolMapped(std::span<const RfProtocolMapping> mappings,
     return false;
 }
 
+struct T3tPollingParameters {
+    std::uint16_t systemCode = 0xFFFF;
+    std::uint8_t requestCode = 0x00;
+    std::uint8_t timeSlotNumber = 0x00;
+};
+
+// NCI 1.0 RF_T3T_POLLING_CMD: System Code is network byte order,
+// followed by Request Code and TSN (0, 1, 3, 7, or 15).
+inline bool ParseT3tPollingParameters(std::span<const std::uint8_t> payload,
+                                      T3tPollingParameters& parameters) noexcept {
+    if (payload.size() != 4 ||
+        (payload[2] != 0x00 && payload[2] != 0x01 && payload[2] != 0x02) ||
+        (payload[3] != 0x00 && payload[3] != 0x01 && payload[3] != 0x03 &&
+         payload[3] != 0x07 && payload[3] != 0x0F))
+        return false;
+    parameters.systemCode = static_cast<std::uint16_t>(
+        (static_cast<std::uint16_t>(payload[0]) << 8) | payload[1]);
+    parameters.requestCode = payload[2];
+    parameters.timeSlotNumber = payload[3];
+    return true;
+}
+
 struct NativeTarget {
     std::uint8_t targetNumber = 0;  // PN532 Tg value, used for InDataExchange.
     std::uint8_t pollType = 0;      // InAutoPoll resolved target type; zero for legacy records.
