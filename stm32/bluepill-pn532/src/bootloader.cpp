@@ -1,6 +1,6 @@
 // WSA-Next resident USB updater for STM32F103C8.
 // This is a small project-specific updater, NOT the Maple bootloader.
-// It occupies the first 8 KiB. The application is linked at 0x08002000.
+// It occupies the first 23 KiB. The application is linked at 0x08005C00.
 #include <Arduino.h>
 #include <stdint.h>
 #include <string.h>

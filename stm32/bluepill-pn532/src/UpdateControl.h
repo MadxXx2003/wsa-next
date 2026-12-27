@@ -4,7 +4,7 @@
 
 // Custom WSA-Next updater layout. The ROM USART bootloader is used only for
 // the one-time combined image installation and remains available for recovery.
-#define WSA_UPDATE_BOOT_BYTES 8192u
+#define WSA_UPDATE_BOOT_BYTES 23552u
 #define WSA_UPDATE_APP_ADDRESS (0x08000000u + WSA_UPDATE_BOOT_BYTES)
 #define WSA_UPDATE_MAGIC 0xB007DA7Au
 
