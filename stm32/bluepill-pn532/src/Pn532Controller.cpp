@@ -30,9 +30,14 @@ bool Pn532Controller::checkConnection(){
 }
 bool Pn532Controller::pollAuto(Pn532Targets& targets,uint16_t timeoutMs){
  targets={}; if(!ready_) return false;
- // One native AutoPoll transaction covers MIFARE/Type-A, Type-B, FeliCa and Jewel.
- static const uint8_t targetTypes[]={0x10,0x20,0x23,0x11,0x12,0x04};
- static const uint8_t targetTypesWithoutB[]={0x10,0x20,0x11,0x12,0x04};
+ // One native AutoPoll transaction covers generic Type-A/FeliCa/DEP, Type-B ISO-DEP and Jewel.
+ // Generic passive poll types are intentional: 0x00 lets the PN532 distinguish
+ // MIFARE (0x10), ISO14443-4A (0x20), and passive DEP (0x40) itself.
+ // 0x01/0x02 similarly cover FeliCa and passive DEP at 212/424 kbps.
+ // Do not poll 0x10 before 0x20: a dual-capable card would be claimed as MIFARE
+ // before the PN532 performs the ISO14443-4 RATS/ATS activation.
+ static const uint8_t targetTypes[]={0x00,0x23,0x01,0x02,0x04};
+ static const uint8_t targetTypesWithoutB[]={0x00,0x01,0x02,0x04};
  bool commandRejected=false;
  if(!nfc_.inAutoPoll(targetTypes,static_cast<uint8_t>(sizeof(targetTypes)),timeoutMs,&commandRejected)){
   // Some PN532 revisions do not implement Type-B PCD polling. Retry the same
