@@ -1429,8 +1429,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
                         {0x01, {0x02}},       // CON_DEVICE_LIMIT: two PN532 AutoPoll targets (read-only)
                                         {0x10, {0x00}},       // PB_AFI: all application families
-                        {0x11, {0x00}},       // PB_BAIL_OUT: no bailout
-                        {0x13, {0x00}},       // PB_SENSB_REQ_PARAM: no advanced features
+                                        {0x13, {0x00}},       // PB_SENSB_REQ_PARAM: no advanced features
                         {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
                         {0x19, {0x00}},       // PF_RC_CODE: default SENSF_REQ request code
                         {0x20, {}},           // PB_H_INFO: empty higher-layer INF
@@ -1530,7 +1529,6 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                         switch (id) {
                         case 0x00: found->second = {0xE8, 0x03}; break;
                         case 0x10: found->second = {0x00}; break;
-                        case 0x11: found->second = {0x00}; break;
                         case 0x13: found->second = {0x00}; break;
                         case 0x18: found->second = {0x01}; break;
                         case 0x19: found->second = {0x00}; break;
