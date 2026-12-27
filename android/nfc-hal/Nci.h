@@ -183,6 +183,22 @@ inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
     return profile;
 }
 
+inline std::vector<std::uint8_t> T3tPollingNotification(
+    std::span<const std::uint8_t> pn532Response) {
+    std::vector<std::uint8_t> payload;
+    if ((pn532Response.size() == 18 || pn532Response.size() == 20) &&
+        pn532Response[0] == pn532Response.size() && pn532Response[1] == 0x01) {
+        payload = {kStatusOk, 0x01,
+                   static_cast<std::uint8_t>(pn532Response.size() - 2)};
+        payload.insert(payload.end(), pn532Response.begin() + 2, pn532Response.end());
+    } else {
+        // NCI 1.0 specifies STATUS_FAILED with no additional payload fields
+        // when no valid SENSF_RES is received.
+        payload = {kStatusFailed};
+    }
+    return Control(kMessageNotification, kRfGroup, kRfT3tPolling, payload);
+}
+
 struct T3tPollingParameters {
     std::uint16_t systemCode = 0xFFFF;
     std::uint8_t requestCode = 0x00;
