@@ -425,6 +425,7 @@ void NciTypeBUndeterminedFrameActivation() {
 
     target.rawData.push_back(0x02); // Two real ATTRIB_RES bytes: Type-4B ISO-DEP.
     target.rawData.push_back(0x00);
+    target.rawData.push_back(0x01);
     target.rawData[13] = 0x02;
     CHECK(IsIsoDepTarget(target));
     CHECK(!IsTypeBFrameTarget(target));
