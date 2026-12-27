@@ -50,6 +50,21 @@ void SendTargets(const Pn532Targets& targets){
  Pn532Wire::Send(Serial,Pn532Wire::Type::TargetPresent,txSequence++,p,static_cast<uint16_t>(off));
 }
 void SendLost(){Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,nullptr,0);}
+// InRelease destroys PN532 target handles. Keep the firmware's cached inventory
+// in sync with that hardware state so HELLO/ReaderState cannot resurrect a tag
+// that has already been released. InDeselect is deliberately excluded: NCI
+// Sleep retains the PN532 target context for a later InSelect.
+void ForgetReleasedTarget(uint8_t targetNumber){
+ if(targetNumber==0){targetsPresent=false;lastTargets={};missedPolls=0;return;}
+ Pn532Targets retained{};
+ for(uint8_t i=0;i<lastTargets.count;++i){
+  if(lastTargets.items[i].targetNumber!=targetNumber&&retained.count<kPn532MaxAutoPollTargets)
+   retained.items[retained.count++]=lastTargets.items[i];
+ }
+ lastTargets=retained;
+ targetsPresent=retained.count!=0;
+ missedPolls=0;
+}
 void Probe(){
  pn532Ready=pn532.begin();lastProbeAt=millis();nextHealthCheckAt=lastProbeAt+3000;
  targetsPresent=false;lastTargets={};missedPolls=0;pn532.resetPollSchedule();
@@ -241,6 +256,11 @@ void Handle(const Pn532Wire::Frame&f){
       (f.payload[0]!=0||f.payload[1]==0)&&f.payload[1]<=4;
   const bool ok=valid&&pn532.controlTarget(f.payload[0],f.payload[1],&failure);
   if(!valid)failure=1;
+  // Operations 0 and 3 are InRelease (one target or all targets). Their
+  // success invalidates the released PN532 Tg handles; operations 1 and 2
+  // are InDeselect and retain the target for a subsequent InSelect.
+  if(ok&&(f.payload[1]==0||f.payload[1]==3))
+   ForgetReleasedTarget(f.payload[0]);
   const uint8_t response[]={static_cast<uint8_t>(ok?0:1),static_cast<uint8_t>(ok?0:failure)};
   Pn532Wire::Send(Serial,Pn532Wire::Type::DepReleaseResponse,f.sequence,response,sizeof(response));
   break;
