@@ -148,6 +148,9 @@ private:
         {0x20, {}},           // PB_H_INFO: empty higher-layer INF
         {0x21, {0x00}},       // PI_BIT_RATE: 106 kbps
         {0x22, {0x00}},       // PA_ADV_FEAT: no advanced features
+        {0x28, {0x00}},       // PN_NFC_DEP_SPEED: highest available rate
+        {0x29, {}},           // PN_ATR_REQ_GEN_BYTES: empty by default
+        {0x2A, {0x30}},       // PN_ATR_REQ_CONFIG: NCI 1.0 default
     };
     std::atomic_bool mActivated{false};
     std::atomic<std::uint64_t> mActivationEpoch{0};
