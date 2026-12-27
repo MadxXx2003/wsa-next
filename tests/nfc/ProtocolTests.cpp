@@ -778,6 +778,12 @@ void NciDiscoveryPackets() {
           std::vector<std::uint8_t>({0x61, 0x06, 0x02, 0x02, 0x00}));
     CHECK(DeactivationNotification(0x03, 0x00) ==
           std::vector<std::uint8_t>({0x61, 0x06, 0x02, 0x03, 0x00}));
+    CHECK(CoreInterfaceErrorNotification(kStatusRfTransmissionError) ==
+          std::vector<std::uint8_t>({0x60, 0x08, 0x02, 0xB0, 0x00}));
+    CHECK(CoreInterfaceErrorNotification(kStatusRfProtocolError) ==
+          std::vector<std::uint8_t>({0x60, 0x08, 0x02, 0xB1, 0x00}));
+    CHECK(CoreInterfaceErrorNotification(kStatusRfTimeoutError) ==
+          std::vector<std::uint8_t>({0x60, 0x08, 0x02, 0xB2, 0x00}));
 }
 void Pn532AutoPollTechnologyDiscovery() {
     using namespace WN::Nfc::Nci;
