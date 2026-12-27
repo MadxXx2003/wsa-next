@@ -1619,8 +1619,10 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             }
             std::vector<WN::Nfc::Nci::RfProtocolMapping> mappings;
             if (!WN::Nfc::Nci::ParseRfProtocolMappings(packet.payload, mappings)) {
+                // NCI 1.0 Table 42 requires STATUS_REJECTED for an invalid
+                // RF protocol/interface mapping configuration.
                 SendNci(StatusResponse(kRfGroup, packet.opcode,
-                                       WN::Nfc::Nci::kStatusInvalidParam));
+                                       WN::Nfc::Nci::kStatusRejected));
                 return;
             }
             {
