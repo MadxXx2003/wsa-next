@@ -435,6 +435,21 @@ void NciTypeBUndeterminedFrameActivation() {
     CHECK(!isoActivation.empty());
 }
 
+void NciCoreInitCapabilities() {
+    using namespace WN::Nfc::Nci;
+    const auto response = CoreInitResponse();
+    CHECK(response.size() == 22);
+    CHECK(response[0] == 0x40 && response[1] == 0x01 && response[2] == 19);
+    CHECK(response[3] == 0x00);
+    CHECK(response[4] == 0x01); // Discovery Frequency Configuration supported.
+    CHECK(response[5] == 0x00 && response[6] == 0x00 && response[7] == 0x00);
+    CHECK(response[8] == 0x02);
+    CHECK(response[9] == kRfInterfaceFrame);
+    CHECK(response[10] == kRfInterfaceIsoDep);
+    CHECK(response[11] == 0x00); // No dynamic logical connections.
+    CHECK(response[12] == 0x00 && response[13] == 0x00); // No listen routing.
+}
+
 void NciTypeBFrameParameters() {
     using namespace WN::Nfc::Nci;
     const std::vector<std::uint8_t> atqb{
@@ -912,6 +927,7 @@ int main() {
     NciType1JewelFrameActivation();
     NciType3FelicaFrameActivation();
     NciTypeBFrameParameters();
+    NciCoreInitCapabilities();
     NciFelicaPollRateConfiguration();
     NciTypeBUndeterminedFrameActivation();
     NciT3tPollingNotification();
