@@ -27,6 +27,9 @@ inline constexpr std::uint8_t kStatusInvalidParam = 0x09;
 inline constexpr std::uint8_t kStatusMessageSizeTooBig = 0x0A;
 inline constexpr std::uint8_t kStatusDiscoveryAlreadyStarted = 0xA0;
 inline constexpr std::uint8_t kStatusActivationFailed = 0xA1;
+inline constexpr std::uint8_t kStatusRfTransmissionError = 0xB0;
+inline constexpr std::uint8_t kStatusRfProtocolError = 0xB1;
+inline constexpr std::uint8_t kStatusRfTimeoutError = 0xB2;
 
 inline constexpr std::uint8_t kMessageData = 0x00;
 inline constexpr std::uint8_t kMessageCommand = 0x20;
@@ -38,6 +41,7 @@ inline constexpr std::uint8_t kCoreReset = 0x00;
 inline constexpr std::uint8_t kCoreInit = 0x01;
 inline constexpr std::uint8_t kCoreConnCredits = 0x06;
 inline constexpr std::uint8_t kCoreGenericError = 0x07;
+inline constexpr std::uint8_t kCoreInterfaceError = 0x08;
 inline constexpr std::uint8_t kRfDiscoverMap = 0x00;
 inline constexpr std::uint8_t kRfDiscover = 0x03;
 inline constexpr std::uint8_t kRfDiscoverSelect = 0x04;
@@ -379,6 +383,13 @@ inline std::vector<std::uint8_t> StatusResponse(std::uint8_t group, std::uint8_t
 inline std::vector<std::uint8_t> CoreGenericErrorNotification(std::uint8_t status) {
     const std::array<std::uint8_t, 1> payload{status};
     return Control(kMessageNotification, kCoreGroup, kCoreGenericError, payload);
+}
+
+inline std::vector<std::uint8_t> CoreInterfaceErrorNotification(
+    std::uint8_t status, std::uint8_t connectionId = 0) {
+    if (connectionId > 0x0F) return {};
+    const std::array<std::uint8_t, 2> payload{status, connectionId};
+    return Control(kMessageNotification, kCoreGroup, kCoreInterfaceError, payload);
 }
 
 inline std::vector<std::uint8_t> ConnectionCreditsNotification(
