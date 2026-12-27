@@ -48,12 +48,17 @@ inline constexpr std::size_t kMaxReassembledApdu = 65535;
 
 struct RfProtocolMapping {
     std::uint8_t protocol = 0;
-    std::uint8_t technologyMode = 0;
+    std::uint8_t modeFlags = 0;
     std::uint8_t interface = 0;
 };
 
 // RF_DISCOVER_MAP_CMD is a sequence of (protocol, technology mode, RF interface)
 // triples. Validate the complete table before replacing live state.
+inline constexpr std::uint8_t kRfMapModePoll = 0x01;
+inline constexpr std::uint8_t kRfMapModeListen = 0x02;
+
+// RF_DISCOVER_MAP_CMD entries are (protocol, mode flags, RF interface).
+// Mode is a POLL/LISTEN bitmask, not an RF technology/mode value.
 inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
                                     std::vector<RfProtocolMapping>& mappings) {
     mappings.clear();
@@ -63,37 +68,36 @@ inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
     for (std::size_t i = 0; i < count; ++i) {
         const auto offset = 1 + i * 3;
         const RfProtocolMapping entry{payload[offset], payload[offset + 1], payload[offset + 2]};
-        if (entry.technologyMode > kRfTechModePollF ||
+        if (entry.modeFlags == 0 || (entry.modeFlags & ~0x03u) != 0 ||
             (entry.interface != kRfInterfaceFrame &&
-             entry.interface != kRfInterfaceIsoDep &&
-             entry.interface != kRfInterfaceNfcDep))
-            return false;
-        const bool frameProtocol = entry.protocol == kProtocolType1Tag ||
+             entry.interface != kRfInterfaceIsoDep))
+            return false; // Interface must have been advertised in CORE_INIT_RSP.
+        const bool knownProtocol = entry.protocol == kProtocolType1Tag ||
             entry.protocol == kProtocolType2Tag || entry.protocol == kProtocolType3Tag ||
+            entry.protocol == kProtocolIsoDep || entry.protocol == kProtocolNfcDep ||
             entry.protocol == kProtocolMifare;
-        if ((entry.protocol == kProtocolIsoDep && entry.interface != kRfInterfaceIsoDep) ||
-            (entry.protocol == kProtocolNfcDep && entry.interface != kRfInterfaceNfcDep) ||
-            (frameProtocol && entry.interface != kRfInterfaceFrame) ||
-            (!frameProtocol && entry.protocol != kProtocolIsoDep &&
-             entry.protocol != kProtocolNfcDep))
+        if (!knownProtocol ||
+            (entry.protocol == kProtocolIsoDep && entry.interface != kRfInterfaceIsoDep) ||
+            (entry.protocol != kProtocolIsoDep && entry.interface != kRfInterfaceFrame))
             return false;
         for (const auto& previous : mappings) {
-            if (previous.protocol == entry.protocol &&
-                previous.technologyMode == entry.technologyMode) return false;
+            if (previous.protocol == entry.protocol) return false;
         }
         mappings.push_back(entry);
     }
     return true;
 }
 
-inline bool IsRfProtocolMapped(std::span<const RfProtocolMapping> mappings,
-                               std::uint8_t protocol, std::uint8_t mode,
-                               std::uint8_t interface) noexcept {
+// NCI defaults every protocol/mode not explicitly mapped to the Frame interface.
+inline std::uint8_t GetRfInterfaceForProtocol(
+    std::span<const RfProtocolMapping> mappings, std::uint8_t protocol,
+    bool pollMode) noexcept {
+    const std::uint8_t requiredMode = pollMode ? kRfMapModePoll : kRfMapModeListen;
     for (const auto& entry : mappings) {
-        if (entry.protocol == protocol && entry.technologyMode == mode &&
-            entry.interface == interface) return true;
+        if (entry.protocol == protocol && (entry.modeFlags & requiredMode) != 0)
+            return entry.interface;
     }
-    return false;
+    return kRfInterfaceFrame;
 }
 
 struct T3tPollingParameters {
