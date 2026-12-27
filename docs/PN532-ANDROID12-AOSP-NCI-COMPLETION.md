@@ -523,3 +523,8 @@ The NCI 1.0 Table 8 resource fields were also overstated. The static RF connecti
 - HIDL `close()`/session shutdown now performs a best-effort PN532 `InRelease(Tg=0)` before the bridge is closed. This prevents a target left selected by the previous Android NFC session from contaminating the next open/discovery cycle.
 
 - Poll Frame Sleep coverage includes Type-B targets as well: PN532 InDeselect sends HLTB and InSelect performs the Type-B wake/reselect sequence. Jewel/Type-1 Sleep remains rejected because PN532 UM0701-02 specifies no InDeselect RF action for Jewel.
+
+
+### Multi-target PN532 activation ordering
+
+NXP UM0701-02 §7.3.13 states that when InAutoPoll finds two targets, the first initialized target is placed in HALT/SLEEP and the latest initialized target remains active. The previous NCI host-select path treated every returned Tg as if it were already active. It now records which NCI discovery IDs correspond to PN532-sleeping targets. When the DH selects an earlier target, the HAL first issues InDeselect on the currently active Tg, then InSelect on the selected Tg, following UM0701-02 Fig. 78. The sleeping mask is updated after each successful physical operation. Idle/Discovery transitions use InRelease(Tg=0) so every target in the batch is released, not only the currently active one.
