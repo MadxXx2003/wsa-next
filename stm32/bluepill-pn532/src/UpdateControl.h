@@ -16,11 +16,18 @@ inline bool WsaUpdateRequested() {
     WsaEnableBackupWrites();
     return BKP->DR1 == WSA_UPDATE_MAGIC;
 }
-inline void WsaRequestUpdate() {
+// Return success only after the backup-domain write is visible on readback.
+// A system reset preserves BKP->DR1; the updater checks this same marker before
+// deciding whether it may jump to the application.
+inline bool WsaRequestUpdate() {
     WsaEnableBackupWrites();
     BKP->DR1 = WSA_UPDATE_MAGIC;
+    __DSB();
+    return BKP->DR1 == WSA_UPDATE_MAGIC;
 }
-inline void WsaClearUpdateRequest() {
+inline bool WsaClearUpdateRequest() {
     WsaEnableBackupWrites();
     BKP->DR1 = 0;
+    __DSB();
+    return BKP->DR1 == 0;
 }
