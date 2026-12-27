@@ -815,6 +815,25 @@ bool Adafruit_PN532::inJumpForDEP(uint8_t baudRate,
     @brief   Release a previously activated NFC-DEP target with RLS_REQ.
 */
 /**************************************************************************/
+/**************************************************************************/
+/*!
+    @brief   Deselect a previously activated target while retaining its PN532
+             target context. PN532 chooses the protocol-specific operation:
+             S(DESELECT), DSL_REQ, HLTA, or HLTB.
+*/
+/**************************************************************************/
+bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout) {
+  if (targetNumber == 0) return false;
+  pn532_packetbuffer[0] = 0x44; // InDeselect
+  pn532_packetbuffer[1] = targetNumber;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout) ||
+      !waitready(timeout)) return false;
+  readdata(pn532_packetbuffer, 9);
+  return pn532_packetbuffer[5] == PN532_PN532TOHOST &&
+         pn532_packetbuffer[6] == 0x45 &&
+         pn532_packetbuffer[7] == 0x00;
+}
+
 bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout) {
   if (targetNumber == 0) return false;
   pn532_packetbuffer[0] = 0x52; // InRelease
