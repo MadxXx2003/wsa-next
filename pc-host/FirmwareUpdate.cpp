@@ -81,12 +81,20 @@ HANDLE OpenCom(const std::string& port) {
     PurgeComm(h, PURGE_RXCLEAR | PURGE_TXCLEAR);
     return h;
 }
-bool WaitForUpdaterPort(const std::string& port, HANDLE& handle) {
-    const ULONGLONG deadline = GetTickCount64() + 20000;
+bool WaitForUpdaterPort(const std::string& port, HANDLE& handle, DWORD timeoutMs) {
+    const ULONGLONG deadline = GetTickCount64() + timeoutMs;
     while (GetTickCount64() < deadline) {
-        handle = OpenCom(port);
-        if (handle != INVALID_HANDLE_VALUE) return true;
-        Sleep(250);
+        HANDLE candidate = OpenCom(port);
+        if (candidate != INVALID_HANDLE_VALUE) {
+            uint8_t banner[4]{};
+            if (ReadExact(candidate, banner, sizeof(banner), 1400) &&
+                std::memcmp(banner, "UPD1", 4) == 0) {
+                handle = candidate;
+                return true;
+            }
+            CloseHandle(candidate);
+        }
+        Sleep(200);
     }
     return false;
 }
@@ -113,23 +121,26 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
     std::printf("Updater: image %zu bytes, CRC32 %08X\n", image.size(), imageCrc);
     std::printf("Updater: requesting resident USB updater on %s...\n", port.c_str());
 
-    Pn532Serial app;
-    std::string error;
-    if (app.Open(port, error, false)) {
+    HANDLE h = INVALID_HANDLE_VALUE;
+    // The resident updater announces itself with UPD1. This avoids sending
+    // application protocol bytes into an updater during recovery/retry.
+    if (!WaitForUpdaterPort(port, h, 1500)) {
+        Pn532Serial app;
+        std::string error;
+        if (!app.Open(port, error, false)) {
+            std::fprintf(stderr, "Updater: neither application nor resident updater responded: %s\\n", error.c_str());
+            return 3;
+        }
         if (!app.RequestBootloader()) {
-            std::fprintf(stderr, "Updater: running firmware did not acknowledge update mode.\n");
+            std::fprintf(stderr, "Updater: running firmware did not acknowledge update mode.\\n");
             app.Close(); return 3;
         }
         app.Close();
-    } else {
-        std::printf("Updater: application handshake unavailable; checking whether resident updater is already waiting.\n");
-    }
-
-    Sleep(1200); // allow USB CDC to detach and enumerate in updater mode
-    HANDLE h = INVALID_HANDLE_VALUE;
-    if (!WaitForUpdaterPort(port, h)) {
-        std::fprintf(stderr, "Updater: USB updater did not reappear on %s.\n", port.c_str());
-        return 4;
+        Sleep(1200); // allow USB CDC to detach and enumerate in updater mode
+        if (!WaitForUpdaterPort(port, h, 20000)) {
+            std::fprintf(stderr, "Updater: USB updater did not announce itself on %s.\\n", port.c_str());
+            return 4;
+        }
     }
     const uint8_t hello[12] = {'F','W','U','1'};
     uint8_t header[12]; std::copy(std::begin(hello), std::end(hello), header);
