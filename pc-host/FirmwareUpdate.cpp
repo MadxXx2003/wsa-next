@@ -125,7 +125,7 @@ int RunFirmwareUpdate(const std::string& port, const std::string& firmwarePath) 
     HANDLE h = INVALID_HANDLE_VALUE;
     // The resident updater announces itself with UPD1. This avoids sending
     // application protocol bytes into an updater during recovery/retry.
-    if (!WaitForUpdaterPort(port, h, 1500)) {
+    if (!WaitForUpdaterPort(port, h, 4000)) {
         Pn532Serial app;
         std::string error;
         if (!app.Open(port, error, false)) {
