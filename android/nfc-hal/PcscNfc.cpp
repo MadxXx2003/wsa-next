@@ -491,13 +491,21 @@ bool PcscNfc::PollReaderStateLocked(bool& ready, bool pollInventory) {
     // host/firmware applies each PN532 poll type at its requested frequency.
     std::vector<std::uint8_t> pollRequest;
     std::vector<std::pair<std::uint8_t, std::uint8_t>> profile;
+    std::uint16_t totalDurationMs = 1000;
     {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         profile = mPn532PollProfile;
+        const auto configured = mConfigParameters.find(0x00);
+        if (configured != mConfigParameters.end() && configured->second.size() == 2) {
+            totalDurationMs = static_cast<std::uint16_t>(configured->second[0]) |
+                static_cast<std::uint16_t>(configured->second[1] << 8);
+        }
     }
-    pollRequest.reserve(2 + profile.size() * 2);
+    pollRequest.reserve(4 + profile.size() * 2);
     pollRequest.push_back(static_cast<std::uint8_t>(pollInventory ? 1 : 0));
     pollRequest.push_back(static_cast<std::uint8_t>(profile.size()));
+    pollRequest.push_back(static_cast<std::uint8_t>(totalDurationMs));
+    pollRequest.push_back(static_cast<std::uint8_t>(totalDurationMs >> 8));
     for (const auto& entry : profile) {
         pollRequest.push_back(entry.first);
         pollRequest.push_back(entry.second);
