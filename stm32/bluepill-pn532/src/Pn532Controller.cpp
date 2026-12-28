@@ -46,8 +46,9 @@ bool Pn532Controller::pollAuto(Pn532Targets& targets,const uint8_t* targetTypes,
  performed=true;
  // The PN532 owns technology-specific activation and returns raw records.
  // Keep explicit ISO14443-4A (0x20) first so PN532 performs RATS/ATS.
- // The 0x10 fallback is ordered second and admitted by the HAL only when
- // SAK bit 0x20 and a genuine ATS prove that the MIFARE-family card is ISO-DEP.
+ // Generic Type-A (0x00) is the fallback; AutoPoll reports the resolved
+ // target type (for example 0x10 for MIFARE-family cards). The HAL exposes a
+ // 0x10 result only when SAK bit 0x20 and a genuine ATS prove ISO-DEP.
  bool commandRejected=false;
  if(!nfc_.inAutoPoll(dueTypes,dueCount,timeoutMs,&commandRejected)){
   // PN532 revisions differ in which passive-B poll type they accept. Remove
