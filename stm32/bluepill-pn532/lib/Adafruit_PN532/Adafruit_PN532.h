@@ -155,7 +155,7 @@ public:
   bool SAMConfig(void);
   uint32_t getFirmwareVersion(void);
   bool sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
-                           uint16_t timeout = 100);
+                           uint16_t timeout = 100, uint8_t *failureCode = nullptr);
   bool writeGPIO(uint8_t pinstate);
   uint8_t readGPIO(void);
   bool setPassiveActivationRetries(uint8_t maxRetries);
@@ -173,7 +173,8 @@ public:
                     uint8_t generalBytesLength, uint8_t *atrResponse,
                     uint8_t *atrResponseLength, uint16_t timeout = 1800);
   bool inDeselect(uint8_t targetNumber = 1, uint16_t timeout = 1000, uint8_t* failureCode = nullptr);
-  bool inSelect(uint8_t targetNumber = 1, uint16_t timeout = 1000);
+  bool inSelect(uint8_t targetNumber = 1, uint16_t timeout = 1000,
+                uint8_t *failureCode = nullptr);
   bool inRelease(uint8_t targetNumber = 1, uint16_t timeout = 1000, uint8_t* failureCode = nullptr);
   bool inListPassiveTarget(uint16_t timeout = 500);
   // Poll several PN532 target types; a valid empty inventory is success.
