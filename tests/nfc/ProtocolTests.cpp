@@ -1083,8 +1083,8 @@ void NciDataPacketFragmentation() {
 
 void NciApduReassembly() {
     using namespace WN::Nfc::Nci;
-    CHECK(kMaxIsoDepTransceiveLength == 62);
-    CHECK(kMaxReassembledApdu == kMaxIsoDepTransceiveLength);
+    CHECK(kMaxIsoDepTransceiveLength == std::uint8_t{62});
+    CHECK(kMaxReassembledApdu == static_cast<std::size_t>(kMaxIsoDepTransceiveLength));
     DataReassembler reassembler;
     std::vector<std::uint8_t> complete;
     const std::vector<std::uint8_t> first{0x00, 0xA4, 0x04};
