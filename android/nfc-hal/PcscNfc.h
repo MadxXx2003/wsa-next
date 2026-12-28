@@ -18,6 +18,7 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include <utility>
 
 namespace android::hardware::nfc::V1_2::implementation {
 
@@ -59,6 +60,9 @@ private:
     struct ApduWorkItem {
         std::vector<std::uint8_t> command;
         std::uint64_t activationEpoch = 0;
+        bool frameInterface = false;
+        bool nfcDepInterface = false;
+        bool t3tPolling = false;
     };
 
     // Invalidate queued/in-flight APDUs whenever an RF activation ends or is replaced.
@@ -78,6 +82,13 @@ private:
     bool PollReaderStateLocked(bool& ready, bool pollInventory);
     bool PollReaderState(bool& ready, bool pollInventory);
     bool ExchangeApdu(std::span<const std::uint8_t> apdu, std::vector<std::uint8_t>& response);
+    bool ExchangeFrame(std::span<const std::uint8_t> frame, std::vector<std::uint8_t>& response);
+    bool ActivateNfcDep(const WN::Nfc::Nci::NativeTarget& target,
+                        std::span<const std::uint8_t> generalBytes,
+                        std::vector<std::uint8_t>& atrResponse);
+    bool ExchangeNfcDep(std::span<const std::uint8_t> data,
+                        std::vector<std::uint8_t>& response);
+    bool ControlTarget(std::uint8_t targetNumber, std::uint8_t operation);
     void PollLoop();
     void NciLoop();
     void ApduLoop();
@@ -103,7 +114,14 @@ private:
     std::uint64_t mCallbackGeneration = 0;  // Protected by mStateMutex.
     std::vector<std::uint8_t> mCardAtr;  // Optional reader metadata; never treated as NFC ATS.
     std::vector<WN::Nfc::Nci::NativeTarget> mTargets;  // Exact PN532 inventory, up to two Tg entries.
-    std::vector<WN::Nfc::Nci::NativeTarget> mAdvertisedTargets;  // ISO-DEP endpoints in current NCI batch.
+    std::vector<WN::Nfc::Nci::NativeTarget> mAdvertisedTargets;
+    std::vector<WN::Nfc::Nci::RfProtocolMapping> mRfProtocolMappings;
+    // NCI listen-routing TLVs; this virtual NFCC accepts DH routes only.
+    std::vector<std::uint8_t> mListenRoutingTable;
+    std::vector<std::uint8_t> mPendingListenRoutingTable;
+    bool mRfProtocolMappingValid = true;
+    std::uint16_t mEffectiveTotalDurationMs = 1000;
+    std::vector<std::pair<std::uint8_t, std::uint8_t>> mPn532PollProfile; // PN532 type, NCI discovery frequency.  // RF_DISCOVER_MAP_CMD state.  // ISO-DEP endpoints in current NCI batch.
     WN::Nfc::Nci::DataReassembler mPendingData;
     int mBridgeFd = -1;
     bool mOpened = false;
@@ -117,13 +135,35 @@ private:
     std::atomic<std::uint8_t> mTargetSleepingMask{0};
     std::atomic<std::uint8_t> mActivatedTargetId{0};
     std::atomic<std::uint8_t> mActivePn532TargetNumber{0};
+    std::atomic<std::uint8_t> mActiveRfInterface{0};
+    std::atomic<std::uint8_t> mActiveProtocol{0};
+    std::atomic<std::uint8_t> mActiveRfTechMode{0};
+    std::atomic<std::uint8_t> mActiveTxBitRate{0};
+    std::atomic<std::uint8_t> mActiveRxBitRate{0};
     std::unordered_map<std::uint8_t, std::vector<std::uint8_t>> mConfigParameters{
         {0x00, {0xE8, 0x03}},  // TOTAL_DURATION: 1000 ms
-        {0x01, {0x01}},       // CON_DEVICE_LIMIT: one native target (read-only)
-        {0x08, {0x00}},       // PA_BAIL_OUT: NCI 1.0 default
+        {0x01, {0x02}},       // CON_DEVICE_LIMIT: two PN532 AutoPoll targets (read-only)
+        {0x08, {0x00}},       // PA_BAIL_OUT: no early bail-out
+        {0x10, {0x00}},       // PB_AFI: all application families
+        {0x11, {0x00}},       // PB_BAIL_OUT: no early bail-out
+        {0x12, {0x00}},       // PB_ATTRIB_PARAM1: PN532 default ATTRIB parameter (read-only)
+        {0x13, {0x00}},       // PB_SENSB_REQ_PARAM: no advanced features
+        {0x18, {0x01}},       // PF_BIT_RATE: 212 kbps (NCI 1.0 default)
+        {0x19, {0x00}},       // PF_RC_CODE: default SENSF_REQ request code
+        {0x20, {}},           // PB_H_INFO: empty higher-layer INF
+        {0x21, {0x00}},       // PI_BIT_RATE: 106 kbps
+        {0x22, {0x00}},       // PA_ADV_FEAT: no advanced features
+        {0x28, {0x00}},       // PN_NFC_DEP_SPEED: highest available rate
+        {0x29, {}},           // PN_ATR_REQ_GEN_BYTES: empty by default
+        {0x2A, {0x30}},       // PN_ATR_REQ_CONFIG: NCI 1.0 default
+        {0x4E, {0x00}},       // LF_T3T_MAX: no local Type-3 emulation IDs (read-only)
+        {0x80, {0x00}},       // RF_FIELD_INFO: disabled; field sensing is not implemented
+        {0x81, {0x00}},       // RF_NFCEE_ACTION: disabled; no NFCEEs are attached
     };
     std::atomic_bool mActivated{false};
     std::atomic<std::uint64_t> mActivationEpoch{0};
+    // Invalidates PollLoop snapshots captured before an explicit RF target release.
+    std::atomic<std::uint64_t> mInventoryGeneration{0};
     std::thread mPollThread;
     std::thread mNciThread;
     std::thread mApduThread;

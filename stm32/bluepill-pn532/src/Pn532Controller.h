@@ -33,10 +33,22 @@ public:
  // InAutoPoll returns as soon as a poll family finds targets; this is not a
  // simultaneous cross-technology inventory.
  // A valid zero-target response returns true with targets.count == 0.
- bool pollAuto(Pn532Targets& targets,uint16_t timeoutMs=1800);
+ bool pollAuto(Pn532Targets& targets,const uint8_t* targetTypes,const uint8_t* frequencies,
+               uint8_t targetTypeCount,bool& performed,uint16_t timeoutMs=1800);
+ void resetPollSchedule(){pollRound_=0;}
  bool exchangeApdu(uint8_t targetNumber,const uint8_t* command,uint8_t commandLength,uint8_t* response,uint8_t& responseLength);
+ bool exchangeFrame(uint8_t targetNumber,uint8_t pollType,const uint8_t* frame,uint8_t frameLength,uint8_t* response,uint8_t& responseLength);
+ bool activateNfcDep(uint8_t targetNumber,uint8_t pollType,const uint8_t* nfcid1,uint8_t uidLength,
+                     const uint8_t* generalBytes,uint8_t generalBytesLength,
+                     uint8_t* atrResponse,uint8_t& atrResponseLength);
+ bool exchangeNfcDep(const uint8_t* data,uint8_t dataLength,uint8_t* response,uint8_t& responseLength);
+ bool releaseNfcDep();
+ bool controlTarget(uint8_t targetNumber,uint8_t operation,uint8_t* failureCode=nullptr);
+ bool nfcDepActive() const{return depActive_;}
 private:
  Adafruit_PN532 nfc_;
  bool ready_=false;
+ bool depActive_=false;
  uint32_t firmwareVersion_=0;
+ uint16_t pollRound_=0;
 };

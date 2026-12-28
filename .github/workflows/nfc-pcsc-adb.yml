@@ -2,10 +2,13 @@
 name: NFC PC/SC ADB bridge
 on:
   push:
-    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware, nci-physical-reselect-experiment, nci-type2-fallback-and-apdu-guard, pn532-driven-nci-discovery, pn532-iso-dep-aosp12l-fix]
+    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware, nci-physical-reselect-experiment, nci-type2-fallback-and-apdu-guard, pn532-driven-nci-discovery, pn532-iso-dep-aosp12l-fix, pn532-aosp12-completion]
   pull_request:
-    branches: [nfc-pcsc-adb-magisk]
+    branches: [nfc-pcsc-adb-magisk, pn532-iso-dep-aosp12l-fix]
   workflow_dispatch:
+concurrency:
+  group: nfc-pcsc-adb-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -24,6 +27,66 @@ jobs:
         with:
           name: nfc-pcsc-windows-host
           path: out/pc-host/Release/nfc-pcsc-bridge.exe
+
+  bluepill-firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PlatformIO
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pipx zip
+          pipx install platformio
+      - name: Build standard firmware (regression)
+        run: pipx run --spec platformio pio run -d stm32/bluepill-pn532 -e bluepill_f103c8
+      - name: Build resident updater and offset application
+        run: |
+          pipx run --spec platformio pio run -d stm32/bluepill-pn532 -e bluepill_f103c8_updater
+          pipx run --spec platformio pio run -d stm32/bluepill-pn532 -e bluepill_f103c8_usb_app
+      - name: Assemble first-flash images for both supported flash capacities
+        run: |
+          python tools/pn532/merge_firmware.py \
+            --bootloader stm32/bluepill-pn532/.pio/build/bluepill_f103c8_updater/firmware.bin \
+            --application stm32/bluepill-pn532/.pio/build/bluepill_f103c8_usb_app/firmware.bin \
+            --flash-kib 64 --output out/pn532-firmware/bluepill-first-flash-64k.bin
+          python tools/pn532/merge_firmware.py \
+            --bootloader stm32/bluepill-pn532/.pio/build/bluepill_f103c8_updater/firmware.bin \
+            --application stm32/bluepill-pn532/.pio/build/bluepill_f103c8_usb_app/firmware.bin \
+            --flash-kib 128 --output out/pn532-firmware/bluepill-first-flash-128k.bin
+      - name: Package firmware files into one ZIP
+        run: |
+          mkdir -p out/pn532-firmware-package
+          cp out/pn532-firmware/bluepill-first-flash-64k.bin out/pn532-firmware-package/
+          cp out/pn532-firmware/bluepill-first-flash-128k.bin out/pn532-firmware-package/
+          cp stm32/bluepill-pn532/.pio/build/bluepill_f103c8_usb_app/firmware.bin out/pn532-firmware-package/bluepill-usb-update.bin
+          cat > out/pn532-firmware-package/README.txt <<'EOF'
+          WSA-Next Blue Pill PN532 firmware package
+
+          FIRST INSTALL (UART ROM bootloader):
+            With the MCU in ROM bootloader mode, read the two-byte flash-size
+            register (the result is KiB):
+              stm32flash.exe -r flash-size.bin -S 0x1FFFF7E0:2 COM5
+              powershell -NoProfile -Command "[BitConverter]::ToUInt16([IO.File]::ReadAllBytes('flash-size.bin'),0)"
+            Select the matching 64 KiB or 128 KiB combined image and flash it
+            at 0x08000000. Example for a 64 KiB part:
+              stm32flash.exe -w bluepill-first-flash-64k.bin -v -g 0x0 COM5
+
+          ROUTINE UPDATE (USB CDC):
+            Use bluepill-usb-update.bin with:
+              nfc-pcsc-bridge.exe --update COM5 bluepill-usb-update.bin
+            This file is linked at 0x08005800. Do NOT UART-flash it at
+            0x08000000; it is application-only and requires the resident updater.
+
+          The normal base-address firmware is built as a CI regression check but
+          is not part of this package. Do not guess flash capacity from Device ID.
+          EOF
+          (cd out/pn532-firmware-package && zip -q -r ../bluepill-pn532-firmware.zip .)
+      - name: Upload packaged Blue Pill firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluepill-pn532-firmware-package
+          path: out/bluepill-pn532-firmware.zip
+          if-no-files-found: error
 
   android-arm64:
     runs-on: ubuntu-24.04

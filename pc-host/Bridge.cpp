@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include "Pcsc.h"
 #include "Pn532Serial.h"
+#include "FirmwareUpdate.h"
 #include "Protocol.h"
 #include "Log.h"
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include <utility>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -75,6 +77,14 @@ const char* TypeName(Type type) {
     case Type::ApduResponse: return "APDU_RESPONSE";
     case Type::Error: return "ERROR";
     case Type::Close: return "CLOSE";
+    case Type::FrameRequest: return "FRAME_REQUEST";
+    case Type::FrameResponse: return "FRAME_RESPONSE";
+    case Type::DepActivateRequest: return "DEP_ACTIVATE_REQUEST";
+    case Type::DepActivateResponse: return "DEP_ACTIVATE_RESPONSE";
+    case Type::DepDataRequest: return "DEP_DATA_REQUEST";
+    case Type::DepDataResponse: return "DEP_DATA_RESPONSE";
+    case Type::DepReleaseRequest: return "DEP_RELEASE_REQUEST";
+    case Type::DepReleaseResponse: return "DEP_RELEASE_RESPONSE";
     default: return "UNKNOWN";
     }
 }
@@ -131,7 +141,8 @@ std::vector<std::uint8_t> State(Pn532Serial& reader) {
     const bool anyIsoDep = std::any_of(targets.begin(), targets.end(),
         [](const Pn532Serial::Target& target) {
             if (!target.present) return false;
-            if (target.pollType == 0x20) return (target.sak & 0x20) != 0;
+            if (target.pollType == 0x10 || target.pollType == 0x20)
+                return (target.sak & 0x20) != 0;
             // Type-B ISO-DEP is identified by the PN532's specific 0x23 poll
             // result and its retained ATQB/ATTRIB_RES record.
             return target.pollType == 0x23 && target.rawData.size() >= 14 &&
@@ -277,21 +288,35 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 if (!sendState()) { endReason = "initial reader state send failed"; return; }
                 break;
             }
-            case Type::ReaderState:
-                if (!greeted ||
-                    (pn532Reader && (frame->payload.size() != 1 || frame->payload[0] > 1)) ||
-                    (!pn532Reader && (frame->payload.size() > 1 || (!frame->payload.empty() && frame->payload[0] > 1)))) {
-                    endReason = "invalid READER_STATE request";
-                    Log("ERROR", id, "invalid READER_STATE request greeted=%d payload=%zu backend=%s",
+            case Type::ReaderState: {
+                if (!greeted || frame->payload.size() < 4 ||
+                    frame->payload[0] > 1 || frame->payload[1] > 15 ||
+                    frame->payload.size() != 4 + static_cast<std::size_t>(frame->payload[1]) * 2) {
+                    endReason = "invalid READER_STATE poll profile";
+                    Log("ERROR", id, "invalid READER_STATE profile greeted=%d payload=%zu backend=%s",
                         greeted, frame->payload.size(), pn532Reader ? "PN532" : "PCSC");
                     return;
                 }
+                const bool enableInventory = frame->payload[0] != 0;
+                const std::uint16_t totalDurationMs =
+                    static_cast<std::uint16_t>(frame->payload[2]) |
+                    static_cast<std::uint16_t>(frame->payload[3] << 8);
+                if (totalDurationMs == 0) {
+                    endReason = "invalid zero NCI TOTAL_DURATION";
+                    Log("ERROR", id, "invalid READER_STATE TOTAL_DURATION=0");
+                    return;
+                }
+                std::vector<std::pair<std::uint8_t, std::uint8_t>> pollProfile;
+                pollProfile.reserve(frame->payload[1]);
+                for (std::size_t i = 0; i < frame->payload[1]; ++i) {
+                    pollProfile.emplace_back(frame->payload[4 + i * 2],
+                                              frame->payload[5 + i * 2]);
+                }
                 if (pn532Reader) {
-                    const bool enableInventory = frame->payload[0] != 0;
-                    if (!pn532Reader->SetPolling(enableInventory)) {
+                    if (!pn532Reader->SetPolling(enableInventory, pollProfile, totalDurationMs)) {
                         endReason = "PN532 poll-control transaction failed";
-                        Log("ERROR", id, "PN532 poll-control failed: requested=%u",
-                            enableInventory ? 1u : 0u);
+                        Log("ERROR", id, "PN532 poll-control failed: requested=%u profile=%zu totalDuration=%u ms",
+                            enableInventory ? 1u : 0u, pollProfile.size(), totalDurationMs);
                         return;
                     }
                     // Android polls READER_STATE periodically. SetPolling is
@@ -309,6 +334,7 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                 }
                 if (!sendState()) { endReason = "reader state send failed"; return; }
                 break;
+            }
             case Type::ApduRequest: {
                 if (!greeted || (pn532Reader
                         ? (frame->payload.empty() ||
@@ -343,8 +369,10 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                         const std::uint8_t targetNumber = frame->payload[0];
                         const auto* target = pn532Reader->FindTarget(targetNumber);
                         const bool isoDepTarget = target &&
-                            ((target->pollType == 0x20 && (target->sak & 0x20) != 0) ||
-                             (target->pollType == 0x23 && target->rawData.size() >= 14 &&
+                            (((target->pollType == 0x10 || target->pollType == 0x20) &&
+                              (target->sak & 0x20) != 0) ||
+                             ((target->pollType == 0x03 || target->pollType == 0x23) &&
+                              target->rawData.size() >= 14 &&
                               static_cast<std::size_t>(14 + target->rawData[13]) ==
                                   target->rawData.size()));
                         if (isoDepTarget) {
@@ -410,6 +438,152 @@ void Session(SOCKET socket, std::uint64_t id, Pn532Serial* pn532Reader) {
                     static_cast<unsigned long long>(number),
                     static_cast<unsigned long long>(GetTickCount64() - transmitStart),
                     static_cast<unsigned long>(result.error));
+                break;
+            }
+            case Type::FrameRequest: {
+                if (!greeted) {
+                    endReason = "Frame request received before HELLO";
+                    return;
+                }
+                if (!pn532Reader || frame->payload.size() < 2 ||
+                    frame->payload.size() > 63) {
+                    Log("ERROR", id, "Frame request rejected: backend=%s payload=%zu",
+                        pn532Reader ? "PN532" : "PCSC", frame->payload.size());
+                    std::vector<std::uint8_t> response;
+                    U32(response, static_cast<std::uint32_t>(SCARD_E_NOT_TRANSACTED));
+                    if (!SendFrame(socket, Type::FrameResponse, response, id)) {
+                        endReason = "Frame error response send failed";
+                        return;
+                    }
+                    break;
+                }
+                const std::uint8_t targetNumber = frame->payload[0];
+                std::vector<std::uint8_t> rfFrame(frame->payload.begin() + 1,
+                                                  frame->payload.end());
+                std::vector<std::uint8_t> rfResponse;
+                const bool ok = pn532Reader->ExchangeFrame(targetNumber, rfFrame, rfResponse);
+                std::vector<std::uint8_t> response;
+                U32(response, static_cast<std::uint32_t>(ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
+                if (ok) response.insert(response.end(), rfResponse.begin(), rfResponse.end());
+                if (!SendFrame(socket, Type::FrameResponse, response, id)) {
+                    endReason = "Frame response send failed";
+                    return;
+                }
+                Log(ok ? "RF" : "ERROR", id,
+                    "PN532 raw Frame exchange Tg=%u tx=%zu rx=%zu success=%u",
+                    targetNumber, rfFrame.size(), rfResponse.size(), ok ? 1u : 0u);
+                break;
+            }
+            case Type::DepActivateRequest: {
+                if (!greeted || !pn532Reader || frame->payload.size() < 4) {
+                    std::vector<std::uint8_t> response;
+                    U32(response, static_cast<std::uint32_t>(SCARD_E_NOT_TRANSACTED));
+                    response.insert(response.end(), {0x00, 0x00});
+                    if (!SendFrame(socket, Type::DepActivateResponse, response, id)) {
+                        endReason = "DEP activation error response send failed";
+                        return;
+                    }
+                    break;
+                }
+                const std::uint8_t targetNumber = frame->payload[0];
+                const std::uint8_t pollType = frame->payload[1];
+                const std::size_t uidLength = frame->payload[2];
+                std::size_t offset = 3;
+                if (uidLength > 10 || offset + uidLength + 1 > frame->payload.size()) {
+                    endReason = "malformed DEP activation request";
+                    return;
+                }
+                std::vector<std::uint8_t> uid(
+                    frame->payload.begin() + static_cast<std::ptrdiff_t>(offset),
+                    frame->payload.begin() + static_cast<std::ptrdiff_t>(offset + uidLength));
+                offset += uidLength;
+                const std::size_t generalLength = frame->payload[offset++];
+                if (generalLength > 48 || offset + generalLength != frame->payload.size()) {
+                    endReason = "malformed DEP activation general bytes";
+                    return;
+                }
+                std::vector<std::uint8_t> generalBytes(
+                    frame->payload.begin() + static_cast<std::ptrdiff_t>(offset),
+                    frame->payload.end());
+                std::vector<std::uint8_t> atrResponse;
+                const bool ok = pn532Reader->ActivateNfcDep(
+                    targetNumber, pollType, uid, generalBytes, atrResponse);
+                std::vector<std::uint8_t> response;
+                U32(response, static_cast<std::uint32_t>(
+                    ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
+                response.push_back(static_cast<std::uint8_t>(atrResponse.size() >> 8));
+                response.push_back(static_cast<std::uint8_t>(atrResponse.size()));
+                if (ok) response.insert(response.end(), atrResponse.begin(), atrResponse.end());
+                if (!SendFrame(socket, Type::DepActivateResponse, response, id)) {
+                    endReason = "DEP activation response send failed";
+                    return;
+                }
+                Log(ok ? "RF" : "ERROR", id,
+                    "PN532 NFC-DEP activation Tg=%u pollType=0x%02X UID=%zu Gi=%zu ATR_RES=%zu success=%u",
+                    targetNumber, pollType, uid.size(), generalBytes.size(),
+                    atrResponse.size(), ok ? 1u : 0u);
+                break;
+            }
+            case Type::DepDataRequest: {
+                if (!greeted || !pn532Reader || frame->payload.size() < 2 ||
+                    frame->payload.size() > 253 || frame->payload[0] != 1) {
+                    std::vector<std::uint8_t> response;
+                    U32(response, static_cast<std::uint32_t>(SCARD_E_NOT_TRANSACTED));
+                    response.insert(response.end(), {0x00, 0x00});
+                    if (!SendFrame(socket, Type::DepDataResponse, response, id)) {
+                        endReason = "DEP data error response send failed";
+                        return;
+                    }
+                    break;
+                }
+                std::vector<std::uint8_t> data(
+                    frame->payload.begin() + 1, frame->payload.end());
+                std::vector<std::uint8_t> depResponse;
+                const bool ok = pn532Reader->ExchangeNfcDep(data, depResponse);
+                std::vector<std::uint8_t> response;
+                U32(response, static_cast<std::uint32_t>(
+                    ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
+                response.push_back(static_cast<std::uint8_t>(depResponse.size() >> 8));
+                response.push_back(static_cast<std::uint8_t>(depResponse.size()));
+                if (ok) response.insert(response.end(), depResponse.begin(), depResponse.end());
+                if (!SendFrame(socket, Type::DepDataResponse, response, id)) {
+                    endReason = "DEP data response send failed";
+                    return;
+                }
+                Log(ok ? "RF" : "ERROR", id,
+                    "PN532 NFC-DEP data exchange tx=%zu rx=%zu success=%u",
+                    data.size(), depResponse.size(), ok ? 1u : 0u);
+                break;
+            }
+            case Type::DepReleaseRequest: {
+                const bool valid = frame->payload.size() == 2 &&
+                    frame->payload[0] <= 2 && frame->payload[1] <= 4 &&
+                    (frame->payload[0] != 0 || frame->payload[1] == 0);
+                uint8_t failure = 0;
+                const bool available = greeted && pn532Reader;
+                const bool ok = available && valid &&
+                    pn532Reader->ControlTarget(frame->payload[0], frame->payload[1], &failure);
+                if (!valid) failure = 1;
+                else if (!available) failure = 6;
+                const char* reason = ok ? "OK" :
+                    (failure & 0x80u) ? "STATUS" :
+                    failure == 1 ? "ARG" :
+                    failure == 2 ? "ACK" :
+                    failure == 3 ? "TIME" :
+                    failure == 4 ? "FRAME" :
+                    failure == 5 ? "STATUS" :
+                    failure == 6 ? "LINK" : "UNKNOWN";
+                std::vector<std::uint8_t> response;
+                U32(response, static_cast<std::uint32_t>(
+                    ok ? SCARD_S_SUCCESS : SCARD_E_NOT_TRANSACTED));
+                if (!SendFrame(socket, Type::DepReleaseResponse, response, id)) {
+                    endReason = "target deactivation response send failed";
+                    return;
+                }
+                Log(ok ? "RF" : "ERROR", id,
+                    "PN532 target control Tg=%u operation=%u %s failure=0x%02X",
+                    valid ? frame->payload[0] : 0u,
+                    valid ? frame->payload[1] : 0u, reason, failure);
                 break;
             }
             case Type::Close:
@@ -673,14 +847,17 @@ int main(int argc, char** argv) {
     std::string adbPath;
     std::string adbSerial;
     std::string pn532Port;
+    std::string updatePort, updateFile;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--adb") == 0 && i + 1 < argc) adbPath = argv[++i];
         else if (std::strncmp(argv[i], "--adb=", 6) == 0) adbPath = argv[i] + 6;
         else if (std::strcmp(argv[i], "--serial") == 0 && i + 1 < argc) adbSerial = argv[++i];
         else if (std::strncmp(argv[i], "--serial=", 9) == 0) adbSerial = argv[i] + 9;
+        else if (std::strcmp(argv[i], "--update") == 0 && i + 2 < argc) { updatePort = argv[++i]; updateFile = argv[++i]; }
         else if (std::strcmp(argv[i], "--pn532") == 0 && i + 1 < argc) pn532Port = argv[++i];
         else if (std::strncmp(argv[i], "--pn532=", 8) == 0) pn532Port = argv[i] + 8;
     }
+    if (!updatePort.empty()) return RunFirmwareUpdate(updatePort, updateFile);
     Pn532Serial pn532Reader;
     Pn532Serial* activePn532 = nullptr;
     if (!pn532Port.empty()) {

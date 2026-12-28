@@ -26,6 +26,14 @@ enum class Type : std::uint8_t {
     ApduResponse = 4,
     Error = 5,
     Close = 6,
+    FrameRequest = 7,
+    FrameResponse = 8,
+    DepActivateRequest = 9,
+    DepActivateResponse = 10,
+    DepDataRequest = 11,
+    DepDataResponse = 12,
+    DepReleaseRequest = 13,
+    DepReleaseResponse = 14,
 };
 
 struct Frame {
@@ -35,7 +43,7 @@ struct Frame {
 
 inline bool IsKnownType(std::uint8_t value) noexcept {
     return value >= static_cast<std::uint8_t>(Type::Hello) &&
-           value <= static_cast<std::uint8_t>(Type::Close);
+           value <= static_cast<std::uint8_t>(Type::DepReleaseResponse);
 }
 
 inline std::vector<std::uint8_t> Encode(Type type, std::span<const std::uint8_t> payload) {

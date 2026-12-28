@@ -155,7 +155,7 @@ public:
   bool SAMConfig(void);
   uint32_t getFirmwareVersion(void);
   bool sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
-                           uint16_t timeout = 100);
+                           uint16_t timeout = 100, uint8_t *failureCode = nullptr);
   bool writeGPIO(uint8_t pinstate);
   uint8_t readGPIO(void);
   bool setPassiveActivationRetries(uint8_t maxRetries);
@@ -168,6 +168,14 @@ public:
   bool readDetectedPassiveTargetID(uint8_t *uid, uint8_t *uidLength);
   bool inDataExchange(uint8_t *send, uint8_t sendLength, uint8_t *response,
                       uint8_t *responseLength, uint8_t targetNumber = 0);
+  bool inJumpForDEP(uint8_t baudRate, const uint8_t *passiveInitiatorData,
+                    uint8_t passiveDataLength, const uint8_t *generalBytes,
+                    uint8_t generalBytesLength, uint8_t *atrResponse,
+                    uint8_t *atrResponseLength, uint16_t timeout = 1800);
+  bool inDeselect(uint8_t targetNumber = 1, uint16_t timeout = 1000, uint8_t* failureCode = nullptr);
+  bool inSelect(uint8_t targetNumber = 1, uint16_t timeout = 1000,
+                uint8_t *failureCode = nullptr);
+  bool inRelease(uint8_t targetNumber = 1, uint16_t timeout = 1000, uint8_t* failureCode = nullptr);
   bool inListPassiveTarget(uint16_t timeout = 500);
   // Poll several PN532 target types; a valid empty inventory is success.
   bool inAutoPoll(const uint8_t *targetTypes, uint8_t targetTypeCount, uint16_t timeout = 1800, bool *commandRejected = nullptr);
@@ -209,8 +217,9 @@ private:
   int8_t _inListedTag; // Tg number of inlisted tag.
 
   // Low level communication functions that handle both SPI and I2C.
-  void readdata(uint8_t *buff, uint8_t n);
-  void writecommand(uint8_t *cmd, uint8_t cmdlen);
+  // Return false on incomplete or failed bus transfers; never consume stale bytes.
+  bool readdata(uint8_t *buff, uint8_t n);
+  bool writecommand(uint8_t *cmd, uint8_t cmdlen);
   bool isready();
   bool waitready(uint16_t timeout);
   bool readack();
