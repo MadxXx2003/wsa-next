@@ -55,7 +55,14 @@ void SendLost(){Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,
 // that has already been released. InDeselect is deliberately excluded: NCI
 // Sleep retains the PN532 target context for a later InSelect.
 void ForgetReleasedTarget(uint8_t targetNumber){
- if(targetNumber==0){targetsPresent=false;lastTargets={};missedPolls=0;return;}
+ if(targetNumber==0){
+  targetsPresent=false;lastTargets={};missedPolls=0;
+  // The Windows host keeps its own inventory cache. Always publish the
+  // invalidation, even if our local cache was already empty, so a previous
+  // missed notification cannot leave a released Tg visible to Android.
+  SendLost();
+  return;
+ }
  Pn532Targets retained{};
  for(uint8_t i=0;i<lastTargets.count;++i){
   if(lastTargets.items[i].targetNumber!=targetNumber&&retained.count<kPn532MaxAutoPollTargets)
@@ -64,6 +71,10 @@ void ForgetReleasedTarget(uint8_t targetNumber){
  lastTargets=retained;
  targetsPresent=retained.count!=0;
  missedPolls=0;
+ // TARGET_PRESENT is a full inventory replacement in the host bridge.
+ // Send it when other targets survive; otherwise explicitly clear the host.
+ if(targetsPresent)SendTargets(lastTargets);
+ else SendLost();
 }
 void Probe(){
  pn532Ready=pn532.begin();lastProbeAt=millis();nextHealthCheckAt=lastProbeAt+3000;
