@@ -44,7 +44,7 @@ using WN::Nfc::Wire::Type;
 
 constexpr char kBridgeSocketName[] = "nfc-pcsc";
 // Logged at every HIDL open so device logs can prove which HAL artifact is installed.
-constexpr char kHalBuildId[] = "pn532-aosp12-completion-target-cache-fix-1";
+constexpr char kHalBuildId[] = "pn532-aosp12-nfca-isodep-nxp-flow-1";
 constexpr std::uint8_t kCoreSetConfig = 0x02;
 constexpr std::uint8_t kCoreGetConfig = 0x03;
 constexpr std::uint8_t kCoreConnCreate = 0x04;
@@ -947,10 +947,15 @@ void PcscNfc::PollLoop() {
                     mTargetAnnounced = false;
                     inventorySnapshotValid = false;
                 }
+                // Keep physical and NCI-visible inventories distinct. PN532
+                // leaves its latest initialized Tg active, which may be ignored.
+                const auto allPhysicalTargets = physicalTargets;
                 std::vector<WN::Nfc::Nci::NativeTarget> isoDepTargets;
-                for (const auto& target : physicalTargets) {
-                    if (WN::Nfc::Nci::IsIsoDepTarget(target)) isoDepTargets.push_back(target);
+                for (const auto& target : allPhysicalTargets) {
+                    if (WN::Nfc::Nci::IsNfcAIsoDepTarget(target))
+                        isoDepTargets.push_back(target);
                 }
+                physicalTargets = isoDepTargets;
 
                 auto sameInventory = [](const auto& left, const auto& right) {
                     if (left.size() != right.size()) return false;
@@ -999,6 +1004,25 @@ void PcscNfc::PollLoop() {
 
                 if (discovery && inventorySnapshotValid &&
                     mInventoryGeneration.load() == inventoryGeneration &&
+                    !allPhysicalTargets.empty() && physicalTargets.empty()) {
+                    // A PN532 RF target is not automatically an ISO-DEP endpoint.
+                    // Release unsupported records instead of advertising phantom support.
+                    const bool released = ControlTarget(0, 0);
+                    if (released) {
+                        mInventoryGeneration.fetch_add(1);
+                        mCardReady = false;
+                        mActivePn532TargetNumber = 0;
+                        std::lock_guard<std::mutex> stateLock(mStateMutex);
+                        mTargets.clear();
+                    }
+                    __android_log_print(
+                        released ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, LOG_TAG,
+                        "Ignored PN532 inventory with no NFC-A ISO-DEP target; release=%u physical=%zu",
+                        released ? 1u : 0u, allPhysicalTargets.size());
+                }
+
+                if (discovery && inventorySnapshotValid &&
+                    mInventoryGeneration.load() == inventoryGeneration &&
                     !physicalTargets.empty() && !announced &&
                     !mTargetAnnounced.exchange(true)) {
                     // NCI 1.0 RFST_DISCOVERY has two distinct outcomes:
@@ -1013,15 +1037,29 @@ void PcscNfc::PollLoop() {
                         const bool resolved =
                             WN::Nfc::Nci::ResolveTargetProtocolInterface(
                                 target, protocolMappings, protocol, rfInterface);
-                        const auto activation = resolved
+                        const std::uint8_t pn532ActiveTarget =
+                            allPhysicalTargets.empty() ? 0 : allPhysicalTargets.back().targetNumber;
+                        {
+                            std::lock_guard<std::mutex> stateLock(mStateMutex);
+                            mAdvertisedTargets.assign(1, target);
+                        }
+                        // One NCI-visible endpoint can be sleeping behind an
+                        // ignored physical target. Select it before direct activation.
+                        bool pn532Selected = resolved;
+                        if (pn532Selected && pn532ActiveTarget != 0 &&
+                            pn532ActiveTarget != target.targetNumber) {
+                            mActivePn532TargetNumber = pn532ActiveTarget;
+                            pn532Selected = ControlTarget(pn532ActiveTarget, 1);
+                            if (pn532Selected) {
+                                mActivePn532TargetNumber = 0;
+                                pn532Selected = ControlTarget(target.targetNumber, 4);
+                            }
+                        }
+                        const auto activation = pn532Selected
                             ? WN::Nfc::Nci::TargetActivatedNotification(
                                   target, 1, protocol, rfInterface)
                             : std::vector<std::uint8_t>{};
                         if (!activation.empty()) {
-                            {
-                                std::lock_guard<std::mutex> stateLock(mStateMutex);
-                                mAdvertisedTargets.assign(1, target);
-                            }
                             InvalidateApduSession();
                             mActivatedTargetId = 1;
                             mActivePn532TargetNumber = target.targetNumber;
@@ -1087,7 +1125,7 @@ void PcscNfc::PollLoop() {
                         // active and puts every earlier target into HALT/SLEEP.
                         // Track this physical state before exposing NCI IDs.
                         const std::uint8_t pn532ActiveTarget =
-                            physicalTargets.empty() ? 0 : physicalTargets.back().targetNumber;
+                            allPhysicalTargets.empty() ? 0 : allPhysicalTargets.back().targetNumber;
                         mTargetSleepingMask =
                             WN::Nfc::Nci::BuildPn532SleepingTargetMask(
                                 mappedTargets, pn532ActiveTarget);
@@ -2314,23 +2352,7 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             const bool isoDepSelection =
                 requestedProtocol == WN::Nfc::Nci::kProtocolIsoDep &&
                 requestedInterface == WN::Nfc::Nci::kRfInterfaceIsoDep;
-            const bool type1FrameSelection =
-                requestedProtocol == WN::Nfc::Nci::kProtocolType1Tag &&
-                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
-            const bool type2FrameSelection =
-                requestedProtocol == WN::Nfc::Nci::kProtocolType2Tag &&
-                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
-            const bool mifareFrameSelection =
-                requestedProtocol == WN::Nfc::Nci::kProtocolMifare &&
-                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
-            const bool type3FrameSelection =
-                requestedProtocol == WN::Nfc::Nci::kProtocolType3Tag &&
-                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
-            const bool typeBFrameSelection =
-                requestedProtocol == WN::Nfc::Nci::kProtocolUndetermined &&
-                requestedInterface == WN::Nfc::Nci::kRfInterfaceFrame;
-            if ((!isoDepSelection && !type1FrameSelection && !type2FrameSelection &&
-                 !mifareFrameSelection && !type3FrameSelection && !typeBFrameSelection) ||
+            if (!isoDepSelection ||
                 requestedId == 0 || !mTargetAnnounced.load() || !mCardReady.load()) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
@@ -2365,17 +2387,8 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             // NCI explicitly lets RF_DISCOVER_SELECT_CMD override the stored
             // default mapping. Validate the requested protocol/interface against
             // the physical endpoint and CORE_INIT capabilities, not the map entry.
-            const bool targetSupported = isoDepSelection
-                ? WN::Nfc::Nci::IsIsoDepTarget(target)
-                : type1FrameSelection
-                    ? WN::Nfc::Nci::IsType1FrameTarget(target)
-                    : type2FrameSelection
-                        ? WN::Nfc::Nci::IsType2FrameTarget(target)
-                        : mifareFrameSelection
-                            ? WN::Nfc::Nci::IsMifareFrameTarget(target)
-                            : type3FrameSelection
-                            ? WN::Nfc::Nci::IsType3FrameTarget(target)
-                            : WN::Nfc::Nci::IsTypeBFrameTarget(target);
+            const bool targetSupported =
+                isoDepSelection && WN::Nfc::Nci::IsNfcAIsoDepTarget(target);
             if (!targetSupported) {
                 SendNci(StatusResponse(kRfGroup, packet.opcode, 0x01));
                 __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
