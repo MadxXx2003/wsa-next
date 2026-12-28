@@ -329,8 +329,10 @@ bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
   if (i2c_dev || spi_dev) // SPI and I2C need 1ms slow for page reads
     SLOWDOWN = 1;
 
-  // write the command
-  writecommand(cmd, cmdlen);
+  // Do not wait for an ACK after a failed or partial host-to-PN532 write.
+  if (!writecommand(cmd, cmdlen)) {
+    return false;
+  }
 
   // I2C TUNING
   delay(SLOWDOWN);
@@ -1722,7 +1724,9 @@ bool Adafruit_PN532::readack() {
     uint8_t cmd = PN532_SPI_DATAREAD;
     spi_dev->write_then_read(&cmd, 1, ackbuff, 6);
   } else if (i2c_dev || ser_dev) {
-    readdata(ackbuff, 6);
+    if (!readdata(ackbuff, 6)) return false;
+  } else {
+    return false;
   }
 
   return (0 == memcmp((char *)ackbuff, (char *)pn532ack, 6));
@@ -1741,10 +1745,11 @@ bool Adafruit_PN532::isready() {
     spi_dev->write_then_read(&cmd, 1, &reply, 1);
     return reply == PN532_SPI_READY;
   } else if (i2c_dev) {
-    // I2C ready check via reading RDY byte
-    uint8_t rdy[1];
-    i2c_dev->read(rdy, 1);
-    return rdy[0] == PN532_I2C_READY;
+    // A failed I2C transaction is not a ready indication. Initialize the
+    // byte and require the bus layer to confirm that it was actually read.
+    uint8_t rdy[1] = {PN532_I2C_BUSY};
+    return i2c_dev->read(rdy, sizeof(rdy)) &&
+           rdy[0] == PN532_I2C_READY;
   } else if (ser_dev) {
     // Serial ready check based on non-zero read buffer
     return (ser_dev->available() != 0);
@@ -1787,44 +1792,64 @@ bool Adafruit_PN532::waitready(uint16_t timeout) {
     @param  n         Number of bytes to be read
 */
 /**************************************************************************/
-void Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
+bool Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
+  if (buff == nullptr || n == 0) return false;
+  memset(buff, 0, n);
+
+  bool ok = false;
   if (spi_dev) {
-    // SPI read
+    // SPI read. Propagate bus errors instead of parsing an old packet buffer.
     uint8_t cmd = PN532_SPI_DATAREAD;
-    spi_dev->write_then_read(&cmd, 1, buff, n);
+    ok = spi_dev->write_then_read(&cmd, 1, buff, n);
   } else if (i2c_dev) {
-    // I2C read
-    uint8_t rbuff[n + 1]; // +1 for leading RDY byte
-    i2c_dev->read(rbuff, n + 1);
-    for (uint8_t i = 0; i < n; i++) {
-      buff[i] = rbuff[i + 1];
+    // I2C reads contain one leading RDY byte which is not part of the frame.
+    // Adafruit_I2CDevice::read() can split this into Wire-sized chunks while
+    // keeping the intermediate transactions open; its bool result is vital.
+    uint8_t rbuff[static_cast<size_t>(n) + 1] = {};
+    if (!i2c_dev->read(rbuff, static_cast<size_t>(n) + 1) ||
+        rbuff[0] != PN532_I2C_READY) {
+      return false;
     }
+    memcpy(buff, rbuff + 1, n);
+    ok = true;
   } else if (ser_dev) {
-    // Serial responses are length-prefixed. Read only the actual PN532 frame
-    // instead of waiting for the entire maximum buffer on every short reply.
+    // Serial responses are length-prefixed. Require every requested byte and
+    // drain the remainder of the same frame before returning.
     if (n < 4) {
-      ser_dev->readBytes(buff, n);
-      return;
-    }
-    const size_t prefixRead = ser_dev->readBytes(buff, 4);
-    if (prefixRead != 4 || buff[0] != PN532_PREAMBLE ||
-        buff[1] != PN532_STARTCODE1 || buff[2] != PN532_STARTCODE2) {
-      return;
-    }
-    const size_t frameLength = static_cast<size_t>(buff[3]) + 7;
-    if (frameLength < 4) return;
-    const size_t copyLength = frameLength < n ? frameLength : n;
-    const size_t remaining = copyLength - 4;
-    if (remaining != 0) ser_dev->readBytes(buff + 4, remaining);
-    size_t drain = frameLength - copyLength;
-    uint8_t scratch[16];
-    while (drain != 0) {
-      const size_t chunk = drain < sizeof(scratch) ? drain : sizeof(scratch);
-      const size_t received = ser_dev->readBytes(scratch, chunk);
-      if (received == 0) break;
-      drain -= received;
+      ok = ser_dev->readBytes(buff, n) == n;
+    } else {
+      const size_t prefixRead = ser_dev->readBytes(buff, 4);
+      if (prefixRead != 4 || buff[0] != PN532_PREAMBLE ||
+          buff[1] != PN532_STARTCODE1 || buff[2] != PN532_STARTCODE2) {
+        memset(buff, 0, n);
+        return false;
+      }
+      const size_t frameLength = static_cast<size_t>(buff[3]) + 7;
+      if (frameLength < 7) {
+        memset(buff, 0, n);
+        return false;
+      }
+      const size_t copyLength = frameLength < n ? frameLength : n;
+      const size_t remaining = copyLength - 4;
+      if (remaining != 0 && ser_dev->readBytes(buff + 4, remaining) != remaining) {
+        memset(buff, 0, n);
+        return false;
+      }
+      size_t drain = frameLength - copyLength;
+      uint8_t scratch[16];
+      while (drain != 0) {
+        const size_t chunk = drain < sizeof(scratch) ? drain : sizeof(scratch);
+        const size_t received = ser_dev->readBytes(scratch, chunk);
+        if (received == 0) {
+          memset(buff, 0, n);
+          return false;
+        }
+        drain -= received;
+      }
+      ok = true;
     }
   }
+
 #ifdef PN532DEBUG
   PN532DEBUGPRINT.print(F("Reading: "));
   for (uint8_t i = 0; i < n; i++) {
@@ -1833,6 +1858,7 @@ void Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
   }
   PN532DEBUGPRINT.println();
 #endif
+  return ok;
 }
 
 /**************************************************************************/
@@ -1942,7 +1968,7 @@ uint8_t Adafruit_PN532::setDataTarget(uint8_t *cmd, uint8_t cmdlen) {
     @param  cmdlen    Command length in bytes
 */
 /**************************************************************************/
-void Adafruit_PN532::writecommand(uint8_t *cmd, uint8_t cmdlen) {
+bool Adafruit_PN532::writecommand(uint8_t *cmd, uint8_t cmdlen) {
   if (spi_dev) {
     // SPI command write.
     uint8_t checksum;
@@ -1991,7 +2017,7 @@ void Adafruit_PN532::writecommand(uint8_t *cmd, uint8_t cmdlen) {
     Serial.println();
 #endif
 
-    spi_dev->write(packet, 8 + cmdlen);
+    return spi_dev->write(packet, 8 + cmdlen);
   } else if (i2c_dev || ser_dev) {
     // I2C or Serial command write.
     uint8_t packet[8 + cmdlen];
@@ -2022,9 +2048,9 @@ void Adafruit_PN532::writecommand(uint8_t *cmd, uint8_t cmdlen) {
 #endif
 
     if (i2c_dev) {
-      i2c_dev->write(packet, 8 + cmdlen);
-    } else {
-      ser_dev->write(packet, 8 + cmdlen);
+      return i2c_dev->write(packet, 8 + cmdlen);
     }
+    return ser_dev->write(packet, 8 + cmdlen) == static_cast<size_t>(8 + cmdlen);
   }
+  return false;
 }
