@@ -715,21 +715,26 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
                                     uint8_t *response,
                                     uint8_t *responseLength,
                                     uint8_t targetNumber) {
-  if (sendLength > PN532_PACKBUFFSIZ - 2 || sendLength > 252) {
+  if (responseLength == nullptr ||
+      (sendLength != 0 && send == nullptr) ||
+      (*responseLength != 0 && response == nullptr) ||
+      sendLength > PN532_PACKBUFFSIZ - 2 || sendLength > 252) {
 #ifdef PN532DEBUG
-    PN532DEBUGPRINT.println(F("APDU length too long for packet buffer"));
+    PN532DEBUGPRINT.println(F("Invalid or oversized InDataExchange arguments"));
 #endif
     return false;
   }
-  uint8_t i;
 
-  pn532_packetbuffer[0] = 0x40; // PN532_COMMAND_INDATAEXCHANGE;
-  pn532_packetbuffer[1] = targetNumber ? targetNumber : _inListedTag;
-  for (i = 0; i < sendLength; ++i) {
+  const uint8_t selectedTarget = targetNumber ? targetNumber : _inListedTag;
+  if (selectedTarget == 0) return false;
+
+  pn532_packetbuffer[0] = PN532_COMMAND_INDATAEXCHANGE;
+  pn532_packetbuffer[1] = selectedTarget;
+  for (uint8_t i = 0; i < sendLength; ++i)
     pn532_packetbuffer[i + 2] = send[i];
-  }
 
-  if (!sendCommandCheckAck(pn532_packetbuffer, sendLength + 2, 1000)) {
+  if (!sendCommandCheckAck(pn532_packetbuffer,
+                           static_cast<uint8_t>(sendLength + 2), 1000)) {
 #ifdef PN532DEBUG
     PN532DEBUGPRINT.println(F("Could not send APDU"));
 #endif
@@ -737,56 +742,41 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
   }
 
   // sendCommandCheckAck() already waited for the response-ready indication.
+  // Do not poll I2C RDY a second time: read the response immediately.
   if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
 
-  if (pn532_packetbuffer[0] == 0 && pn532_packetbuffer[1] == 0 &&
-      pn532_packetbuffer[2] == 0xff) {
-    uint8_t length = pn532_packetbuffer[3];
-    if (pn532_packetbuffer[4] != (uint8_t)(~length + 1)) {
+  uint8_t frameLength = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer,
+                                  sizeof(pn532_packetbuffer), frameLength) ||
+      frameLength < 3 ||
+      pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+      pn532_packetbuffer[6] != PN532_RESPONSE_INDATAEXCHANGE) {
 #ifdef PN532DEBUG
-      PN532DEBUGPRINT.println(F("Length check invalid"));
-      PN532DEBUGPRINT.println(length, HEX);
-      PN532DEBUGPRINT.println((~length) + 1, HEX);
+    PN532DEBUGPRINT.println(F("Invalid InDataExchange response frame"));
 #endif
-      return false;
-    }
-    if (pn532_packetbuffer[5] == PN532_PN532TOHOST &&
-        pn532_packetbuffer[6] == PN532_RESPONSE_INDATAEXCHANGE) {
-      if ((pn532_packetbuffer[7] & 0x3f) != 0) {
-#ifdef PN532DEBUG
-        PN532DEBUGPRINT.println(F("Status code indicates an error"));
-#endif
-        return false;
-      }
-
-      length -= 3;
-
-      // readdata() fills the fixed 64-byte packet buffer. Never copy a
-      // response beyond the bytes available after the 8-byte frame prefix.
-      const uint8_t maxResponseLength = sizeof(pn532_packetbuffer) - 8;
-      if (length > maxResponseLength) {
-        return false;
-      }
-
-      if (length > *responseLength) {
-        return false; // Never report a successful, silently truncated RF response.
-      }
-
-      for (i = 0; i < length; ++i) {
-        response[i] = pn532_packetbuffer[8 + i];
-      }
-      *responseLength = length;
-
-      return true;
-    } else {
-      PN532DEBUGPRINT.print(F("Don't know how to handle this command: "));
-      PN532DEBUGPRINT.println(pn532_packetbuffer[6], HEX);
-      return false;
-    }
-  } else {
-    PN532DEBUGPRINT.println(F("Preamble missing"));
     return false;
   }
+
+  // Status bits 0..5 contain the PN532 error code. Bits 6..7 carry
+  // protocol/control information and are not part of the status code.
+  if ((pn532_packetbuffer[7] & 0x3Fu) != 0) {
+#ifdef PN532DEBUG
+    PN532DEBUGPRINT.println(F("InDataExchange status indicates an RF error"));
+#endif
+    return false;
+  }
+
+  const uint8_t dataLength = static_cast<uint8_t>(frameLength - 3);
+  // Leave room for the two trailing frame bytes (DCS and postamble).
+  const uint8_t maxResponseLength =
+      static_cast<uint8_t>(sizeof(pn532_packetbuffer) - 10);
+  if (dataLength > maxResponseLength || dataLength > *responseLength)
+    return false;
+
+  if (dataLength != 0)
+    memcpy(response, pn532_packetbuffer + 8, dataLength);
+  *responseLength = dataLength;
+  return true;
 }
 
 /**************************************************************************/
