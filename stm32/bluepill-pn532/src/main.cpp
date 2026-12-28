@@ -10,7 +10,8 @@ Pn532Controller pn532;
 bool pn532Ready=false,targetsPresent=false,pollEnabled=false;
 Pn532Targets lastTargets{};
 uint8_t missedPolls=0;
-uint32_t lastProbeAt=0,nextPollAt=0,nextHealthCheckAt=0;
+uint32_t lastProbeAt=0,nextPollAt=0,nextHealthCheckAt=0,nextInventoryRetryAt=0;
+bool inventoryDirty=false;
 uint16_t txSequence=1;
 uint8_t pollTypes[15]{};
 uint8_t pollFrequencies[15]{};
@@ -38,7 +39,7 @@ bool SameTargets(const Pn532Targets&a,const Pn532Targets&b){
  for(uint8_t i=0;i<a.count;++i)if(!SameTarget(a.items[i],b.items[i]))return false;
  return true;
 }
-void SendTargets(const Pn532Targets& targets){
+bool SendTargets(const Pn532Targets& targets){
  // Inventory v3: count, then Tg / AutoPoll type / raw length / raw record.
  uint8_t p[160]{};size_t off=0;
  p[off++]=3;p[off++]=targets.count;
@@ -47,9 +48,14 @@ void SendTargets(const Pn532Targets& targets){
   p[off++]=t.targetNumber;p[off++]=t.pollType;p[off++]=t.rawLength;
   for(uint8_t i=0;i<t.rawLength;++i)p[off++]=t.rawData[i];
  }
- Pn532Wire::Send(Serial,Pn532Wire::Type::TargetPresent,txSequence++,p,static_cast<uint16_t>(off));
+ return Pn532Wire::Send(Serial,Pn532Wire::Type::TargetPresent,txSequence++,p,static_cast<uint16_t>(off));
 }
-void SendLost(){Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,nullptr,0);}
+bool SendLost(){return Pn532Wire::Send(Serial,Pn532Wire::Type::TargetLost,txSequence++,nullptr,0);}
+void PublishInventory(){
+ const bool sent=targetsPresent?SendTargets(lastTargets):SendLost();
+ inventoryDirty=!sent;
+ if(inventoryDirty)nextInventoryRetryAt=millis()+250;
+}
 // InRelease destroys PN532 target handles. Keep the firmware's cached inventory
 // in sync with that hardware state so HELLO/ReaderState cannot resurrect a tag
 // that has already been released. InDeselect is deliberately excluded: NCI
@@ -60,7 +66,7 @@ void ForgetReleasedTarget(uint8_t targetNumber){
   // The Windows host keeps its own inventory cache. Always publish the
   // invalidation, even if our local cache was already empty, so a previous
   // missed notification cannot leave a released Tg visible to Android.
-  SendLost();
+  PublishInventory();
   return;
  }
  Pn532Targets retained{};
@@ -73,12 +79,12 @@ void ForgetReleasedTarget(uint8_t targetNumber){
  missedPolls=0;
  // TARGET_PRESENT is a full inventory replacement in the host bridge.
  // Send it when other targets survive; otherwise explicitly clear the host.
- if(targetsPresent)SendTargets(lastTargets);
- else SendLost();
+ PublishInventory();
 }
 void Probe(){
  pn532Ready=pn532.begin();lastProbeAt=millis();nextHealthCheckAt=lastProbeAt+3000;
  targetsPresent=false;lastTargets={};missedPolls=0;pn532.resetPollSchedule();
+ PublishInventory();
  if(pn532Ready)SendDeviceInfo(txSequence++);
  else {const uint8_t e[]={0x01};Pn532Wire::Send(Serial,Pn532Wire::Type::Error,txSequence++,e,1);}
 }
@@ -86,7 +92,8 @@ void Handle(const Pn532Wire::Frame&f){
  switch(f.type){
  case Pn532Wire::Type::Hello:
   SendCapabilities(f.sequence);SendDeviceInfo(f.sequence);
-  if(targetsPresent)SendTargets(lastTargets);
+  // HELLO is a full inventory resynchronization, including the empty case.
+  PublishInventory();
   break;
  case Pn532Wire::Type::Ping:
   Pn532Wire::Send(Serial,Pn532Wire::Type::Pong,f.sequence,f.payload,f.length);
@@ -125,8 +132,8 @@ void Handle(const Pn532Wire::Frame&f){
    // Every new NCI discovery run starts at its first discovery period,
    // even when the requested profile is identical to the previous run.
    pn532.resetPollSchedule();
-   if(targetsPresent)SendLost();
    targetsPresent=false;lastTargets={};missedPolls=0;pollEnabled=true;nextPollAt=millis();
+   PublishInventory();
   }else if(!enable){pollEnabled=false;}
   const uint8_t ack[]={static_cast<uint8_t>(pollEnabled?1:0),pollTypeCount};
   Pn532Wire::Send(Serial,Pn532Wire::Type::PollControlAck,f.sequence,ack,sizeof(ack));
@@ -288,14 +295,14 @@ void PollCard(){
   if(observed.count>0){
    missedPolls=0;
    if(!targetsPresent||!SameTargets(observed,lastTargets)){
-    lastTargets=observed;targetsPresent=true;SendTargets(lastTargets);
+    lastTargets=observed;targetsPresent=true;PublishInventory();
     // Hold initialized Tg identities until Android ends this dynamic batch.
     pollEnabled=false;
    }
    return;
   }
  }
- if(targetsPresent&&++missedPolls>=3){targetsPresent=false;lastTargets={};missedPolls=0;SendLost();}
+ if(targetsPresent&&++missedPolls>=3){targetsPresent=false;lastTargets={};missedPolls=0;PublishInventory();}
 }
 }
 void setup(){
@@ -307,12 +314,16 @@ void loop(){
  Pn532Wire::Frame f;
  if(Pn532Wire::Receive(Serial,f))Handle(f);
  uint32_t now=millis();
+ if(inventoryDirty&&static_cast<int32_t>(now-nextInventoryRetryAt)>=0){
+  nextInventoryRetryAt=now+250;
+  inventoryDirty=!(targetsPresent?SendTargets(lastTargets):SendLost());
+ }
  if(pn532Ready&&static_cast<int32_t>(now-nextHealthCheckAt)>=0){
   nextHealthCheckAt=now+2000;
   if(!pn532.checkConnection()){
    pn532Ready=false;lastProbeAt=now;
-   if(targetsPresent)SendLost();
    targetsPresent=false;lastTargets={};missedPolls=0;
+   PublishInventory();
    SendDeviceInfo(txSequence++);
   }
  }
