@@ -199,6 +199,25 @@ void NciDynamicDiscoveryBatch() {
     const std::vector<std::uint8_t> uidB{0x11, 0x22, 0x33, 0x44};
     const std::array<std::uint8_t, 9> ats{
         0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
+    
+    // Other requested technologies are accepted but not scheduled by this
+    // NFC-A ISO-DEP-only controller.
+    const std::vector<RfDiscoveryConfiguration> requestedModes{
+        {kRfTechModePollA, 1}, {kRfTechModePollB, 1},
+        {kRfTechModePollF, 1}, {kRfTechModePollActive, 1}};
+    const auto pn532Profile = BuildPn532PollProfile(requestedModes);
+    CHECK(pn532Profile.size() == 2);
+    CHECK(pn532Profile[0].first == 0x20);
+    CHECK(pn532Profile[1].first == 0x10);
+
+    const std::vector<std::uint8_t> mapPayload{
+        0x02, kProtocolIsoDep, 0x03, kRfInterfaceIsoDep,
+        kProtocolNfcDep, 0x03, kRfInterfaceNfcDep};
+    std::vector<RfProtocolMapping> retainedMappings;
+    CHECK(ParseRfProtocolMappings(mapPayload, retainedMappings));
+    CHECK(retainedMappings.size() == 1);
+    CHECK(retainedMappings[0].protocol == kProtocolIsoDep);
+    CHECK(retainedMappings[0].interface == kRfInterfaceIsoDep);
 
     // Activation packet construction is tested here; the HAL uses this NTF
     // directly for a single endpoint and only uses discovery/select for batches.
@@ -261,8 +280,27 @@ void NciDynamicDiscoveryBatch() {
     native.pollType = 0x10; // ISO-DEP-capable MIFARE-family card.
     CHECK(IsIsoDepTarget(native));
     CHECK(IsNfcAIsoDepTarget(native));
+
+    // Version-3 PN532 records retain TL and the real ATS after the UID.
+    native.rawData = {2, 0x00, 0x08, 0x20, 4, 0x11, 0x22, 0x33, 0x44,
+                      0x0A, 0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44};
+    CHECK(IsNfcAIsoDepTarget(native));
+    const auto nativeDiscovery = Pn532DiscoveryNotificationForTarget(
+        native, 1, kDiscoverNtfLast);
+    CHECK(!nativeDiscovery.empty());
+    const std::vector<RfProtocolMapping> isoDepMapping{
+        {kProtocolIsoDep, 0x03, kRfInterfaceIsoDep}};
+    std::uint8_t resolvedProtocol = 0, resolvedInterface = 0;
+    CHECK(ResolveTargetProtocolInterface(native, isoDepMapping,
+                                         resolvedProtocol, resolvedInterface));
+    CHECK(resolvedProtocol == kProtocolIsoDep);
+    CHECK(resolvedInterface == kRfInterfaceIsoDep);
+    CHECK(!ResolveTargetProtocolInterface(native, {}, resolvedProtocol, resolvedInterface));
+
     native.pollType = 0x03; // Type-B ISO-DEP is deliberately out of scope.
     CHECK(!IsNfcAIsoDepTarget(native));
+    CHECK(Pn532DiscoveryNotificationForTarget(
+        native, 1, kDiscoverNtfLast).empty());
 
     // The SAK signal alone is insufficient when the retained raw record
     // contradicts the normalized target fields.
