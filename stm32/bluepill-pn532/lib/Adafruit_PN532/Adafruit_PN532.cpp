@@ -79,6 +79,51 @@ byte pn532response_firmwarevers[] = {
 byte pn532_packetbuffer[PN532_PACKBUFFSIZ]; ///< Packet buffer used in various
                                             ///< transactions
 
+namespace {
+// Validate the complete PN532 host response frame, including both length and
+// data checksums and the postamble. A command-specific status byte is only
+// meaningful after this succeeds.
+bool ValidatePn532ResponseFrame(const uint8_t *frame, size_t capacity,
+                                uint8_t &frameLength) {
+  if (frame == nullptr || capacity < 7 ||
+      frame[0] != PN532_PREAMBLE ||
+      frame[1] != PN532_STARTCODE1 ||
+      frame[2] != PN532_STARTCODE2) {
+    return false;
+  }
+
+  const uint8_t length = frame[3];
+  if (length < 2 || static_cast<size_t>(length) + 7u > capacity ||
+      static_cast<uint8_t>(length + frame[4]) != 0) {
+    return false;
+  }
+
+  uint8_t checksum = 0;
+  for (size_t i = 5; i < static_cast<size_t>(5u + length); ++i)
+    checksum = static_cast<uint8_t>(checksum + frame[i]);
+
+  if (static_cast<uint8_t>(checksum + frame[5u + length]) != 0 ||
+      frame[6u + length] != PN532_POSTAMBLE) {
+    return false;
+  }
+
+  frameLength = length;
+  return true;
+}
+
+bool ValidateSimpleCommandResponse(uint8_t expectedResponseCode,
+                                   uint8_t &status) {
+  uint8_t length = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer, 10, length) ||
+      length != 3 || pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+      pn532_packetbuffer[6] != expectedResponseCode) {
+    return false;
+  }
+  status = pn532_packetbuffer[7];
+  return true;
+}
+} // namespace
+
 /**************************************************************************/
 /*!
     @brief  Instantiates a new PN532 class using software SPI.
@@ -792,15 +837,14 @@ bool Adafruit_PN532::inJumpForDEP(uint8_t baudRate,
 
   if (!sendCommandCheckAck(command, commandLength, timeout) ||
       !waitready(timeout)) return false;
-  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
+  if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
 
   // PN532 response: D5 57 Status Tg ATR_RES..., where ATR_RES starts at
   // NFCID3t and excludes the ATR_RES LEN/CMD bytes.
-  const uint8_t frameLength = pn532_packetbuffer[3];
-  if (pn532_packetbuffer[0] != 0x00 || pn532_packetbuffer[1] != 0x00 ||
-      pn532_packetbuffer[2] != 0xFF || frameLength < 19 ||
-      pn532_packetbuffer[4] != static_cast<uint8_t>(~frameLength + 1) ||
-      pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+  uint8_t frameLength = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer,
+                                  sizeof(pn532_packetbuffer), frameLength) ||
+      frameLength < 19 || pn532_packetbuffer[5] != PN532_PN532TOHOST ||
       pn532_packetbuffer[6] != 0x57 || pn532_packetbuffer[7] != 0x00 ||
       pn532_packetbuffer[8] != 0x01) return false;
 
@@ -836,15 +880,19 @@ bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t*
     return false;
   }
   if (!waitready(timeout)) { if (failureCode) *failureCode = 3; return false; }
-  readdata(pn532_packetbuffer, 9);
-  if (pn532_packetbuffer[5] != PN532_PN532TOHOST || pn532_packetbuffer[6] != 0x45) {
+  if (!readdata(pn532_packetbuffer, 10)) {
     if (failureCode) *failureCode = 4;
     return false;
   }
-  if (pn532_packetbuffer[7] != 0) {
-    // Preserve the PN532's actual InDeselect status for host diagnostics.
-    // 0x80 marks a raw device status; the low seven bits are the status byte.
-    if (failureCode) *failureCode = static_cast<uint8_t>(0x80u | (pn532_packetbuffer[7] & 0x7Fu));
+  uint8_t status = 0;
+  if (!ValidateSimpleCommandResponse(0x45, status)) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
+  if (status != 0) {
+    // Preserve the PN532's actual status only after validating the complete
+    // response frame and its DCS. 0x80 marks a raw device status for PN32.
+    if (failureCode) *failureCode = static_cast<uint8_t>(0x80u | (status & 0x7Fu));
     return false;
   }
   return true;
@@ -862,10 +910,9 @@ bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout) {
   pn532_packetbuffer[1] = targetNumber;
   if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout) ||
       !waitready(timeout)) return false;
-  readdata(pn532_packetbuffer, 9);
-  return pn532_packetbuffer[5] == PN532_PN532TOHOST &&
-         pn532_packetbuffer[6] == 0x55 &&
-         pn532_packetbuffer[7] == 0x00;
+  if (!readdata(pn532_packetbuffer, 10)) return false;
+  uint8_t status = 0;
+  return ValidateSimpleCommandResponse(0x55, status) && status == 0;
 }
 
 bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout, uint8_t* failureCode) {
@@ -880,12 +927,19 @@ bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout, uint8_t* 
     return false;
   }
   if (!waitready(timeout)) { if (failureCode) *failureCode = 3; return false; }
-  readdata(pn532_packetbuffer, 9);
-  if (pn532_packetbuffer[5] != PN532_PN532TOHOST || pn532_packetbuffer[6] != 0x53) {
+  if (!readdata(pn532_packetbuffer, 10)) {
     if (failureCode) *failureCode = 4;
     return false;
   }
-  if (pn532_packetbuffer[7] != 0) { if (failureCode) *failureCode = 5; return false; }
+  uint8_t status = 0;
+  if (!ValidateSimpleCommandResponse(0x53, status)) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
+  if (status != 0) {
+    if (failureCode) *failureCode = static_cast<uint8_t>(0x80u | (status & 0x7Fu));
+    return false;
+  }
   return true;
 }
 
@@ -983,13 +1037,11 @@ bool Adafruit_PN532::inAutoPoll(const uint8_t *targetTypes,
     return false;
   }
   if (!waitready(timeout)) return false;
-  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
-  if (pn532_packetbuffer[0] != 0x00 || pn532_packetbuffer[1] != 0x00 ||
-      pn532_packetbuffer[2] != 0xFF) return false;
-  const uint8_t length = pn532_packetbuffer[3];
-  if (length < 2 || length > 123 ||
-      pn532_packetbuffer[4] != static_cast<uint8_t>(~length + 1) ||
-      pn532_packetbuffer[5] != PN532_PN532TOHOST) return false;
+  if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
+  uint8_t length = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer,
+                                  sizeof(pn532_packetbuffer), length) ||
+      length > 123 || pn532_packetbuffer[5] != PN532_PN532TOHOST) return false;
   // PN532 error response (D5 7F) may be the two-byte TFI/response-code form.
   // It is distinct from transport/timeout failure and allows a safe retry
   // without an optional target type on older silicon.
