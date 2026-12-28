@@ -1125,6 +1125,13 @@ void NciApduReassembly() {
     CHECK(complete.size() == kMaxReassembledApdu);
 
     const std::vector<std::uint8_t> tooLarge(1, 0x00);
+    packet.payload = std::vector<std::uint8_t>(kMaxReassembledApdu + 1, 0x5A);
+    packet.moreFragments = false;
+    CHECK(reassembler.Append(packet, complete) == ReassemblyResult::TooLarge);
+    CHECK(reassembler.buffered() == 0);
+    CHECK(complete.empty());
+
+    // A chained APDU may not exceed the same 62-byte limit across fragments.
     packet.payload = maximum;
     packet.moreFragments = true;
     CHECK(reassembler.Append(packet, complete) == ReassemblyResult::Incomplete);
