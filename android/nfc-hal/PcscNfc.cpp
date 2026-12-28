@@ -894,6 +894,9 @@ void PcscNfc::PollLoop() {
         const bool discovery = mDiscoveryActive.load() && mPollingEnabled.load() &&
                               !mTargetAnnounced.load() && !mActivated.load();
         if (bridgeConnected && now >= nextReaderPoll) {
+            // A deactivation can release the PN532 target while this poll is in flight.
+            // Its generation makes any snapshot from the old RF session unusable.
+            const auto inventoryGeneration = mInventoryGeneration.load();
             bool observedPresent = false;
             if (!PollReaderState(observedPresent, discovery)) {
                 bridgeConnected = false;
@@ -903,6 +906,15 @@ void PcscNfc::PollLoop() {
                 __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
                                     "Native NFC bridge lost; reconnecting");
             } else {
+                bool inventorySnapshotValid =
+                    mInventoryGeneration.load() == inventoryGeneration;
+                if (!inventorySnapshotValid) {
+                    observedPresent = false;
+                    mCardReady = false;
+                    consecutiveMisses = 0;
+                    std::lock_guard<std::mutex> stateLock(mStateMutex);
+                    mTargets.clear();
+                }
                 if (observedPresent) {
                     consecutiveMisses = 0;
                 } else if (mCardReady.load() &&
@@ -926,6 +938,14 @@ void PcscNfc::PollLoop() {
                     std::lock_guard<std::mutex> stateLock(mStateMutex);
                     if (mCardReady.load()) physicalTargets = mTargets;
                     protocolMappings = mRfProtocolMappings;
+                }
+                // The release may have raced the copy above. Never use a local
+                // positive snapshot once its RF-session generation has expired.
+                if (mInventoryGeneration.load() != inventoryGeneration) {
+                    physicalTargets.clear();
+                    mCardReady = false;
+                    mTargetAnnounced = false;
+                    inventorySnapshotValid = false;
                 }
                 std::vector<WN::Nfc::Nci::NativeTarget> isoDepTargets;
                 for (const auto& target : physicalTargets) {
@@ -977,7 +997,9 @@ void PcscNfc::PollLoop() {
                     announced = false;
                 }
 
-                if (discovery && !physicalTargets.empty() && !announced &&
+                if (discovery && inventorySnapshotValid &&
+                    mInventoryGeneration.load() == inventoryGeneration &&
+                    !physicalTargets.empty() && !announced &&
                     !mTargetAnnounced.exchange(true)) {
                     // NCI 1.0 RFST_DISCOVERY has two distinct outcomes:
                     //   * one endpoint + one protocol: NFCC performs activation and
@@ -2561,6 +2583,9 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
             // InSelect fail with PN532 status 0x27. Ordinary missed polls
             // remain debounced; only NCI Idle/Discovery force fresh inventory.
             if (!WN::Nfc::Nci::RetainsTargetAfterDeactivation(effectiveType)) {
+                // Invalidate any poll snapshot that may already have been copied
+                // out of mTargets before this explicit RF release completed.
+                mInventoryGeneration.fetch_add(1);
                 mCardReady = false;
                 std::lock_guard<std::mutex> stateLock(mStateMutex);
                 mTargets.clear();
