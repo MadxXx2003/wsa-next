@@ -178,7 +178,7 @@ bool Pn532Controller::controlTarget(uint8_t targetNumber,uint8_t operation,uint8
  // Operation 4 reselects one retained target. InRelease Tg=0 is the PN532
  // specified all-target cleanup used during NCI reset/stop-discovery.
  bool ok=false;
- if(operation==4)ok=nfc_.inSelect(targetNumber,1000);
+ if(operation==4)ok=nfc_.inSelect(targetNumber,1000,failureCode);
  else if(operation==1||operation==2)ok=nfc_.inDeselect(targetNumber,1000,failureCode);
  else ok=nfc_.inRelease(targetNumber,1000,failureCode);
  if(ok)depActive_=false;
