@@ -161,9 +161,9 @@ inline constexpr std::uint8_t kRfTechModePollActive = 0x03;
 // NCI 1.0 RF_DISCOVER_CMD carries standard and proprietary technology/mode
 // values, including listen modes. Validate the complete NCI command here, but
 // retain valid modes that this PN532 reader cannot execute: BuildPn532PollProfile
-// deliberately translates only passive A/B/F polling and leaves the other
+// deliberately translates only passive NFC-A polling and leaves the other
 // valid modes unserviced. Rejecting the whole command would prevent Android's
-// normal NFC Forum profile (poll plus listen) from starting at all.
+// normal mixed poll/listen profile from starting at all.
 inline bool IsValidRfDiscoveryTechnologyMode(std::uint8_t mode) noexcept {
     return mode == kRfTechModePollA || mode == kRfTechModePollB ||
            mode == kRfTechModePollF || mode == kRfTechModePollActive ||
@@ -193,13 +193,13 @@ inline bool ParseRfDiscoveryConfigurations(
     return true;
 }
 
-// Convert NCI passive technology requests into PN532 InAutoPoll type bytes.
-// Type-specific and generic poll records remain distinguishable in the returned
-// inventory; no technology is inferred from a synthetic UID or protocol label.
+// Convert the supported NCI passive NFC-A request into PN532 InAutoPoll types.
+// The active product path is ISO14443-4A only; other valid NCI modes are ignored.
 inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
     std::span<const RfDiscoveryConfiguration> configurations,
     std::uint8_t fBitRate = 0x01) {
-    if (fBitRate != 0x01 && fBitRate != 0x02) return {};
+    // NFC-F is unsupported, so PF_BIT_RATE has no bearing on the NFC-A poll.
+    (void)fBitRate;
     std::vector<std::pair<std::uint8_t, std::uint8_t>> profile;
     auto append = [&profile](std::uint8_t type, std::uint8_t frequency) {
         for (auto& item : profile) {
