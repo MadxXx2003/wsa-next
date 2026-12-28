@@ -941,10 +941,11 @@ inline std::vector<std::uint8_t> TargetActivatedNotification(
     std::uint8_t protocol, std::uint8_t rfInterface) {
     if (discoveryId == 0 || target.targetNumber == 0) return {};
     if (rfInterface == kRfInterfaceIsoDep && protocol == kProtocolIsoDep) {
-        if (target.pollType == 0x20) {
-            // ISO14443-4A AutoPoll must have completed RATS and returned ATS.
-            // A missing ATS is an activation failure, not an empty/fabricated ATS.
-            if (target.ats.empty()) return {};
+        if (target.pollType == 0x10 || target.pollType == 0x20) {
+            // Discovery classification does not require ATS, but NCI ISO-DEP
+            // activation parameters for Type-A must carry the genuine RATS
+            // response. Never fabricate an empty ATS to force activation.
+            if ((target.sak & 0x20) == 0 || target.ats.empty()) return {};
             return TypeAActivatedNotificationForTarget(
                 discoveryId, target.uid, target.atqa, target.sak, target.ats);
         }
