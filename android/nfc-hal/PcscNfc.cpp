@@ -976,8 +976,8 @@ void PcscNfc::PollLoop() {
                 }
                 if (discovery && !announced && !physicalTargets.empty()) {
                     __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                                        "PN532 inventory ready: physical=%zu ISO-DEP-capable=%zu (all physical targets retained)",
-                                        physicalTargets.size(), isoDepTargets.size());
+                                        "PN532 inventory ready: physical=%zu NFC-A ISO-DEP=%zu (unsupported targets ignored)",
+                                        allPhysicalTargets.size(), physicalTargets.size());
                 }
                 if (announced && !sameInventory(previousInventory, physicalTargets)) {
                     const bool wasActivated = mActivated.exchange(false);
@@ -1055,6 +1055,7 @@ void PcscNfc::PollLoop() {
                                 pn532Selected = ControlTarget(target.targetNumber, 4);
                             }
                         }
+                        if (pn532Selected) mTargetSleepingMask = 0;
                         const auto activation = pn532Selected
                             ? WN::Nfc::Nci::TargetActivatedNotification(
                                   target, 1, protocol, rfInterface)
