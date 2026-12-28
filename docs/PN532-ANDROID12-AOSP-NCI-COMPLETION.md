@@ -92,6 +92,11 @@ copying NXP chip-specific firmware-download or I2C transport code.
   first activation/deactivation cycle and the NXP second activation never arrives.
 - Other protocols and interfaces are not advertised or selected.
 
+> **Documentation precedence:** The current NFC-A ISO-DEP-only capability contract above
+> is authoritative. Later dated sections are historical engineering notes from earlier
+> milestones; references there to Type-B, Type-F, Jewel, Frame, or NFC-DEP describe
+> previous experiments or future work, not capabilities advertised by the current build.
+
 ## Source ownership map
 
 | Component | Responsibility |
