@@ -256,8 +256,17 @@ void NciDynamicDiscoveryBatch() {
     native.sak = 0x00;
     CHECK(!IsIsoDepTarget(native));
     native.sak = 0x20;
-    native.pollType = 0x10; // MIFARE AutoPoll result is not ISO-DEP-A.
+    native.pollType = 0x10; // Generic Type-A AutoPoll may still identify ISO-DEP by SAK.
+    CHECK(IsIsoDepTarget(native)); // Discovery classification does not require ATS.
+
+    // The SAK signal alone is insufficient when the retained raw record
+    // contradicts the normalized target fields.
+    native.rawData = {2, 0x00, 0x08, 0x00, 4, 0x11, 0x22, 0x33, 0x44};
     CHECK(!IsIsoDepTarget(native));
+    native.rawData.clear();
+    native.sak = 0x00;
+    CHECK(!IsIsoDepTarget(native));
+    native.sak = 0x20;
     native.pollType = 0x23;
     native.rawData = {2, 0x50, 0x12, 0x34, 0x56, 0x78,
                       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 1, 0x00};
@@ -317,17 +326,21 @@ void NciRfDiscoveryConfigurations() {
     CHECK(ParseRfDiscoveryConfigurations(requested, configs));
     CHECK(configs.size() == 3);
     const auto profile = BuildPn532PollProfile(configs);
-    CHECK(profile.size() == 5);
-    CHECK(profile[0].first == 0x00);
+    // Type-A ISO14443-4 polling is deliberately first so the PN532 performs
+    // RATS and returns a genuine ATS before generic Type-A can consume the slot.
+    CHECK(profile.size() == 6);
+    CHECK(profile[0].first == 0x20);
     CHECK(profile[0].second == 0x01);
-    CHECK(profile[1].first == 0x04);
+    CHECK(profile[1].first == 0x00);
     CHECK(profile[1].second == 0x01);
-    CHECK(profile[2].first == 0x03);
-    CHECK(profile[2].second == 0x03);
-    CHECK(profile[3].first == 0x23);
+    CHECK(profile[2].first == 0x04);
+    CHECK(profile[2].second == 0x01);
+    CHECK(profile[3].first == 0x03);
     CHECK(profile[3].second == 0x03);
-    CHECK(profile[4].first == 0x01);
-    CHECK(profile[4].second == 0x0A);
+    CHECK(profile[4].first == 0x23);
+    CHECK(profile[4].second == 0x03);
+    CHECK(profile[5].first == 0x01);
+    CHECK(profile[5].second == 0x0A);
 
     const std::vector<std::uint8_t> noPoll{0x00};
     CHECK(ParseRfDiscoveryConfigurations(noPoll, configs));
@@ -350,7 +363,10 @@ void NciRfDiscoveryConfigurations() {
     };
     CHECK(ParseRfDiscoveryConfigurations(android12Profile, configs));
     CHECK(configs.size() == 6);
-    CHECK(BuildPn532PollProfile(configs).size() == 5);
+    const auto android12PollProfile = BuildPn532PollProfile(configs);
+    CHECK(android12PollProfile.size() == 6);
+    CHECK(android12PollProfile[0].first == 0x20);
+    CHECK(android12PollProfile[1].first == 0x00);
 
     const std::vector<std::uint8_t> validButUnimplementedActive{
         0x01, kRfTechModePollActive, 0x01
