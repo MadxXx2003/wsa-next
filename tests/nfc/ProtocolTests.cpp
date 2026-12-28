@@ -802,6 +802,10 @@ void NciDiscoveryPackets() {
           std::vector<std::uint8_t>({0x60, 0x08, 0x02, 0xB1, 0x00}));
     CHECK(CoreInterfaceErrorNotification(kStatusRfTimeoutError) ==
           std::vector<std::uint8_t>({0x60, 0x08, 0x02, 0xB2, 0x00}));
+    CHECK(!RetainsTargetAfterDeactivation(0x00)); // Idle releases the active inventory.
+    CHECK(RetainsTargetAfterDeactivation(0x01));  // Sleep retains the target for re-selection.
+    CHECK(RetainsTargetAfterDeactivation(0x02));  // Sleep_AF retains the target.
+    CHECK(!RetainsTargetAfterDeactivation(0x03)); // Discovery starts with a fresh inventory.
     CHECK(IsPollDeactivationSupported(0x01, kProtocolIsoDep, kRfInterfaceIsoDep));
     CHECK(IsPollDeactivationSupported(0x01, kProtocolType2Tag, kRfInterfaceFrame));
     CHECK(IsPollDeactivationSupported(0x01, kProtocolType3Tag, kRfInterfaceFrame));
