@@ -302,6 +302,29 @@ void NciDynamicDiscoveryBatch() {
     CHECK(resolvedInterface == kRfInterfaceIsoDep);
     CHECK(!ResolveTargetProtocolInterface(native, {}, resolvedProtocol, resolvedInterface));
 
+    // Regression fixture from the real PN532 inventory: AutoPoll reports the
+    // MIFARE-family type 0x10, but SAK 0x20 plus the complete ATS proves ISO-DEP.
+    NativeTarget observedCard{};
+    observedCard.targetNumber = 1;
+    observedCard.pollType = 0x10;
+    observedCard.uid = {0x4F, 0xB3, 0xB3, 0x62};
+    observedCard.atqa = {0x00, 0x08};
+    observedCard.sak = 0x20;
+    observedCard.ats.assign(ats.begin(), ats.end());
+    observedCard.rawData = {
+        0x01, 0x00, 0x08, 0x20, 0x04, 0x4F, 0xB3, 0xB3, 0x62,
+        0x0A, 0x78, 0xF7, 0x91, 0x02, 0x43, 0x59, 0x53, 0x48, 0x44
+    };
+    CHECK(IsNfcAIsoDepTarget(observedCard));
+    const auto observedDiscovery = Pn532DiscoveryNotificationForTarget(
+        observedCard, 1, kDiscoverNtfLast);
+    CHECK(!observedDiscovery.empty());
+    CHECK(observedDiscovery[4] == kProtocolIsoDep);
+    const auto observedActivation = TargetActivatedNotification(
+        observedCard, 1, kProtocolIsoDep, kRfInterfaceIsoDep);
+    CHECK(!observedActivation.empty());
+    CHECK(observedActivation[5] == kProtocolIsoDep);
+
     native.pollType = 0x03; // Type-B ISO-DEP is deliberately out of scope.
     CHECK(!IsNfcAIsoDepTarget(native));
     CHECK(Pn532DiscoveryNotificationForTarget(
