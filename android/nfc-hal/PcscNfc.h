@@ -162,6 +162,8 @@ private:
     };
     std::atomic_bool mActivated{false};
     std::atomic<std::uint64_t> mActivationEpoch{0};
+    // Invalidates PollLoop snapshots captured before an explicit RF target release.
+    std::atomic<std::uint64_t> mInventoryGeneration{0};
     std::thread mPollThread;
     std::thread mNciThread;
     std::thread mApduThread;
