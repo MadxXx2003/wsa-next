@@ -214,8 +214,8 @@ inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
         switch (config.technologyMode) {
         case kRfTechModePollA:
             // This build exposes NFC-A ISO-DEP only. Prefer explicit ISO14443-4A
-            // polling; 0x10 is a narrow MIFARE-family fallback for cards such as
-            // MIFARE Plus that advertise ISO-DEP through their real SAK and ATS.
+            // polling; 0x10 is a narrow MIFARE-family fallback, admitted only
+            // when the returned SAK and ATS prove that the target is ISO-DEP.
             append(0x20, config.frequency);
             append(0x10, config.frequency);
             break;
@@ -538,8 +538,9 @@ inline bool IsMifareFrameTarget(const NativeTarget& target) noexcept {
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.targetNumber != 1 && target.targetNumber != 2) return false;
     const auto raw = std::span<const std::uint8_t>(target.rawData);
-    // Generic Type-A AutoPoll can report an ISO-DEP-capable MIFARE-family card
-    // as 0x10. The SAK and real ATS, not the poll-type label alone, decide.
+    // PN532 AutoPoll type 0x10 identifies the MIFARE family. A card in that
+    // family can still expose ISO-DEP; the real SAK and ATS, not this type byte,
+    // decide whether it is an ISO-DEP endpoint.
     if (target.pollType == 0x10 || target.pollType == 0x20) {
         if (!IsValidNfcId1Length(target.uid.size()) || (target.sak & 0x20) == 0)
             return false;
