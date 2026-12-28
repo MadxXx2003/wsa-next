@@ -532,10 +532,29 @@ inline bool IsMifareFrameTarget(const NativeTarget& target) noexcept {
 
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.targetNumber != 1 && target.targetNumber != 2) return false;
-    if (target.pollType == 0x20) {
-        return IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0;
-    }
     const auto raw = std::span<const std::uint8_t>(target.rawData);
+    // Generic Type-A AutoPoll can report a card as 0x10 even when its SAK
+    // advertises ISO/IEC 14443-4. Do not use the AutoPoll result code alone
+    // to classify the protocol: SAK bit 0x20 is the RF-level ISO-DEP signal.
+    // 0x20 is the explicit ISO14443-4A AutoPoll result and remains supported.
+    if (target.pollType == 0x10 || target.pollType == 0x20) {
+        if (!IsValidNfcId1Length(target.uid.size()) || (target.sak & 0x20) == 0)
+            return false;
+        // Legacy v1/v2 inventories have normalized UID/SAK fields but no raw
+        // record. Preserve compatibility with those records.
+        if (raw.empty()) return true;
+        const std::size_t baseLength = 5u + target.uid.size();
+        if (raw.size() < baseLength || raw[0] != target.targetNumber ||
+            raw[1] != target.atqa[0] || raw[2] != target.atqa[1] ||
+            raw[3] != target.sak || raw[4] != target.uid.size() ||
+            !std::equal(target.uid.begin(), target.uid.end(), raw.begin() + 5))
+            return false;
+        // ATS is optional for discovery classification. If present, however,
+        // its TL byte must describe the complete retained ATS record.
+        if (raw.size() == baseLength) return true;
+        const std::size_t tl = raw[baseLength];
+        return tl >= 2 && baseLength + tl == raw.size();
+    }
     if (target.pollType == 0x03) {
         return raw.size() >= 14 && raw[0] == target.targetNumber &&
                raw[13] > 0 && raw.size() == 14u + raw[13];
