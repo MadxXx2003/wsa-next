@@ -45,8 +45,9 @@ bool Pn532Controller::pollAuto(Pn532Targets& targets,const uint8_t* targetTypes,
  if(dueCount==0)return true;
  performed=true;
  // The PN532 owns technology-specific activation and returns raw records.
- // Do not poll 0x10 before generic A (0x00), which would claim dual-mode
- // ISO-DEP cards as MIFARE before RATS/ATS.
+ // Keep explicit ISO14443-4A (0x20) first so PN532 performs RATS/ATS.
+ // The 0x10 fallback is ordered second and admitted by the HAL only when
+ // SAK bit 0x20 and a genuine ATS prove that the MIFARE-family card is ISO-DEP.
  bool commandRejected=false;
  if(!nfc_.inAutoPoll(dueTypes,dueCount,timeoutMs,&commandRejected)){
   // PN532 revisions differ in which passive-B poll type they accept. Remove
