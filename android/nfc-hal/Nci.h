@@ -109,6 +109,7 @@ inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
     if (payload.empty()) return false;
     const std::size_t count = payload[0];
     if (count > 32 || payload.size() != 1 + count * 3) return false;
+    bool isoDepMappingSeen = false;
     for (std::size_t i = 0; i < count; ++i) {
         const auto offset = 1 + i * 3;
         const RfProtocolMapping entry{payload[offset], payload[offset + 1], payload[offset + 2]};
@@ -116,7 +117,7 @@ inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
             (entry.interface != kRfInterfaceFrame &&
              entry.interface != kRfInterfaceIsoDep &&
              entry.interface != kRfInterfaceNfcDep))
-            return false; // Interface must have been advertised in CORE_INIT_RSP.
+            return false;
         const bool knownProtocol = entry.protocol == kProtocolUndetermined ||
             entry.protocol == kProtocolType1Tag ||
             entry.protocol == kProtocolType2Tag || entry.protocol == kProtocolType3Tag ||
@@ -128,10 +129,12 @@ inline bool ParseRfProtocolMappings(std::span<const std::uint8_t> payload,
             (entry.protocol != kProtocolIsoDep && entry.protocol != kProtocolNfcDep &&
              entry.interface != kRfInterfaceFrame))
             return false;
-        for (const auto& previous : mappings) {
-            if (previous.protocol == entry.protocol) return false;
+        if (entry.protocol == kProtocolIsoDep) {
+            if (isoDepMappingSeen) return false;
+            mappings.push_back(entry);
+            isoDepMappingSeen = true;
         }
-        mappings.push_back(entry);
+        // Other syntactically valid mappings are ignored by this ISO-DEP-only NFCC.
     }
     return true;
 }
@@ -210,22 +213,15 @@ inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
     for (const auto& config : configurations) {
         switch (config.technologyMode) {
         case kRfTechModePollA:
-            // Try explicit ISO14443-4A first so PN532 performs RATS and
-            // returns a genuine ATS for NCI ISO-DEP activation. If the target
-            // is not ISO-DEP, continue with generic Type-A and Jewel polling.
-            append(0x20, config.frequency); // ISO14443-4A; includes RATS/ATS.
-            append(0x00, config.frequency); // Generic passive 106 kbps A.
-            append(0x04, config.frequency); // Innovision Jewel / Type 1.
+            // This build exposes NFC-A ISO-DEP only. Prefer explicit ISO14443-4A
+            // polling; 0x10 is a narrow MIFARE-family fallback for cards such as
+            // MIFARE Plus that advertise ISO-DEP through their real SAK and ATS.
+            append(0x20, config.frequency);
+            append(0x10, config.frequency);
             break;
         case kRfTechModePollB:
-            append(0x03, config.frequency); // Generic passive 106 kbps B.
-            append(0x23, config.frequency); // ISO14443-4B.
-            break;
         case kRfTechModePollF:
-            // NCI 1.0 PF_BIT_RATE selects one NFC-F rate for a discovery run.
-            // PN532 AutoPoll returns the resolved 0x11/0x12 target type.
-            append(fBitRate == 0x01 ? 0x01 : 0x02, config.frequency);
-            break;
+            break; // Valid NCI requests, deliberately unsupported by this build.
         default:
             break; // Valid NCI modes outside passive A/B/F are not serviced here.
         }
@@ -393,15 +389,14 @@ inline std::vector<std::uint8_t> CoreResetResponse(std::uint8_t configStatus = 0
 }
 
 inline std::vector<std::uint8_t> CoreInitResponse() {
-    // Advertise only RF interfaces with an implemented data and lifecycle path.
-    // NFC-DEP is deliberately omitted until ATR/PSL, DEP data exchange, LLCP,
-    // and Sleep_AF are implemented end-to-end.
-    constexpr std::array<std::uint8_t, 19> payload{
+    // This controller intentionally exposes one RF interface: NFC-A ISO-DEP.
+    // Frame and NFC-DEP are not advertised until their complete RF and data
+    // paths are implemented.
+    constexpr std::array<std::uint8_t, 18> payload{
         0x00,                         // status
         0x01, 0x00, 0x00, 0x00,       // DH-only discovery configuration; frequency supported
-        0x02,                         // supported RF interfaces
-        kRfInterfaceFrame,            // Frame
-        kRfInterfaceIsoDep,           // ISO-DEP
+        0x01,                         // supported RF interfaces
+        kRfInterfaceIsoDep,           // ISO-DEP only
         0x00,                         // no dynamic logical connections
         0x00, 0x00,                   // no Listen Mode Routing support
         kMaxControlPayload,           // maximum control packet payload
@@ -543,37 +538,36 @@ inline bool IsMifareFrameTarget(const NativeTarget& target) noexcept {
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.targetNumber != 1 && target.targetNumber != 2) return false;
     const auto raw = std::span<const std::uint8_t>(target.rawData);
-    // Generic Type-A AutoPoll can report a card as 0x10 even when its SAK
-    // advertises ISO/IEC 14443-4. Do not use the AutoPoll result code alone
-    // to classify the protocol: SAK bit 0x20 is the RF-level ISO-DEP signal.
-    // 0x20 is the explicit ISO14443-4A AutoPoll result and remains supported.
+    // Generic Type-A AutoPoll can report an ISO-DEP-capable MIFARE-family card
+    // as 0x10. The SAK and real ATS, not the poll-type label alone, decide.
     if (target.pollType == 0x10 || target.pollType == 0x20) {
         if (!IsValidNfcId1Length(target.uid.size()) || (target.sak & 0x20) == 0)
             return false;
-        // Legacy v1/v2 inventories have normalized UID/SAK fields but no raw
-        // record. Preserve compatibility with those records.
-        if (raw.empty()) return true;
+        if (raw.empty()) return true; // Legacy normalized inventory.
         const std::size_t baseLength = 5u + target.uid.size();
         if (raw.size() < baseLength || raw[0] != target.targetNumber ||
             raw[1] != target.atqa[0] || raw[2] != target.atqa[1] ||
             raw[3] != target.sak || raw[4] != target.uid.size() ||
             !std::equal(target.uid.begin(), target.uid.end(), raw.begin() + 5))
             return false;
-        // ATS is optional for discovery classification. If present, however,
-        // its TL byte must describe the complete retained ATS record.
         if (raw.size() == baseLength) return true;
         const std::size_t tl = raw[baseLength];
         return tl >= 2 && baseLength + tl == raw.size();
     }
-    if (target.pollType == 0x03) {
+    if (target.pollType == 0x03)
         return raw.size() >= 14 && raw[0] == target.targetNumber &&
                raw[13] > 0 && raw.size() == 14u + raw[13];
-    }
-    if (target.pollType == 0x23) {
+    if (target.pollType == 0x23)
         return raw.size() >= 14 && raw[0] == target.targetNumber &&
                raw.size() == 14u + raw[13];
-    }
     return false;
+}
+
+// The initial milestone exposes only NFC-A Poll-A ISO-DEP with genuine ATS.
+inline bool IsNfcAIsoDepTarget(const NativeTarget& target) noexcept {
+    return (target.pollType == 0x10 || target.pollType == 0x20) &&
+           IsIsoDepTarget(target) && !target.ats.empty() &&
+           IsValidAtsResponseParameters(target.ats);
 }
 
 inline std::vector<std::uint8_t> TypeADiscoveryNotificationForProtocol(
@@ -668,8 +662,9 @@ inline std::vector<std::uint8_t> TypeFDiscoveryNotificationForTarget(
 inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     const NativeTarget& target, std::uint8_t discoveryId,
     std::uint8_t notificationType) {
+    // Only real NFC-A ISO-DEP endpoints enter the Android discovery batch.
+    if (discoveryId == 0 || !IsNfcAIsoDepTarget(target)) return {};
     const std::span<const std::uint8_t> raw(target.rawData.data(), target.rawData.size());
-    if (discoveryId == 0 || raw.empty()) return {};
 
     if (target.pollType == 0x40) {
         if (!IsNfcDepTarget(target)) return {};
@@ -918,28 +913,10 @@ inline bool ResolveTargetProtocolInterface(
     std::uint8_t& protocol, std::uint8_t& rfInterface) noexcept {
     protocol = 0;
     rfInterface = 0;
-    if (IsIsoDepTarget(target)) {
-        protocol = kProtocolIsoDep;
-    } else if (IsType1FrameTarget(target)) {
-        protocol = kProtocolType1Tag;
-    } else if (IsType2FrameTarget(target)) {
-        protocol = kProtocolType2Tag;
-    } else if (IsMifareFrameTarget(target)) {
-        protocol = kProtocolMifare;
-    } else if (IsType3FrameTarget(target)) {
-        protocol = kProtocolType3Tag;
-    } else if (IsTypeBFrameTarget(target)) {
-        protocol = kProtocolUndetermined;
-    } else {
-        return false; // NFC-DEP and unknown records are not advertised as active.
-    }
+    if (!IsNfcAIsoDepTarget(target)) return false;
+    protocol = kProtocolIsoDep;
     rfInterface = GetRfInterfaceForProtocol(mappings, protocol, true);
-    // This HAL implements ISO-DEP APDUs on ISO-DEP and technology frames on
-    // Frame. Do not claim support for an interface whose data path is absent.
-    if ((protocol == kProtocolIsoDep && rfInterface != kRfInterfaceIsoDep) ||
-        (protocol != kProtocolIsoDep && rfInterface != kRfInterfaceFrame))
-        return false;
-    return true;
+    return rfInterface == kRfInterfaceIsoDep;
 }
 
 inline std::vector<std::uint8_t> TargetActivatedNotification(
@@ -947,22 +924,9 @@ inline std::vector<std::uint8_t> TargetActivatedNotification(
     std::uint8_t protocol, std::uint8_t rfInterface) {
     if (discoveryId == 0 || target.targetNumber == 0) return {};
     if (rfInterface == kRfInterfaceIsoDep && protocol == kProtocolIsoDep) {
-        if (target.pollType == 0x10 || target.pollType == 0x20) {
-            // Discovery classification does not require ATS, but NCI ISO-DEP
-            // activation parameters for Type-A must carry the genuine RATS
-            // response. Never fabricate an empty ATS to force activation.
-            if ((target.sak & 0x20) == 0 || target.ats.empty()) return {};
-            return TypeAActivatedNotificationForTarget(
-                discoveryId, target.uid, target.atqa, target.sak, target.ats);
-        }
-        if (target.pollType == 0x23 || target.pollType == 0x03) {
-            const auto raw = std::span<const std::uint8_t>(target.rawData);
-            if (raw.size() >= 14 && raw[0] == target.targetNumber &&
-                static_cast<std::size_t>(14 + raw[13]) == raw.size() && raw[13] != 0)
-                return TypeBActivatedNotificationForTarget(
-                    discoveryId, raw.subspan(1, 12), raw.subspan(14, raw[13]));
-        }
-        return {};
+        if (!IsNfcAIsoDepTarget(target)) return {};
+        return TypeAActivatedNotificationForTarget(
+            discoveryId, target.uid, target.atqa, target.sak, target.ats);
     }
     if (rfInterface != kRfInterfaceFrame) return {};
     if (protocol == kProtocolType1Tag && IsType1FrameTarget(target))
