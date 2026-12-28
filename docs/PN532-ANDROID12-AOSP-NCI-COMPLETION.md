@@ -27,6 +27,65 @@ needed before calling the stage complete.
   the pinned AOSP Android 12 source before it is marked complete. Physical reader tests
   are tracked separately from CI.
 
+## Current implementation target — NFC-A ISO-DEP only
+
+The active delivery target is deliberately narrower than the long-term roadmap:
+**passive NFC-A, ISO-DEP protocol, ISO-DEP RF interface, genuine ATS, and APDU exchange**.
+Type-B ISO-DEP, Frame technologies, NFC-DEP, listen mode, and other poll technologies
+are out of scope until this path works end to end.
+
+### NXP Android 12 reference
+
+The reference implementation set used for this milestone is:
+
+- NXP Android 12 integration: https://github.com/NXPNFCLinux/nxpnfc_android12
+- NXP Android 12 HIDL implementation: https://github.com/NXPNFCProject/nfcandroid_nfc_hidlimpl/tree/br_android_ncihalx_row_12
+- NXP Android 12 libnfc-nci fork: https://github.com/NXPNFCProject/NFC_NCIHAL_libnfc-nci/tree/br_android_ncihalx_row_12
+- PN532 UM0701-02, InAutoPoll response and target lifecycle: https://webgburnet.com/wp-content/uploads/2021/05/pn532um.pdf
+
+The NXP HIDL HAL is primarily the controller transport and callback boundary; RF
+discovery/activation policy lives in the NCI controller and Android NFA state machines.
+This project therefore mirrors NCI behavior and PN532 target lifecycle, rather than
+copying NXP chip-specific firmware-download or I2C transport code.
+
+### Activation state machine — preserve both paths
+
+1. **One NCI-visible NFC-A ISO-DEP endpoint:** the NFCC activates that endpoint and
+   sends `RF_INTF_ACTIVATED_NTF` directly. It does not first send `RF_DISCOVER_NTF`
+   or wait for `RF_DISCOVER_SELECT_CMD`.
+2. **More than one NCI-visible endpoint:** the NFCC sends one `RF_DISCOVER_NTF` per
+   endpoint, marks every non-final result `MORE` and the final result `LAST`, then
+   waits for `RF_DISCOVER_SELECT_CMD`. It selects the requested PN532 `Tg` with
+   `InSelect` when that target is sleeping, responds to the select command, and only
+   then sends `RF_INTF_ACTIVATED_NTF`.
+3. These are distinct RF state-machine paths. They share physical-target validation
+   and the activation-notification encoder, but a single endpoint must not be forced
+   through host selection and a multi-endpoint batch must not be auto-activated.
+4. NXP Android 12 libnfc-nci contains ISO-DEP priority logic that can deliberately
+   request `RF_DEACTIVATE_CMD(Discovery)` after an initial ISO-DEP activation, resume
+   polling, and accept a subsequent activation. The HAL must release the old PN532
+   target, restart polling while NCI discovery remains active, and create a fresh
+   activation from the new inventory. That first Discovery deactivation is not, by
+   itself, proof that Android rejected the activation.
+5. PN532 `InAutoPoll` returns an explicit polled target type, target-data length, and
+   physical target record. `0x20` is explicit ISO14443-4A. `0x10` is a MIFARE-family
+   poll result and is accepted only when the actual SAK advertises ISO-DEP and a
+   genuine ATS is present. Never infer ISO-DEP from the poll-type byte alone.
+
+### Current capability contract
+
+- `CORE_INIT_RSP` advertises only the ISO-DEP RF interface.
+- `RF_DISCOVER_MAP_CMD` retains only the ISO-DEP-to-ISO-DEP mapping. Valid mappings
+  for unsupported protocols are ignored; they do not create phantom support.
+- `RF_DISCOVER_CMD` schedules passive NFC-A polling only. The PN532 may use explicit
+  ISO14443-4A polling and the narrow MIFARE-family fallback; only verified NFC-A
+  ISO-DEP targets are exposed to Android.
+- Discovery and activation packets contain the real ATQA, UID, SAK, and ATS. A target
+  without genuine ATS data is not activated.
+- NCI DATA on the ISO-DEP connection is reassembled as an APDU and forwarded unchanged
+  to PN532 `InDataExchange`; the actual response is returned unchanged.
+- Other protocols and interfaces are not advertised or selected.
+
 ## Source ownership map
 
 | Component | Responsibility |
