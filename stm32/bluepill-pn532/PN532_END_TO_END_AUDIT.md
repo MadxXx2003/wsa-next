@@ -62,7 +62,7 @@ Firmware failure `0xA7` means raw PN532 status `0x27` (unknown target / invalid 
 
 **Change:**
 - ISO-DEP classification now uses the RF-level SAK bit for both AutoPoll result types `0x10` and `0x20`, while validating the raw Type-A record and allowing ATS to be absent during discovery.
-- The Type-A poll profile now tries explicit PN532 AutoPoll type `0x20` before generic `0x00`. This lets the PN532 perform the ISO14443-4 activation/RATS path and return a real ATS before generic Type-A polling.
+- The Type-A poll profile now tries explicit PN532 AutoPoll type `0x20` before generic `0x00`. NXP specifies that generic `0x00` can resolve to specific result types such as MIFARE `0x10` or ISO14443-4A `0x20`, and AutoPoll stops when a target is found. Ordering the explicit `0x20` first gives the PN532 the opportunity to perform the ISO14443-4 activation/RATS path and return a real ATS before generic Type-A polling.
 - Firmware PollControl now accepts type `0x20`.
 - Host state and APDU validation accept SAK-confirmed ISO-DEP for both `0x10` and `0x20`.
 
