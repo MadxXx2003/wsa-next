@@ -325,7 +325,7 @@ void NciRfProtocolMapping() {
         kProtocolType2Tag, 0x01, kRfInterfaceFrame
     };
     CHECK(ParseRfProtocolMappings(valid, mappings));
-    CHECK(mappings.size() == 3);
+    CHECK(mappings.size() == 1); // Only the ISO-DEP mapping is retained.
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolIsoDep, true) == kRfInterfaceIsoDep);
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolIsoDep, false) == kRfInterfaceFrame);
     CHECK(GetRfInterfaceForProtocol(mappings, kProtocolUndetermined, true) == kRfInterfaceFrame);
@@ -369,21 +369,11 @@ void NciRfDiscoveryConfigurations() {
     CHECK(ParseRfDiscoveryConfigurations(requested, configs));
     CHECK(configs.size() == 3);
     const auto profile = BuildPn532PollProfile(configs);
-    // Type-A ISO14443-4 polling is deliberately first so the PN532 performs
-    // RATS and returns a genuine ATS before generic Type-A can consume the slot.
-    CHECK(profile.size() == 6);
-    CHECK(profile[0].first == 0x20);
-    CHECK(profile[0].second == 0x01);
-    CHECK(profile[1].first == 0x00);
-    CHECK(profile[1].second == 0x01);
-    CHECK(profile[2].first == 0x04);
-    CHECK(profile[2].second == 0x01);
-    CHECK(profile[3].first == 0x03);
-    CHECK(profile[3].second == 0x03);
-    CHECK(profile[4].first == 0x23);
-    CHECK(profile[4].second == 0x03);
-    CHECK(profile[5].first == 0x01);
-    CHECK(profile[5].second == 0x0A);
+    // This build polls NFC-A ISO-DEP only: explicit ISO14443-4A and the
+    // narrow ISO-DEP-capable MIFARE-family fallback.
+    CHECK(profile.size() == 2);
+    CHECK(profile[0].first == 0x20 && profile[0].second == 0x01);
+    CHECK(profile[1].first == 0x10 && profile[1].second == 0x01);
 
     const std::vector<std::uint8_t> noPoll{0x00};
     CHECK(ParseRfDiscoveryConfigurations(noPoll, configs));
@@ -393,8 +383,8 @@ void NciRfDiscoveryConfigurations() {
     const std::vector<std::uint8_t> badFrequency{0x01, kRfTechModePollA, 0x00};
     CHECK(!ParseRfDiscoveryConfigurations(badFrequency, configs));
     // Android 12 sends a normal mixed poll/listen profile, including
-    // NFC-V and a proprietary listen slot. Accept all valid NCI modes while
-    // only translating the PN532-supported passive A/B/F poll entries.
+    // NFC-V and proprietary listen entries. Accept the valid command but
+    // translate only the NFC-A ISO-DEP poll modes supported by this build.
     const std::vector<std::uint8_t> android12Profile{
         0x06,
         kRfTechModePollA, 0x01,
@@ -407,9 +397,9 @@ void NciRfDiscoveryConfigurations() {
     CHECK(ParseRfDiscoveryConfigurations(android12Profile, configs));
     CHECK(configs.size() == 6);
     const auto android12PollProfile = BuildPn532PollProfile(configs);
-    CHECK(android12PollProfile.size() == 6);
+    CHECK(android12PollProfile.size() == 2);
     CHECK(android12PollProfile[0].first == 0x20);
-    CHECK(android12PollProfile[1].first == 0x00);
+    CHECK(android12PollProfile[1].first == 0x10);
 
     const std::vector<std::uint8_t> validButUnimplementedActive{
         0x01, kRfTechModePollActive, 0x01
@@ -526,21 +516,20 @@ void NciTypeBUndeterminedFrameActivation() {
 void NciCoreInitCapabilities() {
     using namespace WN::Nfc::Nci;
     const auto response = CoreInitResponse();
-    CHECK(response.size() == 22);
-    CHECK(response[0] == 0x40 && response[1] == 0x01 && response[2] == 19);
+    CHECK(response.size() == 21);
+    CHECK(response[0] == 0x40 && response[1] == 0x01 && response[2] == 18);
     CHECK(response[3] == 0x00);
     CHECK(response[4] == 0x01); // Discovery Frequency Configuration supported.
     CHECK(response[5] == 0x00 && response[6] == 0x00 && response[7] == 0x00);
-    CHECK(response[8] == 0x02);
-    CHECK(response[9] == kRfInterfaceFrame);
-    CHECK(response[10] == kRfInterfaceIsoDep);
-    CHECK(response[11] == 0x00); // No dynamic logical connections.
-    CHECK(response[12] == 0x00 && response[13] == 0x00); // Listen routing unsupported.
-    CHECK(response[14] == kMaxControlPayload);
-    CHECK(response[15] == 0x00 && response[16] == 0x00); // No large-parameter segmentation.
-    CHECK(response[17] == 0x00);
-    CHECK(response[18] == 0x00 && response[19] == 0x00 &&
-          response[20] == 0x00 && response[21] == 0x00);
+    CHECK(response[8] == 0x01);
+    CHECK(response[9] == kRfInterfaceIsoDep); // ISO-DEP is the only advertised interface.
+    CHECK(response[10] == 0x00); // No dynamic logical connections.
+    CHECK(response[11] == 0x00 && response[12] == 0x00); // Listen routing unsupported.
+    CHECK(response[13] == kMaxControlPayload);
+    CHECK(response[14] == 0x00 && response[15] == 0x00); // No large-parameter segmentation.
+    CHECK(response[16] == 0x00);
+    CHECK(response[17] == 0x00 && response[18] == 0x00 &&
+          response[19] == 0x00 && response[20] == 0x00);
 }
 
 void NciTypeBFrameParameters() {
@@ -577,12 +566,8 @@ void NciFelicaPollRateConfiguration() {
     const std::array<RfDiscoveryConfiguration, 1> pollF{{
         {kRfTechModePollF, 1}
     }};
-    const auto rate212 = BuildPn532PollProfile(pollF, 0x01);
-    const auto rate424 = BuildPn532PollProfile(pollF, 0x02);
-    CHECK(rate212.size() == 1);
-    if (rate212.size() == 1) CHECK(rate212[0].first == 0x01 && rate212[0].second == 1);
-    CHECK(rate424.size() == 1);
-    if (rate424.size() == 1) CHECK(rate424[0].first == 0x02 && rate424[0].second == 1);
+    CHECK(BuildPn532PollProfile(pollF, 0x01).empty());
+    CHECK(BuildPn532PollProfile(pollF, 0x02).empty());
     CHECK(BuildPn532PollProfile(pollF, 0x00).empty());
 }
 
@@ -1033,15 +1018,9 @@ void NciSingleEndpointAutoActivation() {
     type2.uid = {0x11, 0x22, 0x33, 0x44};
     type2.atqa = {0x00, 0x08};
     type2.sak = 0x00;
-    CHECK(ResolveTargetProtocolInterface(type2, {}, protocol, rfInterface));
-    CHECK(protocol == kProtocolType2Tag);
-    CHECK(rfInterface == kRfInterfaceFrame);
-    const auto frameActivated = TargetActivatedNotification(
-        type2, 1, protocol, rfInterface);
-    CHECK(!frameActivated.empty());
-    CHECK(frameActivated[0] == 0x61 && frameActivated[1] == kRfIntfActivated);
-    CHECK(frameActivated[4] == kRfInterfaceFrame);
-    CHECK(frameActivated[5] == kProtocolType2Tag);
+    CHECK(!ResolveTargetProtocolInterface(type2, {}, protocol, rfInterface));
+    CHECK(TargetActivatedNotification(
+        type2, 1, kProtocolType2Tag, kRfInterfaceFrame).empty());
 }
 
 void NciDataPacketFragmentation() {
