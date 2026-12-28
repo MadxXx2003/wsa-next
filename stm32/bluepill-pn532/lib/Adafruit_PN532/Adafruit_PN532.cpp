@@ -1775,8 +1775,13 @@ bool Adafruit_PN532::readack() {
   if (spi_dev) {
     uint8_t cmd = PN532_SPI_DATAREAD;
     if (!spi_dev->write_then_read(&cmd, 1, ackbuff, 6)) return false;
-  } else if (i2c_dev || ser_dev) {
+  } else if (i2c_dev) {
     if (!readdata(ackbuff, 6)) return false;
+  } else if (ser_dev) {
+    // The UART ACK is the six-byte special ACK frame (LEN=0), not a normal
+    // seven-byte-minimum PN532 response frame.
+    if (ser_dev->readBytes(ackbuff, sizeof(ackbuff)) != sizeof(ackbuff))
+      return false;
   } else {
     return false;
   }
