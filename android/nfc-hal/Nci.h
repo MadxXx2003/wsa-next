@@ -88,9 +88,10 @@ inline constexpr std::uint8_t kDiscoverNtfLastAbort = 0x01;
 inline constexpr std::uint8_t kDiscoverNtfMore = 0x02;
 inline constexpr std::uint8_t kMaxControlPayload = 0xFF;
 inline constexpr std::uint8_t kMaxDataPacketPayload = 0xF0;
-// Keep the NCI reassembly ceiling identical to HIDL maxIsoDepTransceiveLength
-// and the PN532 bridge/firmware InDataExchange limit.
-inline constexpr std::size_t kMaxReassembledApdu = 62;
+// The PN532 bridge and firmware accept at most 62 bytes per ISO-DEP APDU.
+// Keep the advertised HIDL limit and NCI fragment reassembly tied to one value.
+inline constexpr std::uint8_t kMaxIsoDepTransceiveLength = 62;
+inline constexpr std::size_t kMaxReassembledApdu = kMaxIsoDepTransceiveLength;
 
 struct RfProtocolMapping {
     std::uint8_t protocol = 0;
