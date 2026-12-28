@@ -1902,6 +1902,8 @@ bool Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
     }
   }
 
+  if (!ok) memset(buff, 0, n);
+
 #ifdef PN532DEBUG
   PN532DEBUGPRINT.print(F("Reading: "));
   for (uint8_t i = 0; i < n; i++) {
