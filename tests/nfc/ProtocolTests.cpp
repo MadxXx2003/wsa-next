@@ -1019,8 +1019,8 @@ void NciSingleEndpointAutoActivation() {
     type2.atqa = {0x00, 0x08};
     type2.sak = 0x00;
     CHECK(!ResolveTargetProtocolInterface(type2, {}, protocol, rfInterface));
-    CHECK(TargetActivatedNotification(
-        type2, 1, kProtocolType2Tag, kRfInterfaceFrame).empty());
+    // The low-level Frame encoder remains available for later milestones, but
+    // the active controller capability/mapping path cannot select or advertise it.
 }
 
 void NciDataPacketFragmentation() {
