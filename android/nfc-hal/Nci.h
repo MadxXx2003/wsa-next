@@ -213,11 +213,12 @@ inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
     for (const auto& config : configurations) {
         switch (config.technologyMode) {
         case kRfTechModePollA:
-            // This build exposes NFC-A ISO-DEP only. Prefer explicit ISO14443-4A
-            // polling; 0x10 is a narrow MIFARE-family fallback, admitted only
-            // when the returned SAK and ATS prove that the target is ISO-DEP.
+            // Explicit ISO14443-4A first, then generic passive Type-A.
+            // The generic 0x00 request can return a resolved 0x10 MIFARE-family
+            // record; PollLoop admits it only when its real SAK and ATS prove
+            // that the target is ISO-DEP.
             append(0x20, config.frequency);
-            append(0x10, config.frequency);
+            append(0x00, config.frequency);
             break;
         case kRfTechModePollB:
         case kRfTechModePollF:
