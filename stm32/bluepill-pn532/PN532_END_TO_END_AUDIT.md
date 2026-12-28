@@ -130,4 +130,7 @@ Run with the BluePill + PN532, current Windows bridge and existing Android HAL. 
 - No Android HAL functional changes are included.
 - The branch has not yet been built on the user's machine or exercised against the physical PN532 after these changes.
 - The chunked I2C write path specifically requires hardware verification.
+- The PN32 APDU request currently caps the APDU at 62 bytes; NXP documents short C-APDUs up to 261 bytes for InDataExchange. The PN32 frame-size limit and host request/response buffers must be expanded before claiming full short-APDU maximum support.
+- The PN532 response buffer and normal-frame parser currently cap returned APDU data at 245 bytes; NXP documents R-APDUs up to 258 bytes. Extended-frame support and end-to-end buffer sizing remain a separate feature gap.
+- NFC-DEP discovery/activation is not yet equivalent to full AOSP support; the current compatibility path accepts valid NCI discovery entries but only translates implemented passive A/B/F polling modes. Do not interpret acceptance as backend capability.
 - Do not merge this branch until firmware build and single-/two-target hardware tests pass.
