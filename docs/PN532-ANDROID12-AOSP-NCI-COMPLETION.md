@@ -67,10 +67,11 @@ copying NXP chip-specific firmware-download or I2C transport code.
    target, restart polling while NCI discovery remains active, and create a fresh
    activation from the new inventory. That first Discovery deactivation is not, by
    itself, proof that Android rejected the activation.
-5. PN532 `InAutoPoll` returns an explicit polled target type, target-data length, and
-   physical target record. `0x20` is explicit ISO14443-4A. `0x10` is a MIFARE-family
-   poll result and is accepted only when the actual SAK advertises ISO-DEP and a
-   genuine ATS is present. Never infer ISO-DEP from the poll-type byte alone.
+5. PN532 `InAutoPoll` returns the resolved target type, target-data length, and
+   physical target record. The `0x00` request is generic passive Type-A; its response
+   can identify a MIFARE-family target as `0x10`. `0x20` is explicit ISO14443-4A.
+   A `0x10` result is accepted as ISO-DEP only when the actual SAK advertises ISO-DEP
+   and a genuine ATS is present. Never infer ISO-DEP from the poll-type byte alone.
 
 ### Current capability contract
 
