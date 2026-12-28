@@ -56,7 +56,19 @@ Firmware failure `0xA7` means raw PN532 status `0x27` (unknown target / invalid 
 
 **Hardware verification still required:** confirm STM32 Wire emits repeated START between chunks and that PN532 accepts a long APDU frame split this way. Test an APDU whose complete PN532 frame exceeds 32 bytes.
 
-### 2.6 Additional fixes
+### 2.6 Type-A ISO-DEP classification and activation
+
+**Before:** A Type-A target returned by generic AutoPoll as type `0x10` with SAK bit `0x20` was neither accepted by `IsIsoDepTarget()` (which only accepted `0x20`) nor treated as MIFARE (the MIFARE classifier excludes SAK bit `0x20`). The host APDU path had the same narrow type check.
+
+**Change:**
+- ISO-DEP classification now uses the RF-level SAK bit for both AutoPoll result types `0x10` and `0x20`, while validating the raw Type-A record and allowing ATS to be absent during discovery.
+- The Type-A poll profile now tries explicit PN532 AutoPoll type `0x20` before generic `0x00`. This lets the PN532 perform the ISO14443-4 activation/RATS path and return a real ATS before generic Type-A polling.
+- Firmware PollControl now accepts type `0x20`.
+- Host state and APDU validation accept SAK-confirmed ISO-DEP for both `0x10` and `0x20`.
+
+**ATS distinction:** ATS is not required to classify or retain a discovered Type-A target. However, NCI ISO-DEP interface activation parameters require the genuine RATS response. If it is absent, activation must fail rather than fabricate an ATS. The explicit `0x20` poll is intended to obtain it.
+
+### 2.7 Additional fixes
 
 - Corrected the external declaration of `pn532_packetbuffer` to match the 255-byte definition.
 - PN32 USB CDC writes now check partial writes and only report success after header, payload and CRC are queued.
@@ -104,6 +116,8 @@ Run with the BluePill + PN532, current Windows bridge and existing Android HAL. 
 
 ### Two-target lifecycle
 - [ ] Detect both cards and record ordered Tg values.
+- [ ] For ISO-DEP Type-A cards, confirm the profile polls `0x20` before generic `0x00` and returns a genuine ATS.
+- [ ] Confirm a `pollType=0x10, SAK=0x20` record is classified as ISO-DEP for discovery, but is not activated with a fabricated ATS.
 - [ ] Confirm latest initialized target is active and earlier targets are sleeping.
 - [ ] Select sleeping target: verify InDeselect(active Tg), then InSelect(selected Tg).
 - [ ] Switch back and verify the reverse sequence.
