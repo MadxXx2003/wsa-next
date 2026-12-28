@@ -172,13 +172,12 @@ void NciInitializationPackets() {
     const std::vector<std::uint8_t> resetConfig{0x40, 0x00, 0x03, 0x00, 0x10, 0x01};
     CHECK(CoreResetResponse(0x01) == resetConfig);
 
-    // CORE_INIT_RSP advertises only implemented Frame and ISO-DEP interfaces,
-    // no dynamic connections, no Listen Mode Routing, and no large parameters.
+    // CORE_INIT_RSP advertises only the implemented ISO-DEP RF interface.
     const std::vector<std::uint8_t> init{
-        0x40, 0x01, 0x13,
+        0x40, 0x01, 0x12,
         0x00,
         0x01, 0x00, 0x00, 0x00,
-        0x02, 0x01, 0x02,
+        0x01, 0x02,
         0x00,
         0x00, 0x00,
         0xFF,
@@ -250,14 +249,20 @@ void NciDynamicDiscoveryBatch() {
     native.sak = 0x20;
     native.ats.assign(ats.begin(), ats.end());
     CHECK(IsIsoDepTarget(native));
+    CHECK(IsNfcAIsoDepTarget(native));
     native.ats.clear();
-    CHECK(IsIsoDepTarget(native)); // ATS is not a discovery prerequisite.
+    CHECK(IsIsoDepTarget(native)); // General ISO-DEP classification may precede ATS.
+    CHECK(!IsNfcAIsoDepTarget(native)); // This path requires genuine ATS.
     native.ats = {0x06, 0x75, 0x77, 0x81};
     native.sak = 0x00;
     CHECK(!IsIsoDepTarget(native));
+    CHECK(!IsNfcAIsoDepTarget(native));
     native.sak = 0x20;
-    native.pollType = 0x10; // Generic Type-A AutoPoll may still identify ISO-DEP by SAK.
-    CHECK(IsIsoDepTarget(native)); // Discovery classification does not require ATS.
+    native.pollType = 0x10; // ISO-DEP-capable MIFARE-family card.
+    CHECK(IsIsoDepTarget(native));
+    CHECK(IsNfcAIsoDepTarget(native));
+    native.pollType = 0x03; // Type-B ISO-DEP is deliberately out of scope.
+    CHECK(!IsNfcAIsoDepTarget(native));
 
     // The SAK signal alone is insufficient when the retained raw record
     // contradicts the normalized target fields.
