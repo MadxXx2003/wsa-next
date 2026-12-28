@@ -751,32 +751,66 @@ bool PcscNfc::ExchangeNfcDep(std::span<const std::uint8_t> data,
 
 bool PcscNfc::ControlTarget(std::uint8_t targetNumber, std::uint8_t operation) {
     if (targetNumber > 2 || (targetNumber == 0 && operation != 0) ||
-        operation > 4) return false;
-    bool knownTarget = targetNumber == 0 ||
-        targetNumber == mActivePn532TargetNumber.load();
+        operation > 4) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "PN532 target-control rejected locally: Tg=%u operation=%u",
+                            targetNumber, operation);
+        return false;
+    }
+    const std::uint8_t activeTarget = mActivePn532TargetNumber.load();
+    bool knownTarget = targetNumber == 0 || targetNumber == activeTarget;
     if (operation == 4 || operation == 0 || operation == 3) {
         std::lock_guard<std::mutex> stateLock(mStateMutex);
         const bool advertised = std::any_of(mAdvertisedTargets.begin(), mAdvertisedTargets.end(),
             [targetNumber](const auto& target) { return target.targetNumber == targetNumber; });
         knownTarget = knownTarget || advertised;
     }
-    if (!knownTarget) return false;
+    if (!knownTarget) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG,
+                            "PN532 target-control refused unknown target: Tg=%u operation=%u activeTg=%u",
+                            targetNumber, operation, activeTarget);
+        return false;
+    }
+
+    const auto started = std::chrono::steady_clock::now();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "PN532 target-control TX: Tg=%u operation=%u activeTg=%u",
+                        targetNumber, operation, activeTarget);
     std::lock_guard<std::mutex> lock(mBridgeMutex);
     const std::vector<std::uint8_t> request{targetNumber, operation};
     if (!SendFrameLocked(Type::DepReleaseRequest, request)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "PN532 target-control send failed: Tg=%u operation=%u",
+                            targetNumber, operation);
         DropBridgeLocked();
         return false;
     }
     Frame frame;
     if (!ReceiveFrameLocked(frame, 2500)) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "PN532 target-control timeout: Tg=%u operation=%u",
+                            targetNumber, operation);
         DropBridgeLocked();
         return false;
     }
     if (frame.type != Type::DepReleaseResponse || frame.payload.size() != 4) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "PN532 target-control malformed response: Tg=%u operation=%u type=%u length=%zu",
+                            targetNumber, operation, static_cast<unsigned>(frame.type),
+                            frame.payload.size());
         DropBridgeLocked();
         return false;
     }
-    return ReadU32(frame.payload) == 0;
+    const std::uint32_t bridgeStatus = ReadU32(frame.payload);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started).count();
+    __android_log_print(bridgeStatus == 0 ? ANDROID_LOG_INFO : ANDROID_LOG_WARN,
+                        LOG_TAG,
+                        "PN532 target-control RX: Tg=%u operation=%u bridgeStatus=0x%08X elapsed_ms=%lld result=%s",
+                        targetNumber, operation, bridgeStatus,
+                        static_cast<long long>(elapsed),
+                        bridgeStatus == 0 ? "success" : "failure");
+    return bridgeStatus == 0;
 }
 
 void PcscNfc::SendNci(std::vector<std::uint8_t> packet) {
