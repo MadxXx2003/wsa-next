@@ -41,7 +41,7 @@ The reference implementation set used for this milestone is:
 - NXP Android 12 integration: https://github.com/NXPNFCLinux/nxpnfc_android12
 - NXP Android 12 HIDL implementation: https://github.com/NXPNFCProject/nfcandroid_nfc_hidlimpl/tree/br_android_ncihalx_row_12
 - NXP Android 12 libnfc-nci fork: https://github.com/NXPNFCProject/NFC_NCIHAL_libnfc-nci/tree/br_android_ncihalx_row_12
-- PN532 UM0701-02, InAutoPoll response and target lifecycle: https://webgburnet.com/wp-content/uploads/2021/05/pn532um.pdf
+- PN532 UM0701-02, InAutoPoll response and target lifecycle: https://www.nxp.com/docs/en/user-guide/141520.pdf
 
 The NXP HIDL HAL is primarily the controller transport and callback boundary; RF
 discovery/activation policy lives in the NCI controller and Android NFA state machines.
