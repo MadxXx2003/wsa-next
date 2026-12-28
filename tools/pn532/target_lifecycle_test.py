@@ -133,7 +133,7 @@ def parse_inventory(data):
         raw = data[pos:pos + size]
         pos += size
         print(f"Target {index + 1}: Tg={tg}, pollType=0x{poll_type:02X}, raw={raw.hex(' ').upper()}")
-        if poll_type == 0x20 and len(raw) >= 5:
+        if poll_type in (0x10, 0x20) and len(raw) >= 5:
             uid_len = raw[4]
             if 5 + uid_len <= len(raw):
                 print(f"  ATQA={raw[1:3].hex(':').upper()} SAK=0x{raw[3]:02X} UID={raw[5:5+uid_len].hex(':').upper()}")
