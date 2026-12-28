@@ -10,7 +10,7 @@ This records confirmed defects, the changes made in this branch, and the hardwar
 
 Windows error `0x80100016` is `SCARD_E_NOT_TRANSACTED`. It is the PC/SC status returned by the Windows bridge to the Android HAL; it is **not** the PN532 status byte.
 
-The firmware returns a two-byte target-control result: operation status and detailed PN532 failure code. Windows logs that detailed byte and translates a failed operation into `SCARD_E_NOT_TRANSACTED`. Correlate Android failures with the Windows `failure=0x..` log.
+The firmware returns a two-byte target-control result: operation status and detailed PN532 failure code. The Windows bridge deliberately maps any failed target-control operation to `SCARD_E_NOT_TRANSACTED`; therefore the Win32 description ("end a non-existent transaction") is not a diagnosis of the PN532 failure. Correlate Android failures with the Windows `failure=0x..` log.
 
 Firmware failure `0xA7` means raw PN532 status `0x27` (unknown target / invalid current target context). A raw status is only trustworthy after validating the complete PN532 response frame.
 
