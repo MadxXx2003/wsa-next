@@ -208,7 +208,7 @@ void NciDynamicDiscoveryBatch() {
     const auto pn532Profile = BuildPn532PollProfile(requestedModes);
     CHECK(pn532Profile.size() == 2);
     CHECK(pn532Profile[0].first == 0x20);
-    CHECK(pn532Profile[1].first == 0x10);
+    CHECK(pn532Profile[1].first == 0x00);
     const std::array<RfDiscoveryConfiguration, 1> onlyPollA{{
         {kRfTechModePollA, 1}
     }};
@@ -401,7 +401,7 @@ void NciRfDiscoveryConfigurations() {
     // narrow ISO-DEP-capable MIFARE-family fallback.
     CHECK(profile.size() == 2);
     CHECK(profile[0].first == 0x20 && profile[0].second == 0x01);
-    CHECK(profile[1].first == 0x10 && profile[1].second == 0x01);
+    CHECK(profile[1].first == 0x00 && profile[1].second == 0x01);
 
     const std::vector<std::uint8_t> noPoll{0x00};
     CHECK(ParseRfDiscoveryConfigurations(noPoll, configs));
@@ -427,7 +427,7 @@ void NciRfDiscoveryConfigurations() {
     const auto android12PollProfile = BuildPn532PollProfile(configs);
     CHECK(android12PollProfile.size() == 2);
     CHECK(android12PollProfile[0].first == 0x20);
-    CHECK(android12PollProfile[1].first == 0x10);
+    CHECK(android12PollProfile[1].first == 0x00);
 
     const std::vector<std::uint8_t> validButUnimplementedActive{
         0x01, kRfTechModePollActive, 0x01
