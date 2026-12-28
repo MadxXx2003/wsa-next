@@ -107,6 +107,7 @@ Run with the BluePill + PN532, current Windows bridge and existing Android HAL. 
 - [ ] Firmware version probe and SAMConfiguration succeed with validated response frames.
 - [ ] Disconnect/reconnect PN532 I2C and confirm transport failure is not reported as a fabricated PN532 status.
 - [ ] USB CDC remains binary-only.
+- [ ] Reset the BluePill while the Windows COM handle remains open; confirm DEVICE_INFO invalidates the host's cached polling state and the next ReaderState request resends PollControl.
 
 ### Single-target lifecycle
 - [ ] Detect one ISO-DEP card and record its actual Tg.
