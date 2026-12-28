@@ -78,9 +78,9 @@ copying NXP chip-specific firmware-download or I2C transport code.
 - `CORE_INIT_RSP` advertises only the ISO-DEP RF interface.
 - `RF_DISCOVER_MAP_CMD` retains only the ISO-DEP-to-ISO-DEP mapping. Valid mappings
   for unsupported protocols are ignored; they do not create phantom support.
-- `RF_DISCOVER_CMD` schedules passive NFC-A polling only. The PN532 may use explicit
-  ISO14443-4A polling and the narrow MIFARE-family fallback; only verified NFC-A
-  ISO-DEP targets are exposed to Android.
+- `RF_DISCOVER_CMD` schedules passive NFC-A polling only. The PN532 uses explicit
+  ISO14443-4A polling followed by generic passive Type-A fallback; only verified
+  NFC-A ISO-DEP targets are exposed to Android.
 - Discovery and activation packets contain the real ATQA, UID, SAK, and ATS. A target
   without genuine ATS data is not activated.
 - NCI DATA on the ISO-DEP connection is reassembled as an APDU and forwarded unchanged
