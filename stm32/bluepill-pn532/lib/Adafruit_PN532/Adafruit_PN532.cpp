@@ -333,7 +333,7 @@ uint32_t Adafruit_PN532::getFirmwareVersion(void) {
   uint8_t frameLength = 0;
   if (!ValidatePn532ResponseFrame(pn532_packetbuffer, 13, frameLength) ||
       frameLength != 6 || pn532_packetbuffer[5] != PN532_PN532TOHOST ||
-      pn532_packetbuffer[6] != PN532_RESPONSE_GETFIRMWAREVERSION) {
+      pn532_packetbuffer[6] != 0x03) {
 #ifdef PN532DEBUG
     PN532DEBUGPRINT.println(F("Firmware doesn't match!"));
 #endif
