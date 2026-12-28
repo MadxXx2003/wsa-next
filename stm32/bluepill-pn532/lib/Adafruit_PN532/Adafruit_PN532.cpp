@@ -1770,11 +1770,11 @@ uint8_t Adafruit_PN532::ntag2xx_WriteNDEFURI(uint8_t uriIdentifier, char *url,
 */
 /**************************************************************************/
 bool Adafruit_PN532::readack() {
-  uint8_t ackbuff[6];
+  uint8_t ackbuff[6] = {};
 
   if (spi_dev) {
     uint8_t cmd = PN532_SPI_DATAREAD;
-    spi_dev->write_then_read(&cmd, 1, ackbuff, 6);
+    if (!spi_dev->write_then_read(&cmd, 1, ackbuff, 6)) return false;
   } else if (i2c_dev || ser_dev) {
     if (!readdata(ackbuff, 6)) return false;
   } else {
@@ -1793,9 +1793,9 @@ bool Adafruit_PN532::isready() {
   if (spi_dev) {
     // SPI ready check via Status Request
     uint8_t cmd = PN532_SPI_STATREAD;
-    uint8_t reply;
-    spi_dev->write_then_read(&cmd, 1, &reply, 1);
-    return reply == PN532_SPI_READY;
+    uint8_t reply = 0;
+    return spi_dev->write_then_read(&cmd, 1, &reply, 1) &&
+           reply == PN532_SPI_READY;
   } else if (i2c_dev) {
     // A failed I2C transaction is not a ready indication. Initialize the
     // byte and require the bus layer to confirm that it was actually read.
@@ -1857,7 +1857,7 @@ bool Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
     // I2C reads contain one leading RDY byte which is not part of the frame.
     // Adafruit_I2CDevice::read() can split this into Wire-sized chunks while
     // keeping the intermediate transactions open; its bool result is vital.
-    uint8_t rbuff[static_cast<size_t>(n) + 1] = {};
+    uint8_t rbuff[PN532_PACKBUFFSIZ + 1] = {};
     if (!i2c_dev->read(rbuff, static_cast<size_t>(n) + 1) ||
         rbuff[0] != PN532_I2C_READY) {
       return false;
