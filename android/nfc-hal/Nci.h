@@ -59,6 +59,12 @@ inline constexpr std::uint8_t kProtocolMifare = 0x80;
 inline constexpr std::uint8_t kRfInterfaceFrame = 0x01;
 inline constexpr std::uint8_t kRfInterfaceIsoDep = 0x02;
 inline constexpr std::uint8_t kRfInterfaceNfcDep = 0x03;
+// Sleep and Sleep_AF retain the target in the controller's sleeping inventory.
+// Idle and Discovery release the active target and require a fresh RF inventory.
+inline bool RetainsTargetAfterDeactivation(std::uint8_t deactivationType) noexcept {
+    return deactivationType == 0x01 || deactivationType == 0x02;
+}
+
 inline bool IsPollDeactivationSupported(std::uint8_t deactivationType,
                                         std::uint8_t protocol,
                                         std::uint8_t rfInterface) noexcept {
