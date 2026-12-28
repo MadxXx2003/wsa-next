@@ -2553,6 +2553,19 @@ void PcscNfc::HandleCommand(const PacketView& packet) {
                 sleepFailure ? 0x00 : requestedType;
             const std::uint8_t reason =
                 0x00; // The host issued RF_DEACTIVATE_CMD: reason is always DH_Request, even when Sleep falls back to Idle.
+
+            // Do not carry the last-positive poll debounce cache across an
+            // explicit transition that releases the PN532 target. Otherwise
+            // a subsequent RF_DISCOVER_CMD can re-announce stale metadata
+            // while the controller has no matching Tg, making InDeselect/
+            // InSelect fail with PN532 status 0x27. Ordinary missed polls
+            // remain debounced; only NCI Idle/Discovery force fresh inventory.
+            if (!WN::Nfc::Nci::RetainsTargetAfterDeactivation(effectiveType)) {
+                mCardReady = false;
+                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                mTargets.clear();
+            }
+
             // Preserve the active target identity until the best-effort
             // InRelease fallback has been attempted.
             const bool fallbackReleaseOk =
