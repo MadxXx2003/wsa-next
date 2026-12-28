@@ -187,7 +187,14 @@ public:
     if(f.payload.size()!=2){if(failureCode)*failureCode=4;return false;}
     if(failureCode)*failureCode=f.payload[1];
     if(f.payload[0]!=0)return false;
-    depActive_=false;return true;
+    depActive_=false;
+    // Firmware pauses InAutoPoll as soon as it publishes an inventory. After
+    // InRelease(all), the next discovery cycle must send PollControl again even
+    // when the requested profile is byte-for-byte unchanged; otherwise this
+    // host cache falsely reports polling enabled and Android never sees the
+    // target's second activation after NCI Discovery deactivation.
+    if(operation==0)pollingKnown_=false;
+    return true;
    }
    Process(f);
   }
