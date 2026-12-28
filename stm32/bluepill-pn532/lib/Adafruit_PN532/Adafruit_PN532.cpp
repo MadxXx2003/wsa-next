@@ -736,14 +736,8 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
     return false;
   }
 
-  if (!waitready(1000)) {
-#ifdef PN532DEBUG
-    PN532DEBUGPRINT.println(F("Response never received for APDU..."));
-#endif
-    return false;
-  }
-
-  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
+  // sendCommandCheckAck() already waited for the response-ready indication.
+  if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
 
   if (pn532_packetbuffer[0] == 0 && pn532_packetbuffer[1] == 0 &&
       pn532_packetbuffer[2] == 0xff) {
@@ -835,8 +829,8 @@ bool Adafruit_PN532::inJumpForDEP(uint8_t baudRate,
   }
   command[3] = next;
 
-  if (!sendCommandCheckAck(command, commandLength, timeout) ||
-      !waitready(timeout)) return false;
+  // sendCommandCheckAck() waits for both the ACK and response-ready state.
+  if (!sendCommandCheckAck(command, commandLength, timeout)) return false;
   if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
 
   // PN532 response: D5 57 Status Tg ATR_RES..., where ATR_RES starts at
@@ -879,7 +873,6 @@ bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t*
     if (failureCode) *failureCode = 2;
     return false;
   }
-  if (!waitready(timeout)) { if (failureCode) *failureCode = 3; return false; }
   if (!readdata(pn532_packetbuffer, 10)) {
     if (failureCode) *failureCode = 4;
     return false;
@@ -908,8 +901,7 @@ bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout) {
   if (targetNumber == 0) return false;
   pn532_packetbuffer[0] = 0x54; // InSelect
   pn532_packetbuffer[1] = targetNumber;
-  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout) ||
-      !waitready(timeout)) return false;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout)) return false;
   if (!readdata(pn532_packetbuffer, 10)) return false;
   uint8_t status = 0;
   return ValidateSimpleCommandResponse(0x55, status) && status == 0;
@@ -966,11 +958,7 @@ bool Adafruit_PN532::inListPassiveTarget(uint16_t timeout) {
     return false;
   }
 
-  if (!waitready(timeout)) {
-    return false;
-  }
-
-  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
+  if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
 
   if (pn532_packetbuffer[0] == 0 && pn532_packetbuffer[1] == 0 &&
       pn532_packetbuffer[2] == 0xff) {
@@ -1036,7 +1024,6 @@ bool Adafruit_PN532::inAutoPoll(const uint8_t *targetTypes,
                            static_cast<uint8_t>(3 + targetTypeCount), 1000)) {
     return false;
   }
-  if (!waitready(timeout)) return false;
   if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
   uint8_t length = 0;
   if (!ValidatePn532ResponseFrame(pn532_packetbuffer,
