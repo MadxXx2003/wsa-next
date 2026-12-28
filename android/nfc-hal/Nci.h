@@ -662,9 +662,9 @@ inline std::vector<std::uint8_t> TypeFDiscoveryNotificationForTarget(
 inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
     const NativeTarget& target, std::uint8_t discoveryId,
     std::uint8_t notificationType) {
-    // Only real NFC-A ISO-DEP endpoints enter the Android discovery batch.
-    if (discoveryId == 0 || !IsNfcAIsoDepTarget(target)) return {};
+    if (discoveryId == 0) return {};
     const std::span<const std::uint8_t> raw(target.rawData.data(), target.rawData.size());
+    if (raw.empty()) return {};
 
     if (target.pollType == 0x40) {
         if (!IsNfcDepTarget(target)) return {};
@@ -688,13 +688,21 @@ inline std::vector<std::uint8_t> Pn532DiscoveryNotificationForTarget(
         const auto uid = raw.subspan(5, uidLength);
         const std::array<std::uint8_t, 2> atqa{raw[1], raw[2]};
         const std::uint8_t sak = raw[3];
-        if (target.pollType == 0x10 && (sak & 0x60) != 0) {
-            // Do not classify incomplete ISO-DEP/NFC-DEP AutoPoll records as
-            // MIFARE. Those protocols require their own resolved poll types.
-            return {};
+        std::uint8_t protocol = kProtocolMifare;
+        if (target.pollType == 0x20) {
+            protocol = kProtocolIsoDep;
+        } else if (target.pollType == 0x10 && (sak & 0x20) != 0) {
+            // Some MIFARE-family cards (notably ISO-DEP-capable Plus cards)
+            // are returned with AutoPoll type 0x10 even though their SAK
+            // advertises ISO-DEP. Promote only when a real, valid ATS was
+            // retained; never infer ISO-DEP from SAK alone.
+            if (!IsNfcAIsoDepTarget(target)) return {};
+            protocol = kProtocolIsoDep;
+        } else if (target.pollType == 0x10 && (sak & 0x40) != 0) {
+            return {}; // NFC-DEP is not part of this implementation.
+        } else if (sak == 0x00) {
+            protocol = kProtocolType2Tag;
         }
-        const std::uint8_t protocol = target.pollType == 0x20 ? kProtocolIsoDep :
-            sak == 0x00 ? kProtocolType2Tag : kProtocolMifare;
         return TypeADiscoveryNotificationForProtocol(
             discoveryId, protocol, uid, atqa, sak, notificationType);
     }
