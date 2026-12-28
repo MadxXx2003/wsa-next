@@ -328,12 +328,12 @@ uint32_t Adafruit_PN532::getFirmwareVersion(void) {
     return 0;
   }
 
-  // read data packet
-  readdata(pn532_packetbuffer, 13);
-
-  // check some basic stuff
-  if (0 != memcmp((char *)pn532_packetbuffer,
-                  (char *)pn532response_firmwarevers, 6)) {
+  // Read and validate the complete response before trusting the version bytes.
+  if (!readdata(pn532_packetbuffer, 13)) return 0;
+  uint8_t frameLength = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer, 13, frameLength) ||
+      frameLength != 6 || pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+      pn532_packetbuffer[6] != PN532_RESPONSE_GETFIRMWAREVERSION) {
 #ifdef PN532DEBUG
     PN532DEBUGPRINT.println(F("Firmware doesn't match!"));
 #endif
@@ -553,11 +553,12 @@ bool Adafruit_PN532::SAMConfig(void) {
   if (!sendCommandCheckAck(pn532_packetbuffer, 4))
     return false;
 
-  // read data packet
-  readdata(pn532_packetbuffer, 9);
-
-  int offset = 6;
-  return (pn532_packetbuffer[offset] == 0x15);
+  // SAMConfiguration response is D5 15 with no status payload.
+  if (!readdata(pn532_packetbuffer, 9)) return false;
+  uint8_t frameLength = 0;
+  return ValidatePn532ResponseFrame(pn532_packetbuffer, 9, frameLength) &&
+         frameLength == 2 && pn532_packetbuffer[5] == PN532_PN532TOHOST &&
+         pn532_packetbuffer[6] == 0x15;
 }
 
 /**************************************************************************/
