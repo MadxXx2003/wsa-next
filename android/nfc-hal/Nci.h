@@ -204,6 +204,10 @@ inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
     for (const auto& config : configurations) {
         switch (config.technologyMode) {
         case kRfTechModePollA:
+            // Try explicit ISO14443-4A first so PN532 performs RATS and
+            // returns a genuine ATS for NCI ISO-DEP activation. If the target
+            // is not ISO-DEP, continue with generic Type-A and Jewel polling.
+            append(0x20, config.frequency); // ISO14443-4A; includes RATS/ATS.
             append(0x00, config.frequency); // Generic passive 106 kbps A.
             append(0x04, config.frequency); // Innovision Jewel / Type 1.
             break;
@@ -532,10 +536,29 @@ inline bool IsMifareFrameTarget(const NativeTarget& target) noexcept {
 
 inline bool IsIsoDepTarget(const NativeTarget& target) noexcept {
     if (target.targetNumber != 1 && target.targetNumber != 2) return false;
-    if (target.pollType == 0x20) {
-        return IsValidNfcId1Length(target.uid.size()) && (target.sak & 0x20) != 0;
-    }
     const auto raw = std::span<const std::uint8_t>(target.rawData);
+    // Generic Type-A AutoPoll can report a card as 0x10 even when its SAK
+    // advertises ISO/IEC 14443-4. Do not use the AutoPoll result code alone
+    // to classify the protocol: SAK bit 0x20 is the RF-level ISO-DEP signal.
+    // 0x20 is the explicit ISO14443-4A AutoPoll result and remains supported.
+    if (target.pollType == 0x10 || target.pollType == 0x20) {
+        if (!IsValidNfcId1Length(target.uid.size()) || (target.sak & 0x20) == 0)
+            return false;
+        // Legacy v1/v2 inventories have normalized UID/SAK fields but no raw
+        // record. Preserve compatibility with those records.
+        if (raw.empty()) return true;
+        const std::size_t baseLength = 5u + target.uid.size();
+        if (raw.size() < baseLength || raw[0] != target.targetNumber ||
+            raw[1] != target.atqa[0] || raw[2] != target.atqa[1] ||
+            raw[3] != target.sak || raw[4] != target.uid.size() ||
+            !std::equal(target.uid.begin(), target.uid.end(), raw.begin() + 5))
+            return false;
+        // ATS is optional for discovery classification. If present, however,
+        // its TL byte must describe the complete retained ATS record.
+        if (raw.size() == baseLength) return true;
+        const std::size_t tl = raw[baseLength];
+        return tl >= 2 && baseLength + tl == raw.size();
+    }
     if (target.pollType == 0x03) {
         return raw.size() >= 14 && raw[0] == target.targetNumber &&
                raw[13] > 0 && raw.size() == 14u + raw[13];
@@ -918,10 +941,11 @@ inline std::vector<std::uint8_t> TargetActivatedNotification(
     std::uint8_t protocol, std::uint8_t rfInterface) {
     if (discoveryId == 0 || target.targetNumber == 0) return {};
     if (rfInterface == kRfInterfaceIsoDep && protocol == kProtocolIsoDep) {
-        if (target.pollType == 0x20) {
-            // ISO14443-4A AutoPoll must have completed RATS and returned ATS.
-            // A missing ATS is an activation failure, not an empty/fabricated ATS.
-            if (target.ats.empty()) return {};
+        if (target.pollType == 0x10 || target.pollType == 0x20) {
+            // Discovery classification does not require ATS, but NCI ISO-DEP
+            // activation parameters for Type-A must carry the genuine RATS
+            // response. Never fabricate an empty ATS to force activation.
+            if ((target.sak & 0x20) == 0 || target.ats.empty()) return {};
             return TypeAActivatedNotificationForTarget(
                 discoveryId, target.uid, target.atqa, target.sak, target.ats);
         }

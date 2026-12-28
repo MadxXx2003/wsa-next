@@ -2,7 +2,7 @@
 #ifndef PN532_IRQ_PIN
 #define PN532_IRQ_PIN PB5
 #endif
-extern uint8_t pn532_packetbuffer[128];
+extern uint8_t pn532_packetbuffer[];
 // Adafruit_PN532 calls pinMode(reset, OUTPUT) unconditionally in its
 // constructor, even when the -1 sentinel is passed. PB0 is a spare, unconnected
 // GPIO used only as a harmless dummy reset output; do not wire it to the PN532.
@@ -178,7 +178,7 @@ bool Pn532Controller::controlTarget(uint8_t targetNumber,uint8_t operation,uint8
  // Operation 4 reselects one retained target. InRelease Tg=0 is the PN532
  // specified all-target cleanup used during NCI reset/stop-discovery.
  bool ok=false;
- if(operation==4)ok=nfc_.inSelect(targetNumber,1000);
+ if(operation==4)ok=nfc_.inSelect(targetNumber,1000,failureCode);
  else if(operation==1||operation==2)ok=nfc_.inDeselect(targetNumber,1000,failureCode);
  else ok=nfc_.inRelease(targetNumber,1000,failureCode);
  if(ok)depActive_=false;

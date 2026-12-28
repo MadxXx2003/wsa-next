@@ -61,9 +61,6 @@
 
 byte pn532ack[] = {0x00, 0x00, 0xFF,
                    0x00, 0xFF, 0x00}; ///< ACK message from PN532
-byte pn532response_firmwarevers[] = {
-    0x00, 0x00, 0xFF,
-    0x06, 0xFA, 0xD5}; ///< Expected firmware version message from PN532
 
 // Uncomment these lines to enable debug output for PN532(SPI) and/or MIFARE
 // related code
@@ -78,6 +75,51 @@ byte pn532response_firmwarevers[] = {
 #define PN532_PACKBUFFSIZ 255                ///< Packet buffer size in bytes
 byte pn532_packetbuffer[PN532_PACKBUFFSIZ]; ///< Packet buffer used in various
                                             ///< transactions
+
+namespace {
+// Validate the complete PN532 host response frame, including both length and
+// data checksums and the postamble. A command-specific status byte is only
+// meaningful after this succeeds.
+bool ValidatePn532ResponseFrame(const uint8_t *frame, size_t capacity,
+                                uint8_t &frameLength) {
+  if (frame == nullptr || capacity < 7 ||
+      frame[0] != PN532_PREAMBLE ||
+      frame[1] != PN532_STARTCODE1 ||
+      frame[2] != PN532_STARTCODE2) {
+    return false;
+  }
+
+  const uint8_t length = frame[3];
+  if (length < 2 || static_cast<size_t>(length) + 7u > capacity ||
+      static_cast<uint8_t>(length + frame[4]) != 0) {
+    return false;
+  }
+
+  uint8_t checksum = 0;
+  for (size_t i = 5; i < static_cast<size_t>(5u + length); ++i)
+    checksum = static_cast<uint8_t>(checksum + frame[i]);
+
+  if (static_cast<uint8_t>(checksum + frame[5u + length]) != 0 ||
+      frame[6u + length] != PN532_POSTAMBLE) {
+    return false;
+  }
+
+  frameLength = length;
+  return true;
+}
+
+bool ValidateSimpleCommandResponse(uint8_t expectedResponseCode,
+                                   uint8_t &status) {
+  uint8_t length = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer, 10, length) ||
+      length != 3 || pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+      pn532_packetbuffer[6] != expectedResponseCode) {
+    return false;
+  }
+  status = pn532_packetbuffer[7];
+  return true;
+}
+} // namespace
 
 /**************************************************************************/
 /*!
@@ -283,12 +325,12 @@ uint32_t Adafruit_PN532::getFirmwareVersion(void) {
     return 0;
   }
 
-  // read data packet
-  readdata(pn532_packetbuffer, 13);
-
-  // check some basic stuff
-  if (0 != memcmp((char *)pn532_packetbuffer,
-                  (char *)pn532response_firmwarevers, 6)) {
+  // Read and validate the complete response before trusting the version bytes.
+  if (!readdata(pn532_packetbuffer, 13)) return 0;
+  uint8_t frameLength = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer, 13, frameLength) ||
+      frameLength != 6 || pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+      pn532_packetbuffer[6] != 0x03) {
 #ifdef PN532DEBUG
     PN532DEBUGPRINT.println(F("Firmware doesn't match!"));
 #endif
@@ -321,7 +363,8 @@ uint32_t Adafruit_PN532::getFirmwareVersion(void) {
 /**************************************************************************/
 // default timeout of one second
 bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
-                                         uint16_t timeout) {
+                                         uint16_t timeout, uint8_t *failureCode) {
+  if (failureCode) *failureCode = 0;
 
   // I2C works without using IRQ pin by polling for RDY byte
   // seems to work best with some delays between transactions
@@ -329,14 +372,18 @@ bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
   if (i2c_dev || spi_dev) // SPI and I2C need 1ms slow for page reads
     SLOWDOWN = 1;
 
-  // write the command
-  writecommand(cmd, cmdlen);
+  // Do not wait for an ACK after a failed or partial host-to-PN532 write.
+  if (!writecommand(cmd, cmdlen)) {
+    if (failureCode) *failureCode = 2;
+    return false;
+  }
 
   // I2C TUNING
   delay(SLOWDOWN);
 
   // Wait for chip to say its ready!
   if (!waitready(timeout)) {
+    if (failureCode) *failureCode = 3;
     return false;
   }
 
@@ -348,6 +395,7 @@ bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
 
   // read acknowledgement
   if (!readack()) {
+    if (failureCode) *failureCode = 2;
 #ifdef PN532DEBUG
     PN532DEBUGPRINT.println(F("No ACK frame received!"));
 #endif
@@ -359,10 +407,11 @@ bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
 
   // Wait for chip to say its ready!
   if (!waitready(timeout)) {
+    if (failureCode) *failureCode = 3;
     return false;
   }
 
-  return true; // ack'd command
+  return true; // ACK and response-ready state observed
 }
 
 /**************************************************************************/
@@ -501,11 +550,12 @@ bool Adafruit_PN532::SAMConfig(void) {
   if (!sendCommandCheckAck(pn532_packetbuffer, 4))
     return false;
 
-  // read data packet
-  readdata(pn532_packetbuffer, 9);
-
-  int offset = 6;
-  return (pn532_packetbuffer[offset] == 0x15);
+  // SAMConfiguration response is D5 15 with no status payload.
+  if (!readdata(pn532_packetbuffer, 9)) return false;
+  uint8_t frameLength = 0;
+  return ValidatePn532ResponseFrame(pn532_packetbuffer, 9, frameLength) &&
+         frameLength == 2 && pn532_packetbuffer[5] == PN532_PN532TOHOST &&
+         pn532_packetbuffer[6] == 0x15;
 }
 
 /**************************************************************************/
@@ -668,84 +718,68 @@ bool Adafruit_PN532::inDataExchange(uint8_t *send, uint8_t sendLength,
                                     uint8_t *response,
                                     uint8_t *responseLength,
                                     uint8_t targetNumber) {
-  if (sendLength > PN532_PACKBUFFSIZ - 2 || sendLength > 252) {
+  if (responseLength == nullptr ||
+      (sendLength != 0 && send == nullptr) ||
+      (*responseLength != 0 && response == nullptr) ||
+      sendLength > PN532_PACKBUFFSIZ - 2 || sendLength > 252) {
 #ifdef PN532DEBUG
-    PN532DEBUGPRINT.println(F("APDU length too long for packet buffer"));
+    PN532DEBUGPRINT.println(F("Invalid or oversized InDataExchange arguments"));
 #endif
     return false;
   }
-  uint8_t i;
 
-  pn532_packetbuffer[0] = 0x40; // PN532_COMMAND_INDATAEXCHANGE;
-  pn532_packetbuffer[1] = targetNumber ? targetNumber : _inListedTag;
-  for (i = 0; i < sendLength; ++i) {
+  const uint8_t selectedTarget = targetNumber ? targetNumber : _inListedTag;
+  if (selectedTarget == 0) return false;
+
+  pn532_packetbuffer[0] = PN532_COMMAND_INDATAEXCHANGE;
+  pn532_packetbuffer[1] = selectedTarget;
+  for (uint8_t i = 0; i < sendLength; ++i)
     pn532_packetbuffer[i + 2] = send[i];
-  }
 
-  if (!sendCommandCheckAck(pn532_packetbuffer, sendLength + 2, 1000)) {
+  if (!sendCommandCheckAck(pn532_packetbuffer,
+                           static_cast<uint8_t>(sendLength + 2), 1000)) {
 #ifdef PN532DEBUG
     PN532DEBUGPRINT.println(F("Could not send APDU"));
 #endif
     return false;
   }
 
-  if (!waitready(1000)) {
+  // sendCommandCheckAck() already waited for the response-ready indication.
+  // Do not poll I2C RDY a second time: read the response immediately.
+  if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
+
+  uint8_t frameLength = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer,
+                                  sizeof(pn532_packetbuffer), frameLength) ||
+      frameLength < 3 ||
+      pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+      pn532_packetbuffer[6] != PN532_RESPONSE_INDATAEXCHANGE) {
 #ifdef PN532DEBUG
-    PN532DEBUGPRINT.println(F("Response never received for APDU..."));
+    PN532DEBUGPRINT.println(F("Invalid InDataExchange response frame"));
 #endif
     return false;
   }
 
-  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
-
-  if (pn532_packetbuffer[0] == 0 && pn532_packetbuffer[1] == 0 &&
-      pn532_packetbuffer[2] == 0xff) {
-    uint8_t length = pn532_packetbuffer[3];
-    if (pn532_packetbuffer[4] != (uint8_t)(~length + 1)) {
+  // Status bits 0..5 contain the PN532 error code. Bits 6..7 carry
+  // protocol/control information and are not part of the status code.
+  if ((pn532_packetbuffer[7] & 0x3Fu) != 0) {
 #ifdef PN532DEBUG
-      PN532DEBUGPRINT.println(F("Length check invalid"));
-      PN532DEBUGPRINT.println(length, HEX);
-      PN532DEBUGPRINT.println((~length) + 1, HEX);
+    PN532DEBUGPRINT.println(F("InDataExchange status indicates an RF error"));
 #endif
-      return false;
-    }
-    if (pn532_packetbuffer[5] == PN532_PN532TOHOST &&
-        pn532_packetbuffer[6] == PN532_RESPONSE_INDATAEXCHANGE) {
-      if ((pn532_packetbuffer[7] & 0x3f) != 0) {
-#ifdef PN532DEBUG
-        PN532DEBUGPRINT.println(F("Status code indicates an error"));
-#endif
-        return false;
-      }
-
-      length -= 3;
-
-      // readdata() fills the fixed 64-byte packet buffer. Never copy a
-      // response beyond the bytes available after the 8-byte frame prefix.
-      const uint8_t maxResponseLength = sizeof(pn532_packetbuffer) - 8;
-      if (length > maxResponseLength) {
-        return false;
-      }
-
-      if (length > *responseLength) {
-        return false; // Never report a successful, silently truncated RF response.
-      }
-
-      for (i = 0; i < length; ++i) {
-        response[i] = pn532_packetbuffer[8 + i];
-      }
-      *responseLength = length;
-
-      return true;
-    } else {
-      PN532DEBUGPRINT.print(F("Don't know how to handle this command: "));
-      PN532DEBUGPRINT.println(pn532_packetbuffer[6], HEX);
-      return false;
-    }
-  } else {
-    PN532DEBUGPRINT.println(F("Preamble missing"));
     return false;
   }
+
+  const uint8_t dataLength = static_cast<uint8_t>(frameLength - 3);
+  // Leave room for the two trailing frame bytes (DCS and postamble).
+  const uint8_t maxResponseLength =
+      static_cast<uint8_t>(sizeof(pn532_packetbuffer) - 10);
+  if (dataLength > maxResponseLength || dataLength > *responseLength)
+    return false;
+
+  if (dataLength != 0)
+    memcpy(response, pn532_packetbuffer + 8, dataLength);
+  *responseLength = dataLength;
+  return true;
 }
 
 /**************************************************************************/
@@ -788,17 +822,16 @@ bool Adafruit_PN532::inJumpForDEP(uint8_t baudRate,
   }
   command[3] = next;
 
-  if (!sendCommandCheckAck(command, commandLength, timeout) ||
-      !waitready(timeout)) return false;
-  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
+  // sendCommandCheckAck() waits for both the ACK and response-ready state.
+  if (!sendCommandCheckAck(command, commandLength, timeout)) return false;
+  if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
 
   // PN532 response: D5 57 Status Tg ATR_RES..., where ATR_RES starts at
   // NFCID3t and excludes the ATR_RES LEN/CMD bytes.
-  const uint8_t frameLength = pn532_packetbuffer[3];
-  if (pn532_packetbuffer[0] != 0x00 || pn532_packetbuffer[1] != 0x00 ||
-      pn532_packetbuffer[2] != 0xFF || frameLength < 19 ||
-      pn532_packetbuffer[4] != static_cast<uint8_t>(~frameLength + 1) ||
-      pn532_packetbuffer[5] != PN532_PN532TOHOST ||
+  uint8_t frameLength = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer,
+                                  sizeof(pn532_packetbuffer), frameLength) ||
+      frameLength < 19 || pn532_packetbuffer[5] != PN532_PN532TOHOST ||
       pn532_packetbuffer[6] != 0x57 || pn532_packetbuffer[7] != 0x00 ||
       pn532_packetbuffer[8] != 0x01) return false;
 
@@ -823,26 +856,31 @@ bool Adafruit_PN532::inJumpForDEP(uint8_t baudRate,
 */
 /**************************************************************************/
 bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t* failureCode) {
-  // Failure codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS.
+  // Failure codes: 1 ARG, 2 WRITE/ACK, 3 TIME, 4 FRAME, 0x80|STATUS.
   // USB CDC is binary-only; diagnostics travel in the PN32 response frame.
   if (failureCode) *failureCode = 0;
-  if (targetNumber == 0) { if (failureCode) *failureCode = 1; return false; }
+  // Tg=0 is PN532-defined: deselect all initialized targets.
+  if (targetNumber > 2) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x44; // InDeselect
   pn532_packetbuffer[1] = targetNumber;
-  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout)) {
-    if (failureCode) *failureCode = 2;
+  uint8_t commandFailure = 0;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout, &commandFailure)) {
+    if (failureCode) *failureCode = commandFailure ? commandFailure : 2;
     return false;
   }
-  if (!waitready(timeout)) { if (failureCode) *failureCode = 3; return false; }
-  readdata(pn532_packetbuffer, 9);
-  if (pn532_packetbuffer[5] != PN532_PN532TOHOST || pn532_packetbuffer[6] != 0x45) {
+  if (!readdata(pn532_packetbuffer, 10)) {
     if (failureCode) *failureCode = 4;
     return false;
   }
-  if (pn532_packetbuffer[7] != 0) {
-    // Preserve the PN532's actual InDeselect status for host diagnostics.
-    // 0x80 marks a raw device status; the low seven bits are the status byte.
-    if (failureCode) *failureCode = static_cast<uint8_t>(0x80u | (pn532_packetbuffer[7] & 0x7Fu));
+  uint8_t status = 0;
+  if (!ValidateSimpleCommandResponse(0x45, status)) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
+  if (status != 0) {
+    // Preserve the PN532's actual status only after validating the complete
+    // response frame and its DCS. 0x80 marks a raw device status for PN32.
+    if (failureCode) *failureCode = static_cast<uint8_t>(0x80u | (status & 0x7Fu));
     return false;
   }
   return true;
@@ -854,36 +892,58 @@ bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t*
              PN532 performs the technology-specific wakeup/activation sequence.
 */
 /**************************************************************************/
-bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout) {
-  if (targetNumber == 0) return false;
+bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout,
+                                uint8_t *failureCode) {
+  if (failureCode) *failureCode = 0;
+  if (targetNumber == 0) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x54; // InSelect
   pn532_packetbuffer[1] = targetNumber;
-  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout) ||
-      !waitready(timeout)) return false;
-  readdata(pn532_packetbuffer, 9);
-  return pn532_packetbuffer[5] == PN532_PN532TOHOST &&
-         pn532_packetbuffer[6] == 0x55 &&
-         pn532_packetbuffer[7] == 0x00;
+  uint8_t commandFailure = 0;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout, &commandFailure)) {
+    if (failureCode) *failureCode = commandFailure ? commandFailure : 2;
+    return false;
+  }
+  if (!readdata(pn532_packetbuffer, 10)) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
+  uint8_t status = 0;
+  if (!ValidateSimpleCommandResponse(0x55, status)) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
+  if (status != 0) {
+    if (failureCode) *failureCode = static_cast<uint8_t>(0x80u | (status & 0x7Fu));
+    return false;
+  }
+  return true;
 }
 
 bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout, uint8_t* failureCode) {
-  // Failure codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS.
+  // Failure codes: 1 ARG, 2 WRITE/ACK, 3 TIME, 4 FRAME, 0x80|STATUS.
   // Tg=0 is the PN532-defined all-target release operation.
   if (failureCode) *failureCode = 0;
   if (targetNumber > 2) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x52; // InRelease
   pn532_packetbuffer[1] = targetNumber;
-  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout)) {
-    if (failureCode) *failureCode = 2;
+  uint8_t commandFailure = 0;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout, &commandFailure)) {
+    if (failureCode) *failureCode = commandFailure ? commandFailure : 2;
     return false;
   }
-  if (!waitready(timeout)) { if (failureCode) *failureCode = 3; return false; }
-  readdata(pn532_packetbuffer, 9);
-  if (pn532_packetbuffer[5] != PN532_PN532TOHOST || pn532_packetbuffer[6] != 0x53) {
+  if (!readdata(pn532_packetbuffer, 10)) {
     if (failureCode) *failureCode = 4;
     return false;
   }
-  if (pn532_packetbuffer[7] != 0) { if (failureCode) *failureCode = 5; return false; }
+  uint8_t status = 0;
+  if (!ValidateSimpleCommandResponse(0x53, status)) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
+  if (status != 0) {
+    if (failureCode) *failureCode = static_cast<uint8_t>(0x80u | (status & 0x7Fu));
+    return false;
+  }
   return true;
 }
 
@@ -910,11 +970,7 @@ bool Adafruit_PN532::inListPassiveTarget(uint16_t timeout) {
     return false;
   }
 
-  if (!waitready(timeout)) {
-    return false;
-  }
-
-  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
+  if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
 
   if (pn532_packetbuffer[0] == 0 && pn532_packetbuffer[1] == 0 &&
       pn532_packetbuffer[2] == 0xff) {
@@ -980,14 +1036,11 @@ bool Adafruit_PN532::inAutoPoll(const uint8_t *targetTypes,
                            static_cast<uint8_t>(3 + targetTypeCount), 1000)) {
     return false;
   }
-  if (!waitready(timeout)) return false;
-  readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer));
-  if (pn532_packetbuffer[0] != 0x00 || pn532_packetbuffer[1] != 0x00 ||
-      pn532_packetbuffer[2] != 0xFF) return false;
-  const uint8_t length = pn532_packetbuffer[3];
-  if (length < 2 || length > 123 ||
-      pn532_packetbuffer[4] != static_cast<uint8_t>(~length + 1) ||
-      pn532_packetbuffer[5] != PN532_PN532TOHOST) return false;
+  if (!readdata(pn532_packetbuffer, sizeof(pn532_packetbuffer))) return false;
+  uint8_t length = 0;
+  if (!ValidatePn532ResponseFrame(pn532_packetbuffer,
+                                  sizeof(pn532_packetbuffer), length) ||
+      length > 123 || pn532_packetbuffer[5] != PN532_PN532TOHOST) return false;
   // PN532 error response (D5 7F) may be the two-byte TFI/response-code form.
   // It is distinct from transport/timeout failure and allows a safe retry
   // without an optional target type on older silicon.
@@ -1716,13 +1769,20 @@ uint8_t Adafruit_PN532::ntag2xx_WriteNDEFURI(uint8_t uriIdentifier, char *url,
 */
 /**************************************************************************/
 bool Adafruit_PN532::readack() {
-  uint8_t ackbuff[6];
+  uint8_t ackbuff[6] = {};
 
   if (spi_dev) {
     uint8_t cmd = PN532_SPI_DATAREAD;
-    spi_dev->write_then_read(&cmd, 1, ackbuff, 6);
-  } else if (i2c_dev || ser_dev) {
-    readdata(ackbuff, 6);
+    if (!spi_dev->write_then_read(&cmd, 1, ackbuff, 6)) return false;
+  } else if (i2c_dev) {
+    if (!readdata(ackbuff, 6)) return false;
+  } else if (ser_dev) {
+    // The UART ACK is the six-byte special ACK frame (LEN=0), not a normal
+    // seven-byte-minimum PN532 response frame.
+    if (ser_dev->readBytes(ackbuff, sizeof(ackbuff)) != sizeof(ackbuff))
+      return false;
+  } else {
+    return false;
   }
 
   return (0 == memcmp((char *)ackbuff, (char *)pn532ack, 6));
@@ -1737,14 +1797,15 @@ bool Adafruit_PN532::isready() {
   if (spi_dev) {
     // SPI ready check via Status Request
     uint8_t cmd = PN532_SPI_STATREAD;
-    uint8_t reply;
-    spi_dev->write_then_read(&cmd, 1, &reply, 1);
-    return reply == PN532_SPI_READY;
+    uint8_t reply = 0;
+    return spi_dev->write_then_read(&cmd, 1, &reply, 1) &&
+           (reply & PN532_SPI_READY) != 0;
   } else if (i2c_dev) {
-    // I2C ready check via reading RDY byte
-    uint8_t rdy[1];
-    i2c_dev->read(rdy, 1);
-    return rdy[0] == PN532_I2C_READY;
+    // A failed I2C transaction is not a ready indication. Initialize the
+    // byte and require the bus layer to confirm that it was actually read.
+    uint8_t rdy[1] = {PN532_I2C_BUSY};
+    return i2c_dev->read(rdy, sizeof(rdy)) &&
+           (rdy[0] & PN532_I2C_READY) != 0;
   } else if (ser_dev) {
     // Serial ready check based on non-zero read buffer
     return (ser_dev->available() != 0);
@@ -1787,44 +1848,66 @@ bool Adafruit_PN532::waitready(uint16_t timeout) {
     @param  n         Number of bytes to be read
 */
 /**************************************************************************/
-void Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
+bool Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
+  if (buff == nullptr || n == 0) return false;
+  memset(buff, 0, n);
+
+  bool ok = false;
   if (spi_dev) {
-    // SPI read
+    // SPI read. Propagate bus errors instead of parsing an old packet buffer.
     uint8_t cmd = PN532_SPI_DATAREAD;
-    spi_dev->write_then_read(&cmd, 1, buff, n);
+    ok = spi_dev->write_then_read(&cmd, 1, buff, n);
   } else if (i2c_dev) {
-    // I2C read
-    uint8_t rbuff[n + 1]; // +1 for leading RDY byte
-    i2c_dev->read(rbuff, n + 1);
-    for (uint8_t i = 0; i < n; i++) {
-      buff[i] = rbuff[i + 1];
+    // I2C reads contain one leading RDY byte which is not part of the frame.
+    // Adafruit_I2CDevice::read() can split this into Wire-sized chunks while
+    // keeping the intermediate transactions open; its bool result is vital.
+    uint8_t rbuff[PN532_PACKBUFFSIZ + 1] = {};
+    if (!i2c_dev->read(rbuff, static_cast<size_t>(n) + 1) ||
+        (rbuff[0] & PN532_I2C_READY) == 0) {
+      return false;
     }
+    memcpy(buff, rbuff + 1, n);
+    ok = true;
   } else if (ser_dev) {
-    // Serial responses are length-prefixed. Read only the actual PN532 frame
-    // instead of waiting for the entire maximum buffer on every short reply.
+    // Serial responses are length-prefixed. Require every requested byte and
+    // drain the remainder of the same frame before returning.
     if (n < 4) {
-      ser_dev->readBytes(buff, n);
-      return;
-    }
-    const size_t prefixRead = ser_dev->readBytes(buff, 4);
-    if (prefixRead != 4 || buff[0] != PN532_PREAMBLE ||
-        buff[1] != PN532_STARTCODE1 || buff[2] != PN532_STARTCODE2) {
-      return;
-    }
-    const size_t frameLength = static_cast<size_t>(buff[3]) + 7;
-    if (frameLength < 4) return;
-    const size_t copyLength = frameLength < n ? frameLength : n;
-    const size_t remaining = copyLength - 4;
-    if (remaining != 0) ser_dev->readBytes(buff + 4, remaining);
-    size_t drain = frameLength - copyLength;
-    uint8_t scratch[16];
-    while (drain != 0) {
-      const size_t chunk = drain < sizeof(scratch) ? drain : sizeof(scratch);
-      const size_t received = ser_dev->readBytes(scratch, chunk);
-      if (received == 0) break;
-      drain -= received;
+      ok = ser_dev->readBytes(buff, n) == n;
+    } else {
+      const size_t prefixRead = ser_dev->readBytes(buff, 4);
+      if (prefixRead != 4 || buff[0] != PN532_PREAMBLE ||
+          buff[1] != PN532_STARTCODE1 || buff[2] != PN532_STARTCODE2) {
+        memset(buff, 0, n);
+        return false;
+      }
+      const size_t frameLength = static_cast<size_t>(buff[3]) + 7;
+      if (frameLength < 7) {
+        memset(buff, 0, n);
+        return false;
+      }
+      const size_t copyLength = frameLength < n ? frameLength : n;
+      const size_t remaining = copyLength - 4;
+      if (remaining != 0 && ser_dev->readBytes(buff + 4, remaining) != remaining) {
+        memset(buff, 0, n);
+        return false;
+      }
+      size_t drain = frameLength - copyLength;
+      uint8_t scratch[16];
+      while (drain != 0) {
+        const size_t chunk = drain < sizeof(scratch) ? drain : sizeof(scratch);
+        const size_t received = ser_dev->readBytes(scratch, chunk);
+        if (received == 0) {
+          memset(buff, 0, n);
+          return false;
+        }
+        drain -= received;
+      }
+      ok = true;
     }
   }
+
+  if (!ok) memset(buff, 0, n);
+
 #ifdef PN532DEBUG
   PN532DEBUGPRINT.print(F("Reading: "));
   for (uint8_t i = 0; i < n; i++) {
@@ -1833,6 +1916,7 @@ void Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
   }
   PN532DEBUGPRINT.println();
 #endif
+  return ok;
 }
 
 /**************************************************************************/
@@ -1942,7 +2026,7 @@ uint8_t Adafruit_PN532::setDataTarget(uint8_t *cmd, uint8_t cmdlen) {
     @param  cmdlen    Command length in bytes
 */
 /**************************************************************************/
-void Adafruit_PN532::writecommand(uint8_t *cmd, uint8_t cmdlen) {
+bool Adafruit_PN532::writecommand(uint8_t *cmd, uint8_t cmdlen) {
   if (spi_dev) {
     // SPI command write.
     uint8_t checksum;
@@ -1991,7 +2075,7 @@ void Adafruit_PN532::writecommand(uint8_t *cmd, uint8_t cmdlen) {
     Serial.println();
 #endif
 
-    spi_dev->write(packet, 8 + cmdlen);
+    return spi_dev->write(packet, 8 + cmdlen);
   } else if (i2c_dev || ser_dev) {
     // I2C or Serial command write.
     uint8_t packet[8 + cmdlen];
@@ -2021,10 +2105,24 @@ void Adafruit_PN532::writecommand(uint8_t *cmd, uint8_t cmdlen) {
     Serial.println();
 #endif
 
+    const size_t packetLength = static_cast<size_t>(8 + cmdlen);
     if (i2c_dev) {
-      i2c_dev->write(packet, 8 + cmdlen);
-    } else {
-      ser_dev->write(packet, 8 + cmdlen);
+      // Adafruit_I2CDevice::write() is limited to Wire's 32-byte buffer on
+      // STM32. Send larger APDU frames as chunks without an intervening STOP,
+      // so PN532 receives one continuous command frame.
+      const size_t chunkLimit = i2c_dev->maxBufferSize();
+      if (chunkLimit == 0) return false;
+      size_t offset = 0;
+      while (offset < packetLength) {
+        const size_t remaining = packetLength - offset;
+        const size_t chunk = remaining < chunkLimit ? remaining : chunkLimit;
+        const bool stop = (offset + chunk) == packetLength;
+        if (!i2c_dev->write(packet + offset, chunk, stop)) return false;
+        offset += chunk;
+      }
+      return true;
     }
+    return ser_dev->write(packet, packetLength) == packetLength;
   }
+  return false;
 }

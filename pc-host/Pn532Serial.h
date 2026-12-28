@@ -165,7 +165,7 @@ public:
   return false;
  }
  bool ControlTarget(uint8_t targetNumber,uint8_t operation,uint8_t* failureCode=nullptr){
-  // Codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS, 6 LINK.
+  // Codes: 1 ARG, 2 WRITE/ACK, 3 TIME, 4 FRAME, 0x80|STATUS, 6 LINK.
   if(failureCode)*failureCode=0;
   if(!IsOpen()){
    if(failureCode)*failureCode=6;
@@ -236,7 +236,14 @@ private:
   std::vector<uint8_t>b{'P','N','3','2',2,type,static_cast<uint8_t>(seq),static_cast<uint8_t>(seq>>8),static_cast<uint8_t>(payload.size()),static_cast<uint8_t>(payload.size()>>8)};
   b.insert(b.end(),payload.begin(),payload.end());const uint16_t crc=Crc(b.data()+4,b.size()-4);
   b.push_back(static_cast<uint8_t>(crc));b.push_back(static_cast<uint8_t>(crc>>8));
-  DWORD done=0;return WriteFile(handle_,b.data(),static_cast<DWORD>(b.size()),&done,nullptr)&&done==b.size();
+  size_t sent=0;
+  while(sent<b.size()){
+   DWORD done=0;
+   if(!WriteFile(handle_,b.data()+sent,static_cast<DWORD>(b.size()-sent),&done,nullptr)||done==0)
+    return false;
+   sent+=done;
+  }
+  return true;
  }
  bool ReadFrame(Frame& out,DWORD timeout){
   static constexpr std::array<uint8_t,4> magic{'P','N','3','2'};
@@ -262,8 +269,17 @@ private:
   }
  }
  void Process(const Frame& f){
-  if(f.type==0x20){
-   targets_.clear();
+  if(f.type==0x10){
+   // DeviceInfo is emitted on firmware startup and PN532 recovery. The MCU
+   // may have reset while the COM handle remained open, so the host's cached
+   // polling state is no longer authoritative. Force the next ReaderState
+   // request to resend PollControl instead of falsely assuming polling is on.
+   if(f.payload.size()==5){
+    targets_.clear();depActive_=false;
+    polling_=false;pollingKnown_=false;pollProfile_.clear();pollDurationMs_=1000;
+   }
+  }else if(f.type==0x20){
+   targets_.clear();depActive_=false;
    if(f.payload.size()<2||f.payload[1]>2)return;
    const uint8_t inventoryVersion=f.payload[0];
    const size_t count=f.payload[1];size_t off=2;
@@ -344,7 +360,7 @@ private:
     return;
    }
    if(off!=f.payload.size())targets_.clear();
-  }else if(f.type==0x21){targets_.clear();}
+  }else if(f.type==0x21){targets_.clear();depActive_=false;}
  }
 
  HANDLE handle_=INVALID_HANDLE_VALUE;
