@@ -84,6 +84,11 @@ copying NXP chip-specific firmware-download or I2C transport code.
   without genuine ATS data is not activated.
 - NCI DATA on the ISO-DEP connection is reassembled as an APDU and forwarded unchanged
   to PN532 `InDataExchange`; the actual response is returned unchanged.
+- After PN532 publishes an inventory it pauses AutoPoll. A successful host
+  `InRelease(all)` invalidates the Windows bridge's cached PollControl state, so
+  the next active discovery iteration must resend PollControl even when the
+  profile is unchanged. Without this, the firmware remains paused after the
+  first activation/deactivation cycle and the NXP second activation never arrives.
 - Other protocols and interfaces are not advertised or selected.
 
 ## Source ownership map
