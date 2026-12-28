@@ -856,9 +856,10 @@ bool Adafruit_PN532::inJumpForDEP(uint8_t baudRate,
 */
 /**************************************************************************/
 bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t* failureCode) {
-  // Failure codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS.
+  // Failure codes: 1 ARG, 2 WRITE/ACK, 3 TIME, 4 FRAME, 0x80|STATUS.
   // USB CDC is binary-only; diagnostics travel in the PN32 response frame.
   if (failureCode) *failureCode = 0;
+  // Tg=0 is PN532-defined: deselect all initialized targets.
   if (targetNumber > 2) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x44; // InDeselect
   pn532_packetbuffer[1] = targetNumber;
@@ -919,7 +920,7 @@ bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout,
 }
 
 bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout, uint8_t* failureCode) {
-  // Failure codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS.
+  // Failure codes: 1 ARG, 2 WRITE/ACK, 3 TIME, 4 FRAME, 0x80|STATUS.
   // Tg=0 is the PN532-defined all-target release operation.
   if (failureCode) *failureCode = 0;
   if (targetNumber > 2) { if (failureCode) *failureCode = 1; return false; }
