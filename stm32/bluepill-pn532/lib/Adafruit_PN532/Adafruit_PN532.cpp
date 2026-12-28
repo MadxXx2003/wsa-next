@@ -859,7 +859,7 @@ bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t*
   // Failure codes: 1 ARG, 2 ACK, 3 TIME, 4 FRAME, 5 STATUS.
   // USB CDC is binary-only; diagnostics travel in the PN32 response frame.
   if (failureCode) *failureCode = 0;
-  if (targetNumber == 0) { if (failureCode) *failureCode = 1; return false; }
+  if (targetNumber > 2) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x44; // InDeselect
   pn532_packetbuffer[1] = targetNumber;
   uint8_t commandFailure = 0;
@@ -1798,13 +1798,13 @@ bool Adafruit_PN532::isready() {
     uint8_t cmd = PN532_SPI_STATREAD;
     uint8_t reply = 0;
     return spi_dev->write_then_read(&cmd, 1, &reply, 1) &&
-           reply == PN532_SPI_READY;
+           (reply & PN532_SPI_READY) != 0;
   } else if (i2c_dev) {
     // A failed I2C transaction is not a ready indication. Initialize the
     // byte and require the bus layer to confirm that it was actually read.
     uint8_t rdy[1] = {PN532_I2C_BUSY};
     return i2c_dev->read(rdy, sizeof(rdy)) &&
-           rdy[0] == PN532_I2C_READY;
+           (rdy[0] & PN532_I2C_READY) != 0;
   } else if (ser_dev) {
     // Serial ready check based on non-zero read buffer
     return (ser_dev->available() != 0);
@@ -1862,7 +1862,7 @@ bool Adafruit_PN532::readdata(uint8_t *buff, uint8_t n) {
     // keeping the intermediate transactions open; its bool result is vital.
     uint8_t rbuff[PN532_PACKBUFFSIZ + 1] = {};
     if (!i2c_dev->read(rbuff, static_cast<size_t>(n) + 1) ||
-        rbuff[0] != PN532_I2C_READY) {
+        (rbuff[0] & PN532_I2C_READY) == 0) {
       return false;
     }
     memcpy(buff, rbuff + 1, n);
@@ -2104,10 +2104,24 @@ bool Adafruit_PN532::writecommand(uint8_t *cmd, uint8_t cmdlen) {
     Serial.println();
 #endif
 
+    const size_t packetLength = static_cast<size_t>(8 + cmdlen);
     if (i2c_dev) {
-      return i2c_dev->write(packet, 8 + cmdlen);
+      // Adafruit_I2CDevice::write() is limited to Wire's 32-byte buffer on
+      // STM32. Send larger APDU frames as chunks without an intervening STOP,
+      // so PN532 receives one continuous command frame.
+      const size_t chunkLimit = i2c_dev->maxBufferSize();
+      if (chunkLimit == 0) return false;
+      size_t offset = 0;
+      while (offset < packetLength) {
+        const size_t remaining = packetLength - offset;
+        const size_t chunk = remaining < chunkLimit ? remaining : chunkLimit;
+        const bool stop = (offset + chunk) == packetLength;
+        if (!i2c_dev->write(packet + offset, chunk, stop)) return false;
+        offset += chunk;
+      }
+      return true;
     }
-    return ser_dev->write(packet, 8 + cmdlen) == static_cast<size_t>(8 + cmdlen);
+    return ser_dev->write(packet, packetLength) == packetLength;
   }
   return false;
 }
