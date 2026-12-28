@@ -112,8 +112,9 @@ void Handle(const Pn532Wire::Frame&f){
   for(uint8_t i=0;i<count;++i){
    const uint8_t type=f.payload[4+2*i],frequency=f.payload[5+2*i];
    const bool known=type==0x00||type==0x01||type==0x02||type==0x03||
-                    type==0x04||type==0x23||type==0x40||type==0x41||
-                    type==0x42||type==0x80||type==0x81||type==0x82;
+                    type==0x04||type==0x20||type==0x23||type==0x40||
+                    type==0x41||type==0x42||type==0x80||type==0x81||
+                    type==0x82;
    if(!known||frequency<1||frequency>10){valid=false;break;}
    for(uint8_t j=0;j<i;++j)if(nextTypes[j]==type)valid=false;
    nextTypes[i]=type;nextFrequencies[i]=frequency;
