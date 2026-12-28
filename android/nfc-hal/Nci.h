@@ -88,7 +88,9 @@ inline constexpr std::uint8_t kDiscoverNtfLastAbort = 0x01;
 inline constexpr std::uint8_t kDiscoverNtfMore = 0x02;
 inline constexpr std::uint8_t kMaxControlPayload = 0xFF;
 inline constexpr std::uint8_t kMaxDataPacketPayload = 0xF0;
-inline constexpr std::size_t kMaxReassembledApdu = 65535;
+// Keep the NCI reassembly ceiling identical to HIDL maxIsoDepTransceiveLength
+// and the PN532 bridge/firmware InDataExchange limit.
+inline constexpr std::size_t kMaxReassembledApdu = 62;
 
 struct RfProtocolMapping {
     std::uint8_t protocol = 0;
