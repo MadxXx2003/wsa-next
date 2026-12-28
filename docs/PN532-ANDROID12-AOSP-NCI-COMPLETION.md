@@ -85,6 +85,13 @@ copying NXP chip-specific firmware-download or I2C transport code.
   without genuine ATS data is not activated.
 - NCI DATA on the ISO-DEP connection is reassembled as an APDU and forwarded unchanged
   to PN532 `InDataExchange`; the actual response is returned unchanged.
+- The maximum complete ISO-DEP APDU is 62 bytes. This is the same limit reported by
+  HIDL `maxIsoDepTransceiveLength` and enforced by the Windows bridge and Blue Pill
+  firmware. The NCI reassembler rejects oversized fragmented APDUs before they reach
+  the RF worker.
+- Android's filtered `NFCSNOOP_LOG_SUMMARY` stores only the three-byte NCI DATA header,
+  not the DATA payload. Use the unfiltered/full snoop mode to inspect APDU bytes; use
+  HAL HIDL-write and bridge APDU logs to trace payload lengths without logging secrets.
 - After PN532 publishes an inventory it pauses AutoPoll. A successful host
   `InRelease(all)` invalidates the Windows bridge's cached PollControl state, so
   the next active discovery iteration must resend PollControl even when the
