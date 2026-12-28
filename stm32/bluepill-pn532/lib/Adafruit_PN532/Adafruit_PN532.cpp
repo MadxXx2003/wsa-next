@@ -366,7 +366,8 @@ uint32_t Adafruit_PN532::getFirmwareVersion(void) {
 /**************************************************************************/
 // default timeout of one second
 bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
-                                         uint16_t timeout) {
+                                         uint16_t timeout, uint8_t *failureCode) {
+  if (failureCode) *failureCode = 0;
 
   // I2C works without using IRQ pin by polling for RDY byte
   // seems to work best with some delays between transactions
@@ -376,6 +377,7 @@ bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
 
   // Do not wait for an ACK after a failed or partial host-to-PN532 write.
   if (!writecommand(cmd, cmdlen)) {
+    if (failureCode) *failureCode = 2;
     return false;
   }
 
@@ -384,6 +386,7 @@ bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
 
   // Wait for chip to say its ready!
   if (!waitready(timeout)) {
+    if (failureCode) *failureCode = 3;
     return false;
   }
 
@@ -395,6 +398,7 @@ bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
 
   // read acknowledgement
   if (!readack()) {
+    if (failureCode) *failureCode = 2;
 #ifdef PN532DEBUG
     PN532DEBUGPRINT.println(F("No ACK frame received!"));
 #endif
@@ -406,10 +410,11 @@ bool Adafruit_PN532::sendCommandCheckAck(uint8_t *cmd, uint8_t cmdlen,
 
   // Wait for chip to say its ready!
   if (!waitready(timeout)) {
+    if (failureCode) *failureCode = 3;
     return false;
   }
 
-  return true; // ack'd command
+  return true; // ACK and response-ready state observed
 }
 
 /**************************************************************************/
@@ -859,8 +864,9 @@ bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t*
   if (targetNumber == 0) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x44; // InDeselect
   pn532_packetbuffer[1] = targetNumber;
-  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout)) {
-    if (failureCode) *failureCode = 2;
+  uint8_t commandFailure = 0;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout, &commandFailure)) {
+    if (failureCode) *failureCode = commandFailure ? commandFailure : 2;
     return false;
   }
   if (!readdata(pn532_packetbuffer, 10)) {
@@ -887,14 +893,31 @@ bool Adafruit_PN532::inDeselect(uint8_t targetNumber, uint16_t timeout, uint8_t*
              PN532 performs the technology-specific wakeup/activation sequence.
 */
 /**************************************************************************/
-bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout) {
-  if (targetNumber == 0) return false;
+bool Adafruit_PN532::inSelect(uint8_t targetNumber, uint16_t timeout,
+                                uint8_t *failureCode) {
+  if (failureCode) *failureCode = 0;
+  if (targetNumber == 0) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x54; // InSelect
   pn532_packetbuffer[1] = targetNumber;
-  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout)) return false;
-  if (!readdata(pn532_packetbuffer, 10)) return false;
+  uint8_t commandFailure = 0;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout, &commandFailure)) {
+    if (failureCode) *failureCode = commandFailure ? commandFailure : 2;
+    return false;
+  }
+  if (!readdata(pn532_packetbuffer, 10)) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
   uint8_t status = 0;
-  return ValidateSimpleCommandResponse(0x55, status) && status == 0;
+  if (!ValidateSimpleCommandResponse(0x55, status)) {
+    if (failureCode) *failureCode = 4;
+    return false;
+  }
+  if (status != 0) {
+    if (failureCode) *failureCode = static_cast<uint8_t>(0x80u | (status & 0x7Fu));
+    return false;
+  }
+  return true;
 }
 
 bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout, uint8_t* failureCode) {
@@ -904,11 +927,11 @@ bool Adafruit_PN532::inRelease(uint8_t targetNumber, uint16_t timeout, uint8_t* 
   if (targetNumber > 2) { if (failureCode) *failureCode = 1; return false; }
   pn532_packetbuffer[0] = 0x52; // InRelease
   pn532_packetbuffer[1] = targetNumber;
-  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout)) {
-    if (failureCode) *failureCode = 2;
+  uint8_t commandFailure = 0;
+  if (!sendCommandCheckAck(pn532_packetbuffer, 2, timeout, &commandFailure)) {
+    if (failureCode) *failureCode = commandFailure ? commandFailure : 2;
     return false;
   }
-  if (!waitready(timeout)) { if (failureCode) *failureCode = 3; return false; }
   if (!readdata(pn532_packetbuffer, 10)) {
     if (failureCode) *failureCode = 4;
     return false;
