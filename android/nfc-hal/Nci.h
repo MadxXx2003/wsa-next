@@ -204,6 +204,10 @@ inline std::vector<std::pair<std::uint8_t, std::uint8_t>> BuildPn532PollProfile(
     for (const auto& config : configurations) {
         switch (config.technologyMode) {
         case kRfTechModePollA:
+            // Try explicit ISO14443-4A first so PN532 performs RATS and
+            // returns a genuine ATS for NCI ISO-DEP activation. If the target
+            // is not ISO-DEP, continue with generic Type-A and Jewel polling.
+            append(0x20, config.frequency); // ISO14443-4A; includes RATS/ATS.
             append(0x00, config.frequency); // Generic passive 106 kbps A.
             append(0x04, config.frequency); // Innovision Jewel / Type 1.
             break;
