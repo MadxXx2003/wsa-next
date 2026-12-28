@@ -90,13 +90,23 @@ bool Send(Print& serial, Type type, uint16_t sequence,
     for (uint16_t i = 0; i < length; ++i) crcInput[6 + i] = payload[i];
     const uint16_t crc = Crc16(crcInput, 6 + length);
 
-    serial.write(header, sizeof(header));
-    if (length) serial.write(payload, length);
+    // Print::write may accept fewer bytes than requested. Do not report a
+    // complete PN32 frame unless every header, payload and CRC byte was queued.
+    const auto writeAll = [&serial](const uint8_t* bytes, size_t count) {
+        size_t written = 0;
+        while (written < count) {
+            const size_t chunk = serial.write(bytes + written, count - written);
+            if (chunk == 0) return false;
+            written += chunk;
+        }
+        return true;
+    };
+    if (!writeAll(header, sizeof(header))) return false;
+    if (length && !writeAll(payload, length)) return false;
     const uint8_t crcBytes[2] = {
         static_cast<uint8_t>(crc), static_cast<uint8_t>(crc >> 8)
     };
-    serial.write(crcBytes, sizeof(crcBytes));
-    return true;
+    return writeAll(crcBytes, sizeof(crcBytes));
 }
 
 bool Receive(Stream& serial, Frame& frame) {
