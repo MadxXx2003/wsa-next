@@ -209,6 +209,11 @@ void NciDynamicDiscoveryBatch() {
     CHECK(pn532Profile.size() == 2);
     CHECK(pn532Profile[0].first == 0x20);
     CHECK(pn532Profile[1].first == 0x10);
+    const std::array<RfDiscoveryConfiguration, 1> onlyPollA{{
+        {kRfTechModePollA, 1}
+    }};
+    const auto pollAWithoutFelicaRate = BuildPn532PollProfile(onlyPollA, 0x00);
+    CHECK(pollAWithoutFelicaRate.size() == 2);
 
     const std::vector<std::uint8_t> mapPayload{
         0x02, kProtocolIsoDep, 0x03, kRfInterfaceIsoDep,
