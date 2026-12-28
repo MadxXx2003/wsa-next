@@ -1592,7 +1592,7 @@ android::hardware::Return<void> PcscNfc::getConfig(getConfig_cb callback) {
     config.nfaProprietaryCfg.discoveryPollBPrime = kUnsupported;
     config.nfaProprietaryCfg.discoveryListenBPrime = kUnsupported;
     config.nfaPollBailOutMode = true;
-    config.maxIsoDepTransceiveLength = 62;
+    config.maxIsoDepTransceiveLength = WN::Nfc::Nci::kMaxIsoDepTransceiveLength;
     config.presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
     if (callback) {
         callback(config);
@@ -1622,7 +1622,7 @@ android::hardware::Return<void> PcscNfc::getConfig_1_2(getConfig_1_2_cb callback
     config.v1_1.nfaProprietaryCfg.discoveryPollBPrime = 0xFF;
     config.v1_1.nfaProprietaryCfg.discoveryListenBPrime = 0xFF;
     config.v1_1.nfaPollBailOutMode = true;
-    config.v1_1.maxIsoDepTransceiveLength = 62;
+    config.v1_1.maxIsoDepTransceiveLength = WN::Nfc::Nci::kMaxIsoDepTransceiveLength;
     config.v1_1.presenceCheckAlgorithm = PresenceCheckAlgorithm::I_BLOCK;
     // No UICC/eSE routes are advertised; the default HIDL vectors stay empty.
     // HIDL 1.2 represents these routes as byte vectors, not scalar route IDs.
