@@ -139,12 +139,22 @@ backend_errors = re.findall(
     log,
     re.M,
 )
+rust_backend_errors = re.findall(
+    r'^error: (.+?/Android\.bp):(\d+):\d+: module "([^"]+)": backend\.rust\.enabled: '
+    r'Rust backend not enabled in the imported AIDL interface "([^"]+)"',
+    log,
+    re.M,
+)
 diagnostics.extend((rel, line, owner + "-java", "disabled imported AIDL Java backend")
                    for rel, line, owner, imported in backend_errors)
+diagnostics.extend((rel, line, owner + "-rust", "disabled imported AIDL Rust backend")
+                   for rel, line, owner, imported in rust_backend_errors)
 dependent_backend_candidates = {(rel, int(line)) for rel, line, owner, imported in backend_errors}
+dependent_rust_backend_candidates = {(rel, int(line)) for rel, line, owner, imported in rust_backend_errors}
 print(
-    f"Soong diagnostic classifier: found {len(diagnostics) - len(backend_errors)} undefined-module errors "
-    f"and {len(backend_errors)} dependent-AIDL Java-backend errors.",
+    f"Soong diagnostic classifier: found {len(diagnostics) - len(backend_errors) - len(rust_backend_errors)} undefined-module errors, "
+    f"{len(backend_errors)} dependent-AIDL Java-backend errors, and "
+    f"{len(rust_backend_errors)} dependent-AIDL Rust-backend errors.",
     flush=True,
 )
 if not diagnostics:
@@ -232,6 +242,11 @@ explicit_non_target = {
     ("build/soong/bloaty/Android.bp", "bloaty_merger"),
     ("build/make/tools/releasetools/Android.bp", "ota_metadata_proto"),
     ("build/soong/linkerconfig/proto/Android.bp", "linker_config_proto"),
+    ("system/bt/gd/rust/common/Android.bp", "libbt_common"),
+    ("system/bt/gd/rust/gddi/Android.bp", "libgddi_macros"),
+    ("system/bt/gd/rust/hci/Android.bp", "libbt_hci_custom_types"),
+    ("build/make/tools/releasetools/Android.bp", "releasetools_ota_from_target_files"),
+    ("build/make/tools/releasetools/Android.bp", "releasetools_apex_utils"),
     ("system/sepolicy/tools/Android.bp", "sepolicy-check"),
     ("system/sepolicy/tools/Android.bp", "checkseapp"),
     ("system/sepolicy/tools/Android.bp", "version_policy"),
@@ -320,12 +335,15 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         path.write_text(source, encoding="utf-8")
         changed += 1
         print(f"Disabled HIDL Java generators for {module_name} at {rel}:{line_no}; native interface retained.", flush=True)
-    elif module_type == "aidl_interface" and all(x.endswith("-rust") for x in owners):
+    elif module_type == "aidl_interface" and (
+        all(x.endswith("-rust") for x in owners)
+        or (rel, line_no) in dependent_rust_backend_candidates
+    ):
         # Rust AIDL output is not consumed by the NFC native library. Disable
         # only this backend when its independent Rust toolchain dependencies
         # are outside the minimal source closure; keep cpp/ndk intact.
         expected = re.escape(module_name) + r"(?:-V[0-9]+)?-rust"
-        if not all(re.fullmatch(expected, x) for x in owners):
+        if (rel, line_no) not in dependent_rust_backend_candidates and not all(re.fullmatch(expected, x) for x in owners):
             raise SystemExit(f"AIDL Rust owner does not match {module_name}: {sorted(owners)}")
         backend_match = re.search(r'\bbackend\s*:\s*\{', block)
         if not backend_match:
