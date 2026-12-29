@@ -55,9 +55,8 @@ jobs:
           path: |
             ${{ env.ANDROID_TOP }}/.repo/project-objects
             ${{ env.ANDROID_TOP }}/.repo/projects
-            ${{ env.ANDROID_TOP }}/.repo/manifests
             ${{ env.ANDROID_TOP }}/.repo/repo
-          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v1
+          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v2
 
       - name: Install repo launcher
         shell: bash
@@ -73,6 +72,9 @@ jobs:
         run: |
           set -euxo pipefail
           cd "$ANDROID_TOP"
+          # The cache contains Git project objects, not a reusable manifest worktree.
+          # Start the manifest checkout clean to avoid branch-switch conflicts.
+          rm -rf .repo/manifests
           repo init -u https://github.com/LineageOS/android.git -b lineage-19.1 --partial-clone --clone-filter=blob:none --no-clone-bundle
           git -C .repo/manifests fetch --no-tags origin "$LINEAGE_MANIFEST_COMMIT"
           git -C .repo/manifests checkout --detach "$LINEAGE_MANIFEST_COMMIT"
@@ -173,9 +175,8 @@ jobs:
           path: |
             ${{ env.ANDROID_TOP }}/.repo/project-objects
             ${{ env.ANDROID_TOP }}/.repo/projects
-            ${{ env.ANDROID_TOP }}/.repo/manifests
             ${{ env.ANDROID_TOP }}/.repo/repo
-          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v1
+          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v2
 
       - name: Install isolated NFC product and pin NFC source
         shell: bash
