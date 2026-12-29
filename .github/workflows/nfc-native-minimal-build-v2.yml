@@ -226,6 +226,21 @@ jobs:
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
           print("Disabled unrelated libBionicLoaderTests module.")
           PY
+          # lshal_test is a test-only module unrelated to libnfc-nci. It pulls
+          # libvintf_static_user_defaults from the broader VINTF test closure,
+          # which is intentionally outside this minimal source sync. Keep the
+          # lshal production library/binary declarations untouched.
+          python3 - "$ANDROID_TOP/frameworks/native/cmds/lshal/Android.bp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old = 'cc_test {' + chr(10) + '    name: "lshal_test",'
+          new = old + chr(10) + '    enabled: false,'
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one lshal_test cc_test module; refusing an ambiguous patch")
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print("Disabled unrelated lshal_test module.")
+          PY
           # The StatsD bootclasspath fragment and its SDK packaging module
           # are separate Soong modules; disabling the APEX and service alone
           # still leaves the fragment validating framework-statsd's dex jar.
