@@ -108,6 +108,7 @@ jobs:
             external/starlark-go
             external/protobuf
             external/e2fsprogs
+            external/fmtlib
             external/jsoncpp
             external/googletest
             external/zlib
