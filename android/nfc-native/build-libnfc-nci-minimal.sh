@@ -313,6 +313,8 @@ explicit_non_target = {
     ("system/bt/gd/rust/facade/Android.bp", "libbt_facade_helpers"),
     # Bluetooth Rust HAL facade is outside the isolated NFC product graph.
     ("system/bt/gd/rust/hal/Android.bp", "libbt_hal"),
+    # Bluetooth GD HCI Rust library is outside the isolated NFC product graph.
+    ("system/bt/gd/rust/hci/Android.bp", "libbt_hci"),
     ("system/bt/gd/Android.bp", "libbt_packets"),
     ("system/bt/gd/rust/gddi/Android.bp", "libgddi"),
     ("system/bt/gd/Android.bp", "bluetooth_packets_python3"),
