@@ -74,6 +74,9 @@ java_defaults {
     test: {
         enabled: false,
     },
+    // framework-statsd is parsed globally but is not built by the NFC target.
+    // Its source tree has no released public API tracking filegroups.
+    unsafe_ignore_missing_latest_api: true,
 }
 
 cc_defaults {
