@@ -19,9 +19,6 @@ jobs:
     env:
       LINEAGE_MANIFEST_COMMIT: 2edb0c1023cd6bd69ea13c4887c91d91a314c684
       NFC_SOURCE_REV: 4514f6081f3a7ffabfacd83c0330ddbc774a77d5
-      DISK_IMAGE: ${{ runner.temp }}/android-src-14g.img
-      ANDROID_TOP: ${{ runner.temp }}/android-src
-      NFC_NATIVE_OUT: ${{ runner.temp }}/android-src/nfc-artifacts
       NFC_BUILD_JOBS: '2'
 
     steps:
@@ -33,6 +30,12 @@ jobs:
         run: |
           set -euxo pipefail
           df -hT
+          DISK_IMAGE="$RUNNER_TEMP/android-src-14g.img"
+          ANDROID_TOP="$RUNNER_TEMP/android-src"
+          NFC_NATIVE_OUT="$ANDROID_TOP/nfc-artifacts"
+          echo "DISK_IMAGE=$DISK_IMAGE" >> "$GITHUB_ENV"
+          echo "ANDROID_TOP=$ANDROID_TOP" >> "$GITHUB_ENV"
+          echo "NFC_NATIVE_OUT=$NFC_NATIVE_OUT" >> "$GITHUB_ENV"
           truncate -s 14G "$DISK_IMAGE"
           mkfs.ext4 -F -m 0 "$DISK_IMAGE"
           mkdir -p "$ANDROID_TOP"
