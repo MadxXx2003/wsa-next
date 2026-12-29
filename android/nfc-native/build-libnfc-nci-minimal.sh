@@ -102,9 +102,9 @@ echo "== Soong graph preflight with narrow unrelated-module pruning =="
   set -o pipefail
   : > "$ARTIFACT_DIR/soong-graph-preflight.log"
   graph_ok=0
-  for pass in $(seq 1 20); do
+  for pass in $(seq 1 40); do
     pass_log="$ARTIFACT_DIR/soong-graph-preflight-pass-$pass.log"
-    echo "== Soong graph pass $pass/20 =="
+    echo "== Soong graph pass $pass/40 =="
     # Avoid a tee pipeline here: capture m's exit status directly so a
     # failed Soong graph always reaches the diagnostic classifier below.
     set +e
@@ -233,7 +233,6 @@ explicit_non_target = {
     ("packages/modules/StatsD/statsd/tools/localtools/Android.bp", "statsd_testdrive"),
     ("system/logging/rust/Android.bp", "liblogger"),
     ("external/protobuf/Android.bp", "libprotobuf-python"),
-    ("build/soong/linkerconfig/proto/Android.bp", "linker_config_proto"),
     ("external/protobuf/Android.bp", "libcore_private.stubs"),
     ("external/libchrome/Android.bp", "android.mojo"),
     ("build/soong/scripts/hiddenapi/Android.bp", "verify_overlaps"),
@@ -478,7 +477,7 @@ PY
     fi
   done
   if [[ "$graph_ok" != 1 ]]; then
-    echo "Soong graph did not complete after 20 narrow pruning passes." >&2
+    echo "Soong graph did not complete after 40 narrow pruning passes." >&2
     exit 1
   fi
 )
