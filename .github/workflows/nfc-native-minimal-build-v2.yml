@@ -110,6 +110,7 @@ jobs:
             system/media
             system/nfc
             system/tools/hidl
+            system/tools/xsdc
             system/tools/aidl
             vendor/lineage
           )
