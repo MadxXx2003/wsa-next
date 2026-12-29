@@ -85,7 +85,10 @@ jobs:
             external/libcxxabi
             external/golang-protobuf
             external/protobuf
+            external/selinux
+            external/libxml2
             external/zlib
+            frameworks/native
             frameworks/proto_logging
             hardware/interfaces
             hardware/libhardware
@@ -100,10 +103,14 @@ jobs:
             system/libfmq
             system/libhidl
             system/libhwbinder
+            system/libvintf
+            system/libziparchive
+            system/libprocinfo
             system/logging
             system/media
             system/nfc
             system/tools/hidl
+            system/tools/aidl
           )
           python3 - "$RUNNER_TEMP/manifest-pinned.xml" "$RUNNER_TEMP/manifest-project-paths.txt" "${projects[@]}" <<'PY'
           import sys
