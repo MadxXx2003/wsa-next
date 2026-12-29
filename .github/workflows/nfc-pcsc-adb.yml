@@ -12,6 +12,14 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  nfa-patch-compat:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout LineageOS 19.1 NFC source
+        run: git clone --depth=1 --branch lineage-19.1 https://github.com/LineageOS/android_system_nfc.git /tmp/system-nfc
+      - name: Validate WSA-Next NFA patches apply cleanly
+        run: bash android/nfc-native/check-patches.sh /tmp/system-nfc
   windows-host:
     runs-on: windows-2025
     steps:
