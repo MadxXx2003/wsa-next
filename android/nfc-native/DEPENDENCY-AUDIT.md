@@ -102,7 +102,7 @@ Rather than syncing the large unrelated VTS test projects or the NeuralNetworks 
 - vts_proto_fuzzer_default
 - neuralnetworks_utils_defaults
 
-These are graph-only placeholders for modules not built by m libnfc-nci. The pinned manifest also contains external/skia, whose real Android.bp defines skia_deps; that default is referenced by frameworks/native/libs/renderengine/tests/librenderengine_test, not by libnfc-nci. An empty skia_deps cc_defaults is therefore added for graph generation rather than syncing the large Skia source tree. These placeholders must be replaced by real provider projects if the build target ever expands to include those modules, or if the resolved libnfc-nci dependency graph references them.
+These are graph-only placeholders for modules not built by m libnfc-nci. The pinned manifest also contains external/skia, whose real Android.bp defines skia_deps; that default is referenced by frameworks/native/libs/renderengine/tests/librenderengine_test, not by libnfc-nci. An empty skia_deps cc_defaults is therefore added for graph generation rather than syncing the large Skia source tree. These placeholders must be replaced by real provider projects if the build target ever expands to include those modules, or if the resolved libnfc-nci dependency graph references them. The pinned `system/apex/apexd/Android.bp` defines `libapexd-deps`; the missing reference is from `otapreopt_chroot` in `frameworks/native/cmds/installd/Android.bp`, not from `libnfc-nci`. An empty `libapexd-deps` default is therefore used for graph generation instead of syncing the unrelated APEX implementation and its dependency tree.
 
 ## Minimal product experiment
 
