@@ -322,35 +322,35 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         expected = re.escape(module_name) + r"(?:-V[0-9]+)?-rust"
         if not all(re.fullmatch(expected, x) for x in owners):
             raise SystemExit(f"AIDL Rust owner does not match {module_name}: {sorted(owners)}")
-        backend_match = re.search(r'\\bbackend\\s*:\\s*\\{', block)
+        backend_match = re.search(r'\bbackend\s*:\s*\{', block)
         if not backend_match:
             close = block.rfind("}")
             if close < 0:
                 raise SystemExit(f"Cannot locate end of AIDL interface {module_name}")
             replacement_block = (
                 block[:close]
-                + '    backend: {\\n        rust: { enabled: false, },\\n    },\\n'
+                + '    backend: {\n        rust: { enabled: false, },\n    },\n'
                 + block[close:]
             )
         else:
             backend_open = backend_match.end() - 1
             backend_end = matching_brace(block, backend_open)
             backend = block[backend_open:backend_end]
-            rust_match = re.search(r'\\brust\\s*:\\s*\\{', backend)
+            rust_match = re.search(r'\brust\s*:\s*\{', backend)
             if not rust_match:
-                backend_replacement = backend[:1] + '\\n        rust: { enabled: false, },' + backend[1:]
+                backend_replacement = backend[:1] + '\n        rust: { enabled: false, },' + backend[1:]
             else:
                 rust_open = backend_open + rust_match.end() - 1
                 rust_end = matching_brace(block, rust_open)
                 rust_block = block[rust_open:rust_end]
-                enabled_match = re.search(r'\\benabled\\s*:\\s*(true|false)\\b', rust_block)
+                enabled_match = re.search(r'\benabled\s*:\s*(true|false)\b', rust_block)
                 if enabled_match and enabled_match.group(1) == "false":
                     backend_replacement = backend
                 elif enabled_match:
                     rust_replacement = rust_block[:enabled_match.start(1)] + "false" + rust_block[enabled_match.end(1):]
                     backend_replacement = backend[:rust_open - backend_open] + rust_replacement + backend[rust_end - backend_open:]
                 else:
-                    rust_replacement = rust_block[:1] + '\\n            enabled: false,' + rust_block[1:]
+                    rust_replacement = rust_block[:1] + '\n            enabled: false,' + rust_block[1:]
                     backend_replacement = backend[:rust_open - backend_open] + rust_replacement + backend[rust_end - backend_open:]
             replacement_block = block[:backend_open] + backend_replacement + block[backend_end:]
         source = source[:start] + replacement_block + source[end:]
