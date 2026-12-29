@@ -74,11 +74,12 @@ Target runtime and library dependencies:
 - hardware/libhardware
 - hardware/interfaces
 - external/libevent
+- external/modp_b64
 - system/libhwbinder
 - system/media
 - frameworks/proto_logging
 - packages/modules/StatsD
-- packages/modules/Bluetooth
+- system/bt
 - system/tools/hidl
 
 The initial list intentionally includes projects required by declared header modules and generated code, not just shared_libs on libnfc-nci.
