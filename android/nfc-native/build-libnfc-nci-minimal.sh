@@ -70,7 +70,9 @@ LINEAGE_ENVSETUP_MODIFIED=1
 printf '%s\n' '# Deliberately empty for the isolated WSA-Next NFC product.' > "$LINEAGE_ENVSETUP"
 
 echo "== Record exact source and patch provenance =="
-(cd "$ANDROID_TOP" && repo manifest -r -o "$ARTIFACT_DIR/platform-manifest.xml")
+(cd "$ANDROID_TOP" && repo manifest -o "$ARTIFACT_DIR/platform-manifest.xml")
+# Record commits only for projects actually synced into this partial checkout.
+(cd "$ANDROID_TOP" && repo forall -c 'printf "%s %s\\n" "$REPO_PATH" "$(git rev-parse HEAD)"') | sort > "$ARTIFACT_DIR/synced-project-commits.txt"
 printf '%s\n' "$NFC_SOURCE_REV" > "$ARTIFACT_DIR/system-nfc-commit.txt"
 sha256sum "$ROOT/android/nfc-native/patches/"*.patch > "$ARTIFACT_DIR/patches.sha256"
 
