@@ -14,7 +14,7 @@ Target ROM baseline (read from the actual SM-T585):
 
 ## Upstream source baseline
 
-The ROM's device manifest is based on LineageOS 19.1. The XDA-linked manifest repository is:
+The ROM's device manifest is based on LineageOS 19.1. The supplied LineageOS platform manifest snapshot is commit `2edb0c1023cd6bd69ea13c4887c91d91a314c684`. The XDA-linked device manifest repository is:
 
 - https://github.com/SeifHossam17/gtaxl-manifests/tree/lineage-19.1
 - Its README initializes `LineageOS/android` at `lineage-19.1` and uses the gtaxl local manifest.
@@ -45,7 +45,7 @@ libm.so
 libdl.so
 ```
 
-The fetched LineageOS 19.1 source snapshot currently used for patch targeting has these content blob IDs (blob IDs identify the observed files, not the repository commit):\n\n- `system/nfc/src/Android.bp`: `f691c4a29c6f6db5ce635162a3bd4c860e3fe1f2`.\n- `system/nfc/src/nfa/dm/nfa_dm_discover.cc`: `09254343f6b089ea4b22159a6728071ed08ef738`.\n- `system/nfc/utils/Android.bp`: `d8a5e9d1faed193b86c8c6d7603d7a565b615274`.\n- LineageOS manifest `default.xml` on `lineage-19.1`: `9478a8f3ed44caa4dd3ea6a6a0df82c2520301c8`.\n- gtaxl local `roomservice.xml`: `21e6aada80e701385713b8f47e0557db66f43197`.\n\nThe LineageOS 19.1 `src/Android.bp` for `libnfc-nci` declares the platform dependencies, the three NFC HIDL interfaces, and static `libnfcutils`. It compiles NFA, NCI, adaptation, GKI, LLCP, NDEF and tag sources. The `utils/Android.bp` defines `libnfcutils` from `utils/config.cc` and `utils/ringbuffer.cc`, and that static library itself links `libbase`. The manifest includes the required platform projects such as `build/make`, `build/soong`, `build/blueprint`, `bionic`, `external/libchrome`, `hardware/interfaces`, `system/core`, `system/libbase`, `system/libhidl` and `system/nfc`.
+The native NFC source is pinned to `LineageOS/android_system_nfc` commit `4514f6081f3a7ffabfacd83c0330ddbc774a77d5`, the latest `lineage-19.1` commit returned at or before the installed ROM timestamp. The following content blob IDs identify files at that commit (blob IDs are not repository commit IDs):\n\n- `system/nfc/src/Android.bp`: `f691c4a29c6f6db5ce635162a3bd4c860e3fe1f2`.\n- `system/nfc/src/nfa/dm/nfa_dm_discover.cc`: `09254343f6b089ea4b22159a6728071ed08ef738`.\n- `system/nfc/utils/Android.bp`: `d8a5e9d1faed193b86c8c6d7603d7a565b615274`.\n- LineageOS manifest `default.xml` on `lineage-19.1`: `9478a8f3ed44caa4dd3ea6a6a0df82c2520301c8`.\n- gtaxl local `roomservice.xml`: `21e6aada80e701385713b8f47e0557db66f43197`.\n\nThe LineageOS 19.1 `src/Android.bp` for `libnfc-nci` declares the platform dependencies, the three NFC HIDL interfaces, and static `libnfcutils`. It compiles NFA, NCI, adaptation, GKI, LLCP, NDEF and tag sources. The `utils/Android.bp` defines `libnfcutils` from `utils/config.cc` and `utils/ringbuffer.cc`, and that static library itself links `libbase`. The manifest includes the required platform projects such as `build/make`, `build/soong`, `build/blueprint`, `bionic`, `external/libchrome`, `hardware/interfaces`, `system/core`, `system/libbase`, `system/libhidl` and `system/nfc`.
 
 We must not link the native library using the current HAL-only NDK/VNDK script. That script deliberately builds a standalone HIDL service and is not a valid platform build environment for `libnfc-nci`. The NFA library must be built with the matching Android/LineageOS Soong graph so generated stats, HIDL headers, libc++, Bionic, libchrome, libbase, libhardware, libutils, libhidlbase and NFC utility sources agree. The dependencies are obtained/built from the source tree; do not download arbitrary runtime .so files from the tablet and use them as link inputs.
 
@@ -82,11 +82,11 @@ This is a candidate compatibility patch, not yet validated against the target bi
 
 The first complete Soong build path is now implemented:
 
-- `android/tools/build-nfc-native.sh` pins `system/nfc` to commit `a5f4581c985d16d4467b51b06269001a3db4742b`, builds the pristine `libnfc-nci`, applies the reviewed patch set, then builds the patched library.
+- `android/tools/build-nfc-native.sh` pins `system/nfc` to commit `4514f6081f3a7ffabfacd83c0330ddbc774a77d5`, builds the pristine `libnfc-nci`, applies the reviewed patch set, then builds the patched library.
 - It records the resolved `repo manifest -r`, source SHA, patch checksums, binary SHA-256, ELF headers, dynamic dependencies, notes and dynamic symbol tables.
 - `android/nfc-native/BUILD.md` documents provisioning and running the full LineageOS source tree.
 - `.github/workflows/nfc-native-build.yml` provides a manual workflow for a persistent self-hosted Linux x86-64 runner labelled `android-source-builder`. It deliberately does not try to sync/build the complete Android platform on a standard hosted runner.
 
-The NFC source SHA is a pinned later LineageOS 19.1 baseline, not the unrecovered 2023 ROM source SHA. The full Soong build has not yet been executed: it requires the complete platform checkout and the labelled self-hosted runner. Do not describe the native library as built until that workflow produces both binaries and ELF reports.
+The NFC source SHA is pinned to the latest `lineage-19.1` commit at or before the ROM timestamp. It is a timestamp-derived candidate, not proof of the exact commit used by the original ROM build. The full Soong build has not yet been executed: it requires the complete platform checkout and the labelled self-hosted runner. Do not describe the native library as built until that workflow produces both binaries and ELF reports.
 
 The NFA patch-application CI gate is green: workflow run `52453440822` completed successfully for the corrected patch.
