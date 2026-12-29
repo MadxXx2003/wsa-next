@@ -116,8 +116,10 @@ jobs:
             # frameworks/native/headers exports media_plugin_headers, whose
             # stagefright header providers live in frameworks/av.
             frameworks/av
-            # frameworks/av's media APEX references updatable-media, declared in frameworks/base/apex/media/framework.
-            frameworks/base
+            # Do not sync frameworks/base: it is a very large project and
+            # was consuming almost the entire 14 GiB filesystem. The only
+            # frameworks/av reference into it is unrelated media APEX
+            # bootclasspath packaging, removed narrowly below.
             frameworks/hardware/interfaces
             frameworks/proto_logging
             libnativehelper
@@ -493,6 +495,73 @@ jobs:
           source = remove_module(source, "module_exports", "runtime-module-host-exports")
           path.write_text(source, encoding="utf-8")
           print("Removed unrelated runtime-module-host-exports SDK module.")
+          PY
+          # frameworks/av exports media headers needed by frameworks/native,
+          # but its Android media APEX packaging graph is unrelated to NFC.
+          # That APEX's bootclasspath fragment consumes updatable-media from
+          # the very large frameworks/base checkout. Remove only the four
+          # media-APEX packaging declarations; retain all media native/header
+          # providers and the independent swcodec declarations.
+          python3 - "$ANDROID_TOP/frameworks/av/apex/Android.bp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          targets = [
+              ("apex_defaults", "com.android.media-defaults"),
+              ("apex", "com.android.media"),
+              ("bootclasspath_fragment", "com.android.media-bootclasspath-fragment"),
+              ("systemserverclasspath_fragment", "com.android.media-systemserverclasspath-fragment"),
+          ]
+          def matching_brace(text, opening):
+              depth = 0
+              quoted = False
+              escaped = False
+              line_comment = False
+              block_comment = False
+              i = opening
+              while i < len(text):
+                  ch = text[i]
+                  nxt = text[i + 1] if i + 1 < len(text) else ""
+                  if line_comment:
+                      if ch == "\\n": line_comment = False
+                  elif block_comment:
+                      if ch == "*" and nxt == "/":
+                          block_comment = False
+                          i += 1
+                  elif quoted:
+                      if escaped: escaped = False
+                      elif ch == "\\\\": escaped = True
+                      elif ch == '"': quoted = False
+                  elif ch == "/" and nxt == "/":
+                      line_comment = True
+                      i += 1
+                  elif ch == "/" and nxt == "*":
+                      block_comment = True
+                      i += 1
+                  elif ch == '"': quoted = True
+                  elif ch == "{": depth += 1
+                  elif ch == "}":
+                      depth -= 1
+                      if depth == 0: return i + 1
+                  i += 1
+              raise SystemExit("Unbalanced Android.bp braces")
+          for module_type, name in targets:
+              marker = module_type + " {"
+              target = 'name: "' + name + '"'
+              found = []
+              for start in range(len(source)):
+                  if not source.startswith(marker, start): continue
+                  opening = source.find("{", start)
+                  end = matching_brace(source, opening)
+                  if target in source[start:end]:
+                      found.append((start, end))
+              if len(found) != 1:
+                  raise SystemExit(f"Expected exactly one {module_type} {name}; found {len(found)}")
+              start, end = found[0]
+              while end < len(source) and source[end] == "\\n": end += 1
+              source = source[:start] + source[end:]
+              print(f"Removed unrelated media APEX declaration: {name}")
+          path.write_text(source, encoding="utf-8")
           PY
           df -hT "$ANDROID_TOP"
 
