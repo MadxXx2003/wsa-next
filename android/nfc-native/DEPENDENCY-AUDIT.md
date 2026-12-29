@@ -56,6 +56,7 @@ Build engine and host tools:
 - build/blueprint
 - prebuilts/build-tools
 - prebuilts/clang/host/linux-x86
+- prebuilts/clang-tools (provides the clang-headers symlink target used by bionic's versioner-dependencies)
 - prebuilts/go/linux-x86
 - prebuilts/jdk/jdk11
 - external/golang-protobuf
@@ -150,3 +151,8 @@ The same unrelated `framework-statsd` module also lacks the public API compatibi
 
 
 The pinned StatsD tree also declares `FrameworkStatsdTest` in `packages/modules/StatsD/framework/test/Android.bp`. Its dependency on the package-private `framework-statsd` SDK library is valid only within the framework package visibility boundary. This Android test is unrelated to `libnfc-nci` and is not selected by the NFC-only target. The workflow therefore applies a narrowly scoped build-tree edit setting `enabled: false` on only `FrameworkStatsdTest` after sync. It does not broaden the visibility of the StatsD framework API or alter the NFC library. The workflow verifies that the expected module declaration occurs exactly once before applying the edit.
+
+
+The workflow also applies three narrowly scoped exclusions to the synced Lineage build tree. The real `generated_kernel_includes` module in `vendor/lineage/build/soong/Android.bp` invokes a kernel headers build and references `PATH_OVERRIDE_SOONG`, which is normally exported by a device BoardConfig. The NFC-only product intentionally has no kernel source or kernel build, so only this generated-kernel module is disabled; the Lineage Soong plugin and all other module types remain enabled. The `sensitive_pn.xml` prebuilt in `vendor/lineage/prebuilt/common/Android.bp` is also unrelated to the NFC library. Its schema property references `:spn-schema`, for which the pinned Lineage branch has no matching provider, causing the Android 12L `prebuilt_etc_xml` implementation to panic while resolving the path. The workflow disables only that prebuilt module. Both edits verify exactly one matching module declaration before changing the synced build tree.
+
+The first Soong preflight uses `ALLOW_MISSING_DEPENDENCIES=true` to collect unresolved module references, but that setting does not bypass visibility validation. A successful preflight therefore does not establish that all Soong visibility constraints are satisfied; the normal `m libnfc-nci` invocation remains the authoritative graph/build check.
