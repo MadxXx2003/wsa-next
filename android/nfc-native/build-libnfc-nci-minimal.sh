@@ -108,7 +108,7 @@ echo "== Soong graph preflight with narrow unrelated-module pruning =="
     # Avoid a tee pipeline here: capture m's exit status directly so a
     # failed Soong graph always reaches the diagnostic classifier below.
     set +e
-    ALLOW_MISSING_DEPENDENCIES=true m -j"$JOBS" nothing > "$pass_log" 2>&1
+    env -u ALLOW_MISSING_DEPENDENCIES m -j"$JOBS" nothing > "$pass_log" 2>&1
     graph_rc=$?
     set -e
     cat "$pass_log"
