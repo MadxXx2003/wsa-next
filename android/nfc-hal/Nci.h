@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -13,6 +14,13 @@
 #include <utility>
 
 namespace WN::Nfc::Nci {
+
+// A failed NFCC-side activation did not announce a usable target. Release the
+// single-target gate so discovery can retry instead of remaining wedged.
+inline bool ResetAnnouncementAfterActivationFailure(std::atomic_bool& announced) noexcept {
+    return announced.exchange(false);
+}
+
 
 inline constexpr std::uint8_t kStatusOk = 0x00;
 inline constexpr std::uint8_t kStatusRejected = 0x01;
