@@ -187,3 +187,12 @@ This was a patch packaging/context failure, not a compiler failure. In the same 
 Replaced the original patch with a minimal-context unified diff in commit `0c8de2f15f49e398c9ed35e83e2fb4d700d2dadf`. The new hunk includes exact surrounding source lines and changes only the W4_HOST_SELECT/late-active-selection branch. A local `git apply --check` against a fixture reproducing the exact upstream source context passed. This verifies patch syntax/context shape, but it is not yet a rerun against a fresh full upstream clone in GitHub Actions. Do not mark the CI job green until that exact check passes.
 
 Next verification: rerun the workflow against the new branch head, then add state-machine regression tests and compile the native library. The compatibility patch remains a candidate until runtime ordering and active-target fields are verified by tests.
+
+
+## Source-pin correction (2026-12-29)
+
+The supplied LineageOS manifest repository URL resolves to commit `2edb0c1023cd6bd69ea13c4887c91d91a314c684` (2023-08-08). Its `default.xml` maps `system/nfc` to `LineageOS/android_system_nfc` on `lineage-19.1`; it does not contain the NFC source itself.
+
+The installed ROM build cutoff is `2023-08-24T09:07:12Z`. Querying the NFC project's `lineage-19.1` history at that cutoff returns `4514f6081f3a7ffabfacd83c0330ddbc774a77d5` (committer date 2023-07-07 19:03:33 UTC). The current branch tip is a 2026 commit and must not be used as the 2023 baseline. The pinned commit contains the three `activated_*` fields referenced by the current late-select patch, and the target function has the expected pre-patch control flow.
+
+The native build script now requires the supplied manifest checkout SHA and checks out the explicit NFC SHA. This still does **not** lock every LineageOS dependency project to its 2023 revision: the manifest contains moving branch references. Each run records `repo manifest -r`; a fully historical build still requires recovery/pinning of all dependency project SHAs.
