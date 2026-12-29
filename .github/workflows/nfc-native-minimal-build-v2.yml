@@ -112,6 +112,7 @@ jobs:
             packages/modules/StatsD
             prebuilts/build-tools
             prebuilts/clang/host/linux-x86
+            prebuilts/clang-tools
             prebuilts/go/linux-x86
             prebuilts/jdk/jdk11
             system/core
@@ -222,6 +223,37 @@ jobs:
               raise SystemExit("Expected exactly one service-statsd module; refusing an ambiguous patch")
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
           print("Disabled unrelated service-statsd module for NFC-only graph generation.")
+          PY
+          # Lineage's generated kernel headers module is unrelated to this
+          # kernel-less NFC product. Its command references PATH_OVERRIDE_SOONG,
+          # which is normally exported by a device BoardConfig; this product
+          # intentionally has no kernel build configuration. Disable only the
+          # generated module, retaining the Lineage Soong plugin and other rules.
+          python3 - "$ANDROID_TOP/vendor/lineage/build/soong/Android.bp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old = 'lineage_generator {' + chr(10) + '    name: "generated_kernel_includes",'
+          new = old + chr(10) + '    enabled: false,'
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one generated_kernel_includes module; refusing an ambiguous patch")
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print("Disabled unrelated generated_kernel_includes module for kernel-less NFC product.")
+          PY
+          # sensitive_pn.xml is unrelated to libnfc-nci. The pinned Lineage
+          # declaration uses schema: ":spn-schema" without a corresponding
+          # filegroup/provider in this branch, triggering a nil-path panic in
+          # prebuilt_etc_xml. Disable this one unrelated prebuilt only.
+          python3 - "$ANDROID_TOP/vendor/lineage/prebuilt/common/Android.bp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old = 'prebuilt_etc_xml {' + chr(10) + '    name: "sensitive_pn.xml",'
+          new = old + chr(10) + '    enabled: false,'
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one sensitive_pn.xml module; refusing an ambiguous patch")
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print("Disabled unrelated sensitive_pn.xml prebuilt for NFC-only graph generation.")
           PY
           df -hT "$ANDROID_TOP"
 
