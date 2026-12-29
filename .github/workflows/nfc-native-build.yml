@@ -154,7 +154,7 @@ jobs:
           # attempts an unnecessary GitHub API lookup. Keep the synced vendor
           # tree, but make its optional shell overlay a no-op for this build.
           test -f vendor/lineage/build/envsetup.sh
-          printf '%s\\n' '# Intentionally empty: build the AOSP aosp_arm64 product.' > vendor/lineage/build/envsetup.sh
+          printf '%s\n' '# Intentionally empty: build the AOSP aosp_arm64 product.' > vendor/lineage/build/envsetup.sh
           test -s prebuilts/vndk/v28/Android.bp || test -d prebuilts/vndk/v28
           echo "VNDK v28 checkout present; Lineage roomservice override disabled."
 
