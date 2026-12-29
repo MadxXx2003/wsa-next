@@ -225,7 +225,7 @@ jobs:
           }
           for module_type, name in modules.items():
               pattern = re.compile(
-                  r'(' + re.escape(module_type) + r'\\s*\\{(?:(?!\\n\\}).)*?\\n\\s*name:\\s*"' + re.escape(name) + r'",)',
+                  r'(' + re.escape(module_type) + r'\s*\{(?:(?!\n\}).)*?\n\s*name:\s*"' + re.escape(name) + r'",)',
                   re.S,
               )
               source, count = pattern.subn(
