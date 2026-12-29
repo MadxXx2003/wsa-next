@@ -130,9 +130,24 @@ diagnostics = re.findall(
     log,
     re.M,
 )
-print(f"Soong diagnostic classifier: found {len(diagnostics)} undefined-module errors.", flush=True)
+# Disabling a Java backend can expose a second-order error in another AIDL
+# interface that imports it. Disable only the dependent interface's Java
+# backend as well; cpp/ndk remain untouched.
+backend_errors = re.findall(
+    r'^error: (.+?/Android\.bp):(\d+):\d+: module "([^"]+)": backend\.java\.enabled: '
+    r'Java backend not enabled in the imported AIDL interface "([^"]+)"',
+    log,
+    re.M,
+)
+diagnostics.extend((rel, line, owner + "-java", "disabled imported AIDL Java backend")
+                   for rel, line, owner, imported in backend_errors)
+print(
+    f"Soong diagnostic classifier: found {len(diagnostics) - len(backend_errors)} undefined-module errors "
+    f"and {len(backend_errors)} dependent-AIDL Java-backend errors.",
+    flush=True,
+)
 if not diagnostics:
-    print("No classifiable undefined-module diagnostics; stopping without modifying source.", flush=True)
+    print("No classifiable undefined-module or dependent-AIDL diagnostics; stopping without modifying source.", flush=True)
     raise SystemExit(2)
 
 def matching_brace(source, opening):
