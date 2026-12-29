@@ -65,7 +65,15 @@ java_defaults {
     // which is parsed globally but is not part of libnfc-nci's dependency
     // closure. Keep a graph-only placeholder instead of syncing the common
     // module SDK defaults and their unrelated framework build dependencies.
+    //
+    // java_sdk_library enables its test API scope unless explicitly disabled.
+    // The StatsD checkout has no test-current.txt/test-removed.txt snapshots,
+    // and this unrelated module is not built by the NFC target. Disable only
+    // that unused scope instead of inventing API snapshot files.
     name: "framework-module-defaults",
+    test: {
+        enabled: false,
+    },
 }
 
 cc_defaults {
