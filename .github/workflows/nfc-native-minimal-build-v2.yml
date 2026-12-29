@@ -115,9 +115,8 @@ jobs:
             frameworks/native
             # media_plugin_headers is multimedia-only and excluded from this NFC graph.
             # Do not sync frameworks/base: it is a very large project and
-            # was consuming almost the entire 14 GiB filesystem. The only
-            # frameworks/av reference into it is unrelated media APEX
-            # bootclasspath packaging, removed narrowly below.
+            # was consuming almost the entire 14 GiB filesystem. Its
+            # framework and media packaging modules are outside this NFC graph.
             frameworks/hardware/interfaces
             frameworks/proto_logging
             libnativehelper
