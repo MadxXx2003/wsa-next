@@ -2,6 +2,14 @@ name: Android 12L native NFC library
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - pn532-android12l-native-stack
+    paths:
+      - '.github/workflows/nfc-native-build.yml'
+      - 'android/tools/build-nfc-native.sh'
+      - 'android/nfc-native/**'
+      - 'android/nfc-hal/**'
 
 permissions:
   contents: read
@@ -18,6 +26,9 @@ jobs:
         run: |
           : "${ANDROID_BUILD_TOP:?Set ANDROID_BUILD_TOP in the self-hosted runner environment}"
           test -f "$ANDROID_BUILD_TOP/build/envsetup.sh"
+          test -d "$ANDROID_BUILD_TOP/.repo/manifests"
+          manifest_head=$(git -C "$ANDROID_BUILD_TOP/.repo/manifests" rev-parse HEAD)
+          test "$manifest_head" = "2edb0c1023cd6bd69ea13c4887c91d91a314c684"
           test -e "$ANDROID_BUILD_TOP/system/nfc/.git"
           df -h "$ANDROID_BUILD_TOP"
       - name: Build pristine and patched libnfc-nci
