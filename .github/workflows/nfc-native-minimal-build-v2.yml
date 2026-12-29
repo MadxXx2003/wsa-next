@@ -158,6 +158,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ ! -d "${ANDROID_TOP:-}/.repo" ]]; then
+            echo "No Repo metadata directory exists (setup/sync did not reach repo init); skipping cache save."
+            echo "cacheable=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           repo_bytes=$(du -sb "$ANDROID_TOP/.repo" | awk '{print $1}')
           echo "Repo metadata/object cache size: $repo_bytes bytes"
           if (( repo_bytes <= 8589934592 )); then
@@ -197,8 +202,8 @@ jobs:
           import pathlib, sys
           path = pathlib.Path(sys.argv[1])
           source = path.read_text(encoding="utf-8")
-          old = 'android_test {\\n    name: "FrameworkStatsdTest",'
-          new = 'android_test {\\n    name: "FrameworkStatsdTest",\\n    enabled: false,'
+          old = 'android_test {' + chr(10) + '    name: "FrameworkStatsdTest",'
+          new = old + chr(10) + '    enabled: false,'
           if source.count(old) != 1:
               raise SystemExit("Expected exactly one FrameworkStatsdTest module; refusing an ambiguous patch")
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
@@ -231,4 +236,8 @@ jobs:
         if: always()
         shell: bash
         run: |
-          sudo umount "$ANDROID_TOP" || true
+          if [[ -n "${ANDROID_TOP:-}" ]] && mountpoint -q "$ANDROID_TOP"; then
+            sudo umount "$ANDROID_TOP"
+          else
+            echo "Source filesystem was not mounted; nothing to unmount."
+          fi
