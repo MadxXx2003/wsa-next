@@ -1,5 +1,5 @@
 PRODUCT_NAME := nfc_arm64
-PRODUCT_DEVICE := nfc_arm64
+PRODUCT_DEVICE := nfc
 PRODUCT_BRAND := Android
 PRODUCT_MODEL := WSA-Next libnfc-nci build
 
