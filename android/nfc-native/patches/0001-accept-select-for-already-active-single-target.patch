@@ -4,26 +4,25 @@ Date: Tue, 29 Dec 2026 00:00:00 +0000
 Subject: [PATCH] nfa: accept matching late select after NFCC auto-activation
 
 A single-target PN532 HAL can complete activation before the framework's
-asynchronous selection request reaches NFA. Activation processing records the
-active discovery ID, protocol and RF interface, and moves NFA to POLL_ACTIVE.
-The later matching selection currently fails because the selection API only
-accepts W4_HOST_SELECT.
-
-Treat only an exact match against the currently active target as an
-idempotent successful selection. Do not send RF_DISCOVER_SELECT to an
-already-active NFCC. Mismatches and all other states retain the old failure
-behavior. This is a compatibility adaptation for the HAL auto-activation
-contract, not a replacement for normal host selection.
+asynchronous selection request reaches NFA. If the matching framework select
+arrives after activation, the active target already satisfies that request.
+Accept only an exact discovery ID, protocol and interface match, and do not
+issue a second RF_DISCOVER_SELECT. Preserve all other state and mismatch
+failure behavior.
 
 ---
- src/nfa/dm/nfa_dm_discover.cc | 17 ++++++++++++++++
- 1 file changed, 16 insertions(+), 1 deletion(-)
+ src/nfa/dm/nfa_dm_discover.cc | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+), 0 deletions(-)
 
 diff --git a/src/nfa/dm/nfa_dm_discover.cc b/src/nfa/dm/nfa_dm_discover.cc
 index 0000000..0000000 100644
 --- a/src/nfa/dm/nfa_dm_discover.cc
 +++ b/src/nfa/dm/nfa_dm_discover.cc
-@@ -2719,16 +2719,32 @@ void nfa_dm_rf_discover_select(uint8_t rf_disc_id, tNFA_NFC_PROTOCOL protocol,
+@@ -2715,24 +2715,40 @@ void nfa_dm_rf_discover_select(uint8_t rf_disc_id, tNFA_NFC_PROTOCOL protocol,
+   DLOG_IF(INFO, nfc_debug_enabled)
+       << StringPrintf("rf_disc_id:0x%X, protocol:0x%X, rf_interface:0x%X",
+                       rf_disc_id, protocol, rf_interface);
+ 
 -  if (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_W4_HOST_SELECT) {
 -    /* state is OK: notify the status when the response is received from NFCC */
 -    select_params.rf_disc_id = rf_disc_id;
@@ -72,5 +71,9 @@ index 0000000..0000000 100644
 +    nfa_dm_conn_cback_event_notify(NFA_SELECT_RESULT_EVT, &conn_evt);
 +  }
 +}
+ 
+ /*******************************************************************************
+ **
+ ** Function         nfa_dm_rf_deactivate
 --
 2.43.0
