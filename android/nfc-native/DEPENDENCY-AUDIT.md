@@ -13,6 +13,8 @@ The custom WSA-Next HIDL service is deliberately excluded. It is a separate targ
 
 The pinned system/nfc/src/Android.bp declares:
 
+That is 14 link dependencies (13 shared libraries and one static library), plus one required configuration module.
+
 | Type | Module | Purpose |
 |---|---|---|
 | shared | libcutils | Android platform utility APIs |
