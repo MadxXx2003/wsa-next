@@ -219,12 +219,31 @@ jobs:
           import pathlib, sys
           path = pathlib.Path(sys.argv[1])
           source = path.read_text(encoding="utf-8")
-          old = 'cc_test_library {' + chr(10) + '    name: "libBionicLoaderTests",'
-          new = old + chr(10) + '    enabled: false,'
-          if source.count(old) != 1:
-              raise SystemExit("Expected exactly one libBionicLoaderTests module; refusing an ambiguous patch")
-          path.write_text(source.replace(old, new, 1), encoding="utf-8")
-          print("Disabled unrelated libBionicLoaderTests module.")
+          def remove_module(text, module_type, name):
+              marker = module_type + " {"
+              target = 'name: "' + name + '"'
+              starts = [i for i in range(len(text)) if text.startswith(marker, i)]
+              matches = []
+              for start in starts:
+                  depth = 0
+                  end = None
+                  for pos in range(start + len(module_type), len(text)):
+                      if text[pos] == "{": depth += 1
+                      elif text[pos] == "}":
+                          depth -= 1
+                          if depth == 0:
+                              end = pos + 1
+                              break
+                  if end is not None and target in text[start:end]:
+                      matches.append((start, end))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one {name} {module_type}; found {len(matches)}")
+              start, end = matches[0]
+              while end < len(text) and text[end] == "\\n": end += 1
+              return text[:start] + text[end:]
+          source = remove_module(source, "cc_test_library", "libBionicLoaderTests")
+          path.write_text(source, encoding="utf-8")
+          print("Removed unrelated libBionicLoaderTests module from Soong parse.")
           PY
           # lshal_test is a test-only module unrelated to libnfc-nci. It pulls
           # libvintf_static_user_defaults from the broader VINTF test closure,
@@ -234,12 +253,31 @@ jobs:
           import pathlib, sys
           path = pathlib.Path(sys.argv[1])
           source = path.read_text(encoding="utf-8")
-          old = 'cc_test {' + chr(10) + '    name: "lshal_test",'
-          new = old + chr(10) + '    enabled: false,'
-          if source.count(old) != 1:
-              raise SystemExit("Expected exactly one lshal_test cc_test module; refusing an ambiguous patch")
-          path.write_text(source.replace(old, new, 1), encoding="utf-8")
-          print("Disabled unrelated lshal_test module.")
+          def remove_module(text, module_type, name):
+              marker = module_type + " {"
+              target = 'name: "' + name + '"'
+              starts = [i for i in range(len(text)) if text.startswith(marker, i)]
+              matches = []
+              for start in starts:
+                  depth = 0
+                  end = None
+                  for pos in range(start + len(module_type), len(text)):
+                      if text[pos] == "{": depth += 1
+                      elif text[pos] == "}":
+                          depth -= 1
+                          if depth == 0:
+                              end = pos + 1
+                              break
+                  if end is not None and target in text[start:end]:
+                      matches.append((start, end))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one {name} {module_type}; found {len(matches)}")
+              start, end = matches[0]
+              while end < len(text) and text[end] == "\\n": end += 1
+              return text[:start] + text[end:]
+          source = remove_module(source, "cc_test", "lshal_test")
+          path.write_text(source, encoding="utf-8")
+          print("Removed unrelated lshal_test module from Soong parse.")
           PY
           # The StatsD bootclasspath fragment and its SDK packaging module
           # are separate Soong modules; disabling the APEX and service alone
