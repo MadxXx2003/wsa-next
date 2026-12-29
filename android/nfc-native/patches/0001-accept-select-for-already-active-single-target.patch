@@ -1,34 +1,55 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 13c20725191475620d7644f1e3cfa8f1eb22c2a8 Mon Sep 17 00:00:00 2001
 From: WSA-Next NFC Project <noreply@example.invalid>
 Date: Tue, 29 Dec 2026 00:00:00 +0000
-Subject: [PATCH 1/1] nfa: accept a matching select after NFCC auto-activation
+Subject: [PATCH] nfa: accept matching late select after NFCC auto-activation
 
-The PN532 HAL can complete single-target activation in the NFCC before the
-framework's asynchronous selection request reaches NFA. The activation
-notification moves NFA out of W4_HOST_SELECT and records the active discovery
-ID, protocol, and RF interface. The later matching selection request was
-previously rejected solely because NFA was already in POLL_ACTIVE.
+A single-target PN532 HAL can complete activation before the framework's
+asynchronous selection request reaches NFA. Activation processing records the
+active discovery ID, protocol and RF interface, and moves NFA to POLL_ACTIVE.
+The later matching selection currently fails because the selection API only
+accepts W4_HOST_SELECT.
 
 Treat only an exact match against the currently active target as an
 idempotent successful selection. Do not send RF_DISCOVER_SELECT to an
-already-active NFCC, and retain the existing failure path for every mismatch
-or other state.
-
-This is a compatibility adaptation for the documented single-target
-auto-activation HAL contract. It does not synthesize activation data or alter
-normal host-selection behavior.
+already-active NFCC. Mismatches and all other states retain the old failure
+behavior. This is a compatibility adaptation for the HAL auto-activation
+contract, not a replacement for normal host selection.
 
 ---
- src/nfa/dm/nfa_dm_discover.cc | 15 ++++++++++++++-
- 1 file changed, 14 insertions(+), 1 deletion(-)
+ src/nfa/dm/nfa_dm_discover.cc | 17 ++++++++++++++++
+ 1 file changed, 16 insertions(+), 1 deletion(-)
 
 diff --git a/src/nfa/dm/nfa_dm_discover.cc b/src/nfa/dm/nfa_dm_discover.cc
 index 0000000..0000000 100644
 --- a/src/nfa/dm/nfa_dm_discover.cc
 +++ b/src/nfa/dm/nfa_dm_discover.cc
-@@ -1450,7 +1450,20 @@ void nfa_dm_rf_discover_select(uint8_t rf_disc_id, tNFA_NFC_PROTOCOL protocol,
-     nfa_dm_rf_disc_data.select = select_params;
-     nfa_dm_disc_sm_execute(NFA_DM_RF_DISCOVER_SELECT_CMD, &nfa_dm_rf_disc_data);
+@@ -2719,16 +2719,32 @@ void nfa_dm_rf_discover_select(uint8_t rf_disc_id, tNFA_NFC_PROTOCOL protocol,
+-  if (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_W4_HOST_SELECT) {
+-    /* state is OK: notify the status when the response is received from NFCC */
+-    select_params.rf_disc_id = rf_disc_id;
+-    select_params.protocol = protocol;
+-    select_params.rf_interface = rf_interface;
+-
+-    nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_NOTIFY;
+-    tNFA_DM_RF_DISC_DATA nfa_dm_rf_disc_data;
+-    nfa_dm_rf_disc_data.select = select_params;
+-    nfa_dm_disc_sm_execute(NFA_DM_RF_DISCOVER_SELECT_CMD, &nfa_dm_rf_disc_data);
+-  } else {
+-    /* Wrong state: notify failed status right away */
+-    conn_evt.status = NFA_STATUS_FAILED;
+-    nfa_dm_conn_cback_event_notify(NFA_SELECT_RESULT_EVT, &conn_evt);
+-  }
+-}
++  if (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_W4_HOST_SELECT) {
++    /* state is OK: notify the status when the response is received from NFCC */
++    select_params.rf_disc_id = rf_disc_id;
++    select_params.protocol = protocol;
++    select_params.rf_interface = rf_interface;
++
++    nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_NOTIFY;
++    tNFA_DM_RF_DISC_DATA nfa_dm_rf_disc_data;
++    nfa_dm_rf_disc_data.select = select_params;
++    nfa_dm_disc_sm_execute(NFA_DM_RF_DISCOVER_SELECT_CMD, &nfa_dm_rf_disc_data);
 +  } else if (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_POLL_ACTIVE &&
 +             rf_disc_id == nfa_dm_cb.disc_cb.activated_rf_disc_id &&
 +             protocol == nfa_dm_cb.disc_cb.activated_protocol &&
@@ -45,6 +66,11 @@ index 0000000..0000000 100644
 +                        rf_disc_id, protocol, rf_interface);
 +    conn_evt.status = NFA_STATUS_OK;
 +    nfa_dm_conn_cback_event_notify(NFA_SELECT_RESULT_EVT, &conn_evt);
-   } else {
-     /* Wrong state: notify failed status right away */
-     conn_evt.status = NFA_STATUS_FAILED;
++  } else {
++    /* Wrong state: notify failed status right away */
++    conn_evt.status = NFA_STATUS_FAILED;
++    nfa_dm_conn_cback_event_notify(NFA_SELECT_RESULT_EVT, &conn_evt);
++  }
++}
+--
+2.43.0
