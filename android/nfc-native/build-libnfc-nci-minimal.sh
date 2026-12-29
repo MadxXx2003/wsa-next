@@ -62,10 +62,11 @@ mkdir -p "$ARTIFACT_DIR"
 # run Lineage roomservice/device auto-fetch logic. Preserve and restore it.
 mkdir -p "$(dirname "$LINEAGE_ENVSETUP")"
 if [[ -f "$LINEAGE_ENVSETUP" ]]; then
-  LINEAGE_ENVSETUP_WAS_PRESENT=1
   LINEAGE_ENVSETUP_BACKUP=$(mktemp)
   cp -p "$LINEAGE_ENVSETUP" "$LINEAGE_ENVSETUP_BACKUP"
+  LINEAGE_ENVSETUP_WAS_PRESENT=1
 fi
+LINEAGE_ENVSETUP_MODIFIED=1
 printf '%s\n' '# Deliberately empty for the isolated WSA-Next NFC product.' > "$LINEAGE_ENVSETUP"
 
 echo "== Record exact source and patch provenance =="
