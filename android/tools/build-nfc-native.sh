@@ -5,7 +5,9 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ANDROID_TOP=${ANDROID_BUILD_TOP:-${1:-}}
-NFC_SOURCE_REV=a5f4581c985d16d4467b51b06269001a3db4742b
+NFC_SOURCE_BRANCH=lineage-19.1
+# Exact ro.build.date.utc value from the installed SM-T585 ROM.
+SOURCE_CUTOFF_UTC=2023-08-24T09:07:12Z
 NFC_DIR=""
 ARTIFACT_DIR="${NFC_NATIVE_OUT:-$ROOT/out/nfc-native}"
 PRODUCT=${NFC_NATIVE_PRODUCT:-aosp_arm64-userdebug}
@@ -23,10 +25,15 @@ command -v sha256sum >/dev/null || fail "sha256sum is required."
 command -v readelf >/dev/null || command -v llvm-readelf >/dev/null || fail "readelf or llvm-readelf is required."
 
 mkdir -p "$ARTIFACT_DIR"
-echo "== Pinning LineageOS system/nfc to $NFC_SOURCE_REV =="
-git -C "$NFC_DIR" fetch --no-tags origin "$NFC_SOURCE_REV"
+echo "== Selecting system/nfc from $NFC_SOURCE_BRANCH at or before $SOURCE_CUTOFF_UTC =="
+[[ -z "$(git -C "$NFC_DIR" status --porcelain)" ]] || fail "system/nfc has local changes; refusing to overwrite them."
+git -C "$NFC_DIR" fetch --no-tags origin "refs/heads/$NFC_SOURCE_BRANCH:refs/remotes/origin/$NFC_SOURCE_BRANCH"
+NFC_SOURCE_REV=$(git -C "$NFC_DIR" rev-list -1 --before="$SOURCE_CUTOFF_UTC" "refs/remotes/origin/$NFC_SOURCE_BRANCH")
+[[ -n "$NFC_SOURCE_REV" ]] || fail "No $NFC_SOURCE_BRANCH commit exists at or before $SOURCE_CUTOFF_UTC."
 git -C "$NFC_DIR" checkout --detach "$NFC_SOURCE_REV"
 [[ -z "$(git -C "$NFC_DIR" status --porcelain)" ]] || fail "system/nfc is not clean after checkout."
+NFC_SOURCE_DATE=$(git -C "$NFC_DIR" show -s --format=%cI "$NFC_SOURCE_REV")
+echo "Selected system/nfc commit: $NFC_SOURCE_REV ($NFC_SOURCE_DATE)"
 
 echo "== Recording the resolved platform manifest =="
 (
@@ -76,7 +83,10 @@ done
 
 cat > "$ARTIFACT_DIR/build-info.txt" <<EOF
 Build target: $PRODUCT
+Source cutoff UTC: $SOURCE_CUTOFF_UTC
+NFC source branch: $NFC_SOURCE_BRANCH
 NFC source commit: $NFC_SOURCE_REV
+NFC source committer date: $NFC_SOURCE_DATE
 NFC source HEAD: $(cat "$ARTIFACT_DIR/system-nfc-commit.txt")
 Platform manifest: platform-manifest.xml (resolved repo manifest)
 Patch checksums: patches.sha256
