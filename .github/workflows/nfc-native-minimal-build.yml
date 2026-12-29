@@ -80,6 +80,7 @@ jobs:
             external/boringssl
             external/libchrome
             external/libevent
+            external/modp_b64
             external/libcxx
             external/libcxxabi
             external/golang-protobuf
@@ -88,7 +89,7 @@ jobs:
             frameworks/proto_logging
             hardware/interfaces
             hardware/libhardware
-            packages/modules/Bluetooth
+            system/bt
             packages/modules/StatsD
             prebuilts/build-tools
             prebuilts/clang/host/linux-x86
