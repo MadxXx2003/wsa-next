@@ -6,10 +6,13 @@ This build is deliberately separate from `build-nfc-hal.sh`. The latter is an ND
 
 - ROM family: unofficial LineageOS 19.1 for Samsung gtaxllte / SM-T585.
 - Native NFC project: `LineageOS/android_system_nfc`.
-- NFC source commit pinned by the build script: `a5f4581c985d16d4467b51b06269001a3db4742b`.
+- Installed ROM build timestamp: `1692868032` = `2023-08-24T09:07:12Z`.
+- NFC source branch: `lineage-19.1`.
+- NFC source revision: selected dynamically as the latest commit on that branch whose committer timestamp is no later than `2023-08-24T09:07:12Z`.
+- The selected commit SHA and committer timestamp are written to the build artifacts.
 - Build module: Soong `libnfc-nci`.
 - Initial target: `aosp_arm64-userdebug`.
-- The historical project SHAs from the tablet's 2023-08-24 ROM build have not been recovered. This is a pinned, later LineageOS 19.1 source baseline, not a claim of exact historical reproduction.
+- This corrects the earlier later-commit pin: the native NFC project is now selected at the installed ROM's actual build timestamp. The platform dependency projects still need to be synced from a matching historical manifest and pinned to their own latest commits at or before this timestamp before the result can be called a fully reproducible historical ROM source build. The script records the resolved platform manifest so this limitation is visible rather than silently claiming all projects are date-pinned.
 
 The pinned NFC commit includes upstream safety fixes and is the source against which the current compatibility patch was checked. Platform dependencies are supplied by the complete LineageOS 19.1 source checkout. The build script records `repo manifest -r` so every resolved project SHA used for a build is preserved with its outputs.
 
@@ -28,7 +31,7 @@ repo sync -c -j4
 
 This is a large source sync. Do not use a shallow/NDK-only source tree: Soong must resolve the NFC library's complete platform dependency graph, including Bionic, libc++, libchrome, libbase, libhardware, libutils, libhidlbase, generated stats and NFC HIDL 1.0/1.1/1.2.
 
-The branch manifest is mutable. The build script writes a resolved `platform-manifest.xml` into the artifact directory; retain it with the binaries. For a repeat build, initialize/sync from that resolved manifest snapshot rather than silently accepting newer platform project revisions.
+The platform branch manifest is mutable. The build script writes a resolved `platform-manifest.xml` into the artifact directory; retain it with the binaries. **Important:** this currently date-pins `system/nfc`, not every dependency project in the full Android tree. A full historical reproduction still requires a matching dated platform manifest and per-project cutoff pinning. Do not interpret a successful build from a newer platform checkout as an exact reconstruction of the tablet's 2023 ROM.
 
 ## Build pristine and patched libraries
 
@@ -42,7 +45,7 @@ bash android/tools/build-nfc-native.sh
 The script:
 
 1. Checks the platform tree and required tools.
-2. Checks out the pinned `system/nfc` commit.
+2. Fetches `origin/lineage-19.1` in `system/nfc` and selects its latest reachable commit at or before `2023-08-24T09:07:12Z`. It refuses to overwrite local changes.
 3. Captures the resolved platform repo manifest and patch hashes.
 4. Builds the unmodified `libnfc-nci` with Soong.
 5. Applies all reviewed patches using `check-patches.sh`.
