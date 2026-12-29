@@ -113,6 +113,9 @@ jobs:
             external/googletest
             external/zlib
             frameworks/native
+            # frameworks/native/headers exports media_plugin_headers, whose
+            # stagefright header providers live in frameworks/av.
+            frameworks/av
             frameworks/hardware/interfaces
             frameworks/proto_logging
             libnativehelper
