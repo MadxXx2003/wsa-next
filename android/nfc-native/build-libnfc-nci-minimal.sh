@@ -285,7 +285,7 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         # wrappers, so disable only those generators and preserve C++/NDK output.
         replacement_block = block
         for prop in ("gen_java", "gen_java_constants"):
-            prop_match = re.search(r"\\b" + prop + r"\\s*:\\s*(true|false)\\b", replacement_block)
+            prop_match = re.search(r"\b" + prop + r"\s*:\s*(true|false)\b", replacement_block)
             if prop_match:
                 if prop_match.group(1) == "true":
                     replacement_block = (
@@ -296,7 +296,7 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
                 close = replacement_block.rfind("}")
                 if close < 0:
                     raise SystemExit(f"Cannot locate end of HIDL interface {module_name}")
-                replacement_block = replacement_block[:close] + f"    {prop}: false,\\n" + replacement_block[close:]
+                replacement_block = replacement_block[:close] + f"    {prop}: false,\n" + replacement_block[close:]
         source = source[:start] + replacement_block + source[end:]
         path.write_text(source, encoding="utf-8")
         changed += 1
