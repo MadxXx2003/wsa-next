@@ -145,7 +145,7 @@ jobs:
       - name: Build pristine libnfc-nci only
         shell: bash
         run: |
-          set -Eeuo pipefail
+          set -Eeo pipefail
           cd "$ANDROID_TOP"
           source build/envsetup.sh
           lunch aosp_arm64-userdebug
@@ -160,7 +160,7 @@ jobs:
       - name: Apply reviewed NFC patch and build patched libnfc-nci only
         shell: bash
         run: |
-          set -Eeuo pipefail
+          set -Eeo pipefail
           bash android/nfc-native/check-patches.sh "$ANDROID_TOP/system/nfc" --apply
           cd "$ANDROID_TOP"
           source build/envsetup.sh
