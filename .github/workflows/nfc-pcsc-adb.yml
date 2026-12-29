@@ -18,6 +18,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Checkout LineageOS 19.1 NFC source
         run: git clone --depth=1 --branch lineage-19.1 https://github.com/LineageOS/android_system_nfc.git /tmp/system-nfc
+      - name: Validate native build script syntax
+        run: |
+          bash -n android/tools/build-nfc-native.sh
+          bash -n android/nfc-native/check-patches.sh
       - name: Validate WSA-Next NFA patches apply cleanly
         run: bash android/nfc-native/check-patches.sh /tmp/system-nfc
   windows-host:
