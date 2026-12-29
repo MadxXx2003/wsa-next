@@ -206,15 +206,35 @@ def block_at(source, line_no, rel):
     end = matching_brace(source, opening)
     return start, opening, end, prefix, source[start:end]
 
+# Exact non-target modules whose global Soong declarations are parsed but
+# which cannot be reached from the isolated libnfc-nci product. Keep this
+# allowlist path+name scoped; do not generalize to arbitrary production modules.
+explicit_non_target = {
+    ("system/core/healthd/Android.bp", "charger_sysprop_public"),
+    ("build/make/tools/signapk/Android.bp", "signapk"),
+    ("build/make/tools/signtos/Android.bp", "signtos"),
+    ("build/make/tools/apicheck/Android.bp", "apicheck"),
+    ("system/tools/xsdc/Android.bp", "xsdc"),
+    ("packages/modules/StatsD/framework/Android.bp", "framework-statsd"),
+    ("packages/modules/StatsD/framework/Android.bp", "statslog-statsd"),
+    ("packages/modules/StatsD/statsd/tools/localtools/Android.bp", "statsd_localdrive"),
+    ("system/logging/rust/Android.bp", "liblogger"),
+}
+
 candidates = {}
 unsafe = []
 for rel, line, owner, missing in diagnostics:
     low = owner.lower()
+    explicit = (
+        (rel, owner) in explicit_non_target
+        or (rel == "packages/modules/StatsD/framework/Android.bp"
+            and owner.startswith("framework-statsd."))
+    )
     aidl_java = owner.endswith("-java")
     docs = owner.endswith(".docs")
     overlay = owner.endswith("Overlay")
     test = re.search(r"(^|[._-])(test|tests)([._-]|$)", low) is not None or low.endswith("test")
-    if aidl_java or docs or overlay or test:
+    if aidl_java or docs or overlay or test or explicit:
         candidates.setdefault((rel, int(line)), set()).add(owner)
     else:
         unsafe.append((rel, line, owner, missing))
@@ -292,9 +312,16 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
     else:
         if module_type == "aidl_interface":
             raise SystemExit(f"Refusing to remove complete AIDL interface {module_name}; only Java backend pruning is allowed.")
+        explicit_module = (rel, module_name) in explicit_non_target
+        explicit_statsd_sdk = (
+            rel == "packages/modules/StatsD/framework/Android.bp"
+            and module_name == "framework-statsd"
+            and all(x.startswith("framework-statsd.") for x in owners)
+        )
         if not (all(x.endswith(".docs") for x in owners)
                 or all(x.endswith("Overlay") for x in owners)
-                or all(re.search(r"(^|[._-])(test|tests)([._-]|$)", x.lower()) or x.lower().endswith("test") for x in owners)):
+                or all(re.search(r"(^|[._-])(test|tests)([._-]|$)", x.lower()) or x.lower().endswith("test") for x in owners)
+                or explicit_module or explicit_statsd_sdk):
             raise SystemExit(f"Refusing whole-module removal for non-test declaration {module_name}.")
         tail = end
         while tail < len(source) and source[tail] in " \t":
