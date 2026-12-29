@@ -76,3 +76,17 @@ This is a candidate compatibility patch, not yet validated against the target bi
 5. Compare the output ABI against the device binary and existing JNI/framework expectations.
 6. Package only after a tested backup/rollback route exists. Never overwrite the live system library as an initial test.
 
+
+
+## Native build implementation
+
+The first complete Soong build path is now implemented:
+
+- `android/tools/build-nfc-native.sh` pins `system/nfc` to commit `a5f4581c985d16d4467b51b06269001a3db4742b`, builds the pristine `libnfc-nci`, applies the reviewed patch set, then builds the patched library.
+- It records the resolved `repo manifest -r`, source SHA, patch checksums, binary SHA-256, ELF headers, dynamic dependencies, notes and dynamic symbol tables.
+- `android/nfc-native/BUILD.md` documents provisioning and running the full LineageOS source tree.
+- `.github/workflows/nfc-native-build.yml` provides a manual workflow for a persistent self-hosted Linux x86-64 runner labelled `android-source-builder`. It deliberately does not try to sync/build the complete Android platform on a standard hosted runner.
+
+The NFC source SHA is a pinned later LineageOS 19.1 baseline, not the unrecovered 2023 ROM source SHA. The full Soong build has not yet been executed: it requires the complete platform checkout and the labelled self-hosted runner. Do not describe the native library as built until that workflow produces both binaries and ELF reports.
+
+The NFA patch-application CI gate is green: workflow run `52453440822` completed successfully for the corrected patch.
