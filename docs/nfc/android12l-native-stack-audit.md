@@ -83,13 +83,13 @@ The user supplied the following read-only device evidence:
 
 - Product: Samsung SM-T585 / `gtaxllte`, `gtaxlltexx`, ARM64.
 - Framework package: `com.android.nfc`, versionName `12`, versionCode `32`, minSdk/targetSdk `32`, installed at `/system/app/NfcNci/NfcNci.apk`.
-- Native library: `/system/lib64/libnfc-nci.so`, 946,528 bytes, SHA-256 `6035ecaa5af0f123f4dfdcbfdd78d241e75c711c721e76fa80b7157d92a72e6a`. The binary has been pulled by the user; ELF build ID, SONAME, NEEDED entries and undefined symbols remain to be inspected from the uploaded copy.
+- Native library: `/system/lib64/libnfc-nci.so`, 946,528 bytes, SHA-256 `6035ecaa5af0f123f4dfdcbfdd78d241e75c711c721e76fa80b7157d92a72e6a`. ELF inspection of the uploaded copy: ELF64 AArch64 ET_DYN; SONAME `libnfc-nci.so`; Android API note 32; Build ID `9a910899f886da995aab211bafaa19b1`; 1,244 dynamic symbols (1,071 defined / 172 undefined); CFI instrumentation present.
 - Runtime HAL: `android.hardware.nfc@1.2-service.pcsc`, process PID 2621, SELinux domain `u:r:hal_nfc_default:s0`. Framework process `com.android.nfc` is PID 3932 in the captured process list.
 - HIDL manager lists NFC `INfc/default` at 1.0, 1.1 and 1.2, all served by PID 2621.
 - Vendor init service: `/vendor/bin/hw/android.hardware.nfc@1.2-service.pcsc`, user/group `system`, interface `android.hardware.nfc@1.2::INfc default`.
 - VINTF manifest declares HIDL NFC 1.2, instance `default`.
 - User confirmed NFC was switched OFF in the notification shade when `init.svc.nfc-pcsc` reported `stopping`. The process still existed (PID 2621) and HIDL remained registered. Treat this as the user-requested NFC-off lifecycle, not evidence of a HAL crash.
-- Build-property inconsistency remains unresolved: `ro.build.version.release=12`, SDK 32 and build ID `SQ3A.220705.004`, but both system and vendor fingerprints identify `google/ryu/dragon:8.1.0/OPM1.171019.016/4503492`; `ro.treble.enabled=false` and `ro.vndk.version` is empty. These properties do not establish the true platform source revision.
+- ROM identity is now established from the device's build properties: `lineage_gtaxllte-userdebug 12 SQ3A.220705.004 eng.k9100i.20230824.100816 test-keys`; `ro.build.date.utc=1692868032` (2023-08-24), incremental `eng.k9100i.20230824.100816`, SDK 32. The Google Android 8.1 system/vendor fingerprint values are inherited or overridden metadata and must not be treated as the running OS identity. The actual running ROM is the custom LineageOS 19.1-based gtaxllte build.
 - The captured logcat filter contains no NFC HAL fatal signal, linker failure, or NFC-specific SELinux denial. The listed AVCs concern unrelated app/zygote/GMS access.
 
 ## Stage 4 implementation started: activation-failure recovery
@@ -133,3 +133,41 @@ The project is not considered complete merely because the two binaries compile. 
 - Real PN532-backed card discovery and activation on the SM-T585.
 - Successful real APDU exchange and repeatable deactivation/re-discovery.
 - Verified rollback to the previous HAL/native NFC installation.
+
+
+## Corrected ROM identity and native source target (2026-12-29)
+
+The user confirmed the ROM is the unofficial LineageOS 19.1 build published for the gtaxl family by the XDA developer. Device properties now identify the installed build precisely:
+
+```
+ro.build.date.utc=1692868032
+ro.build.version.incremental=eng.k9100i.20230824.100816
+ro.build.display.id=lineage_gtaxllte-userdebug 12 SQ3A.220705.004 eng.k9100i.20230824.100816 test-keys
+```
+
+The build timestamp corresponds to 2023-08-24. This is the ROM build date, not proof of the exact source commit SHAs used by its build machine.
+
+The developer's published manifest is `SeifHossam17/gtaxl-manifests`, branch `lineage-19.1`. Its README initializes `LineageOS/android` on `lineage-19.1`; the local `roomservice.xml` overrides selected framework, BPF, netd, device, vendor, kernel and Samsung BSP repositories. It does not override `system/nfc`. Thus the native NFC source candidate is `LineageOS/android_system_nfc`, branch `lineage-19.1`. The exact historical manifest/project SHAs for the 2023-08-24 ROM are still unavailable, so this branch is a source candidate rather than a proven byte-for-byte source match.
+
+The LineageOS 19.1 `src/Android.bp` defines `libnfc-nci` with shared dependencies `libcutils`, `liblog`, `libdl`, `libhardware`, `libz`, `libchrome`, `libbase`, `libstatslog`, `libhidlbase`, `libutils`, and NFC HIDL 1.0/1.1/1.2; it statically links `libnfcutils`. The source list includes NFA, NCI, adaptation, GKI, LLCP, NDEF and tag implementations. This agrees with the installed ELF's direct dependency set, except that the ELF's DT_NEEDED list also includes the standard C/C++ runtime and math libraries.
+
+Do not use the existing NDK-only HAL build script to build `libnfc-nci`. It is a separate executable HAL build and does not supply the complete Soong dependency graph or matching generated platform headers. The native library must be built in a coherent LineageOS/Android 12L platform tree. We need source dependencies and generated link targets, not a collection of arbitrary prebuilt tablet .so files.
+
+## Initial native NFA compatibility patch (candidate; validation pending)
+
+Added `android/nfc-native/patches/0001-accept-select-for-already-active-single-target.patch`.
+
+The patch adds a strict idempotent path to `nfa_dm_rf_discover_select()`: when NFA is already in `NFA_DM_RFST_POLL_ACTIVE`, it compares the requested RF discovery ID, protocol and RF interface against the active target fields populated by `nfa_dm_disc_notify_activation()`. An exact match reports `NFA_SELECT_RESULT_EVT` with `NFA_STATUS_OK` without sending another `RF_DISCOVER_SELECT`. Mismatches and all other states retain the original failure behavior.
+
+Rationale: the PN532 HAL's single-target auto-activation can complete before the framework's asynchronous selection request reaches NFA. The activation notification moves NFA to POLL_ACTIVE; the late matching selection currently fails the existing W4_HOST_SELECT-only guard. The exact-match path treats that request as already satisfied. It does not synthesize target metadata or bypass the activation notification.
+
+Added `android/nfc-native/check-patches.sh` and a CI job that clones LineageOS `system/nfc` branch `lineage-19.1` and checks patch applicability. This is source-application validation only; it does not compile `libnfc-nci` or prove the runtime sequence. The first attempt to run a local clone in this environment failed because outbound DNS/network access is unavailable. The CI result must be checked before considering patch application verified.
+
+Required regression cases before accepting the patch:
+1. Discover notification, matching auto-activation notification, then late matching selection: success, no second select command.
+2. Same sequence with a mismatched discovery ID, protocol or interface: failure.
+3. Normal host selection followed by selection response and activation: unchanged.
+4. Failed activation/deactivation/re-discovery: no stale active-target match.
+5. Real PN532 APDU exchange, deactivation, and rediscovery on the SM-T585.
+
+The patch is an initial compatibility candidate. Do not call the native stack complete or flash the library until these tests and the matched-source build pass.
