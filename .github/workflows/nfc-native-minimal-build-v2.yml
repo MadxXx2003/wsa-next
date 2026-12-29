@@ -56,7 +56,9 @@ jobs:
             ${{ env.ANDROID_TOP }}/.repo/project-objects
             ${{ env.ANDROID_TOP }}/.repo/projects
             ${{ env.ANDROID_TOP }}/.repo/repo
-          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v2
+          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v3
+          restore-keys: |
+            android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v2
 
       - name: Install repo launcher
         shell: bash
@@ -105,6 +107,9 @@ jobs:
             external/golang-protobuf
             external/starlark-go
             external/protobuf
+            external/e2fsprogs
+            external/jsoncpp
+            external/googletest
             external/zlib
             frameworks/native
             frameworks/hardware/interfaces
@@ -121,6 +126,7 @@ jobs:
             prebuilts/go/linux-x86
             prebuilts/jdk/jdk11
             system/core
+            system/gsid
             system/libbase
             system/libfmq
             system/libhidl
