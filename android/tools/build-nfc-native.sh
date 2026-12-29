@@ -1,99 +1,124 @@
 #!/usr/bin/env bash
-# Build pristine and WSA-Next-patched Android 12L ARM64 libnfc-nci from Soong.
-# Run inside a complete LineageOS 19.1 platform checkout.
-set -euo pipefail
+# Build the Android 12L native NFC library and WSA-Next HIDL 1.2 HAL.
+# Requires a complete LineageOS 19.1 platform checkout on Linux.
+set -Eeuo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ANDROID_TOP=${ANDROID_BUILD_TOP:-${1:-}}
 NFC_SOURCE_BRANCH=lineage-19.1
-# Exact ro.build.date.utc value from the installed SM-T585 ROM.
 SOURCE_CUTOFF_UTC=2023-08-24T09:07:12Z
-NFC_DIR=""
-ARTIFACT_DIR="${NFC_NATIVE_OUT:-$ROOT/out/nfc-native}"
 PRODUCT=${NFC_NATIVE_PRODUCT:-aosp_arm64-userdebug}
 JOBS=${NFC_BUILD_JOBS:-$(nproc)}
+ARTIFACT_DIR=${NFC_NATIVE_OUT:-$ROOT/out/nfc-native}
+NFC_DIR=""
+ORIGINAL_NFC_HEAD=""
+STAGED_HAL=""
+CLEANUP_ACTIVE=0
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
+cleanup() {
+  local rc=$?
+  if [[ "$CLEANUP_ACTIVE" == 1 ]]; then
+    if [[ -n "$STAGED_HAL" && -d "$STAGED_HAL" ]]; then
+      rm -rf "$STAGED_HAL"
+    fi
+    if [[ -n "$NFC_DIR" && -n "$ORIGINAL_NFC_HEAD" ]]; then
+      git -C "$NFC_DIR" reset --hard "$ORIGINAL_NFC_HEAD" >/dev/null 2>&1 || true
+      git -C "$NFC_DIR" clean -fd >/dev/null 2>&1 || true
+    fi
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT INT TERM
 
 [[ -n "$ANDROID_TOP" && -f "$ANDROID_TOP/build/envsetup.sh" ]] || fail "Set ANDROID_BUILD_TOP to a complete Android/LineageOS source tree."
 ANDROID_TOP=$(cd "$ANDROID_TOP" && pwd)
 NFC_DIR="$ANDROID_TOP/system/nfc"
-[[ -e "$NFC_DIR/.git" ]] || fail "Missing git checkout: $NFC_DIR"
-[[ -f "$NFC_DIR/src/Android.bp" ]] || fail "Missing system/nfc/src/Android.bp"
-command -v repo >/dev/null || fail "repo tool is required in PATH."
+[[ -e "$NFC_DIR/.git" && -f "$NFC_DIR/src/Android.bp" ]] || fail "Missing system/nfc git checkout or src/Android.bp."
+command -v repo >/dev/null || fail "repo tool is required."
 command -v sha256sum >/dev/null || fail "sha256sum is required."
-command -v readelf >/dev/null || command -v llvm-readelf >/dev/null || fail "readelf or llvm-readelf is required."
+READELF=$(command -v llvm-readelf || command -v readelf || true)
+[[ -n "$READELF" ]] || fail "readelf or llvm-readelf is required."
+[[ -f "$ROOT/android/nfc-hal/Android.bp" && -f "$ROOT/android/nfc-hal/service.cpp" ]] || fail "Repository NFC HAL source is incomplete."
 
-mkdir -p "$ARTIFACT_DIR"
-echo "== Selecting system/nfc from $NFC_SOURCE_BRANCH at or before $SOURCE_CUTOFF_UTC =="
 [[ -z "$(git -C "$NFC_DIR" status --porcelain)" ]] || fail "system/nfc has local changes; refusing to overwrite them."
+ORIGINAL_NFC_HEAD=$(git -C "$NFC_DIR" rev-parse HEAD)
+CLEANUP_ACTIVE=1
+mkdir -p "$ARTIFACT_DIR"
+
+echo "== Resolve system/nfc source at installed ROM build timestamp =="
 git -C "$NFC_DIR" fetch --no-tags origin "refs/heads/$NFC_SOURCE_BRANCH:refs/remotes/origin/$NFC_SOURCE_BRANCH"
 NFC_SOURCE_REV=$(git -C "$NFC_DIR" rev-list -1 --before="$SOURCE_CUTOFF_UTC" "refs/remotes/origin/$NFC_SOURCE_BRANCH")
 [[ -n "$NFC_SOURCE_REV" ]] || fail "No $NFC_SOURCE_BRANCH commit exists at or before $SOURCE_CUTOFF_UTC."
 git -C "$NFC_DIR" checkout --detach "$NFC_SOURCE_REV"
-[[ -z "$(git -C "$NFC_DIR" status --porcelain)" ]] || fail "system/nfc is not clean after checkout."
 NFC_SOURCE_DATE=$(git -C "$NFC_DIR" show -s --format=%cI "$NFC_SOURCE_REV")
-echo "Selected system/nfc commit: $NFC_SOURCE_REV ($NFC_SOURCE_DATE)"
+echo "NFC source: $NFC_SOURCE_REV ($NFC_SOURCE_DATE)"
 
-echo "== Recording the resolved platform manifest =="
-(
-  cd "$ANDROID_TOP"
-  repo manifest -r -o "$ARTIFACT_DIR/platform-manifest.xml"
-)
-git -C "$NFC_DIR" rev-parse HEAD > "$ARTIFACT_DIR/system-nfc-commit.txt"
+echo "== Stage the WSA-Next HAL into the platform tree =="
+STAGED_HAL="$ANDROID_TOP/vendor/wsa_next/nfc-hal"
+[[ ! -e "$STAGED_HAL" ]] || fail "Refusing to overwrite existing platform path: $STAGED_HAL"
+mkdir -p "$(dirname "$STAGED_HAL")"
+cp -a "$ROOT/android/nfc-hal" "$STAGED_HAL"
+[[ -f "$STAGED_HAL/Android.bp" ]] || fail "HAL staging failed."
+
+echo "== Capture source manifest and patch provenance =="
+(cd "$ANDROID_TOP" && repo manifest -r -o "$ARTIFACT_DIR/platform-manifest.xml")
+printf '%s\n' "$NFC_SOURCE_REV" > "$ARTIFACT_DIR/system-nfc-commit.txt"
 sha256sum "$ROOT/android/nfc-native/patches/"*.patch > "$ARTIFACT_DIR/patches.sha256"
 
-build_module() {
+build_targets() {
   local label="$1"
-  echo "== Building $label ($PRODUCT) =="
+  echo "== Soong build: $label NFC library and custom HIDL HAL =="
   (
     cd "$ANDROID_TOP"
     # shellcheck disable=SC1091
     source build/envsetup.sh
     lunch "$PRODUCT"
-    m -j"$JOBS" libnfc-nci
-    [[ -f "$ANDROID_PRODUCT_OUT/system/lib64/libnfc-nci.so" ]] || {
-      echo "Soong completed but libnfc-nci.so was not found under $ANDROID_PRODUCT_OUT" >&2
-      exit 1
-    }
-    install -D -m 0644 "$ANDROID_PRODUCT_OUT/system/lib64/libnfc-nci.so" \
-      "$ARTIFACT_DIR/libnfc-nci-$label.so"
+    m -j"$JOBS" libnfc-nci android.hardware.nfc@1.2-service.pcsc
+    local lib="$ANDROID_PRODUCT_OUT/system/lib64/libnfc-nci.so"
+    local hal="$ANDROID_PRODUCT_OUT/system/bin/hw/android.hardware.nfc@1.2-service.pcsc"
+    [[ -s "$lib" ]] || { echo "Missing Soong output: $lib" >&2; exit 1; }
+    [[ -s "$hal" ]] || { echo "Missing Soong output: $hal" >&2; exit 1; }
+    install -D -m 0644 "$lib" "$ARTIFACT_DIR/libnfc-nci-$label.so"
+    install -D -m 0755 "$hal" "$ARTIFACT_DIR/android.hardware.nfc@1.2-service.pcsc-$label"
   )
 }
 
-echo "== Building unmodified reference library =="
-build_module pristine
+echo "== Build pristine reference outputs =="
+build_targets pristine
 
-echo "== Applying the reviewed WSA-Next NFA patches =="
+echo "== Validate and apply the NFA compatibility patches =="
 bash "$ROOT/android/nfc-native/check-patches.sh" "$NFC_DIR"
 bash "$ROOT/android/nfc-native/check-patches.sh" "$NFC_DIR" --apply
 
-echo "== Building patched native library =="
-build_module patched
+echo "== Build patched outputs =="
+build_targets patched
 
-READELF=$(command -v llvm-readelf || command -v readelf)
+echo "== Generate ELF and dependency reports =="
 for variant in pristine patched; do
-  binary="$ARTIFACT_DIR/libnfc-nci-$variant.so"
-  "$READELF" -h "$binary" > "$ARTIFACT_DIR/$variant.elf-header.txt"
-  "$READELF" -d "$binary" > "$ARTIFACT_DIR/$variant.dynamic.txt"
-  "$READELF" -n "$binary" > "$ARTIFACT_DIR/$variant.notes.txt"
-  "$READELF" --dyn-syms --wide "$binary" > "$ARTIFACT_DIR/$variant.dynamic-symbols.txt"
-  sha256sum "$binary" > "$ARTIFACT_DIR/$variant.sha256"
+  for artifact in "libnfc-nci-$variant.so" "android.hardware.nfc@1.2-service.pcsc-$variant"; do
+    binary="$ARTIFACT_DIR/$artifact"
+    "$READELF" -h "$binary" > "$ARTIFACT_DIR/$artifact.elf-header.txt"
+    "$READELF" -d "$binary" > "$ARTIFACT_DIR/$artifact.dynamic.txt"
+    "$READELF" -n "$binary" > "$ARTIFACT_DIR/$artifact.notes.txt"
+    "$READELF" --dyn-syms --wide "$binary" > "$ARTIFACT_DIR/$artifact.dynamic-symbols.txt"
+    sha256sum "$binary" > "$ARTIFACT_DIR/$artifact.sha256"
+  done
 done
 
 cat > "$ARTIFACT_DIR/build-info.txt" <<EOF
-Build target: $PRODUCT
-Source cutoff UTC: $SOURCE_CUTOFF_UTC
+Device: Samsung SM-T585 / gtaxllte / ARM64
+ROM build timestamp UTC: $SOURCE_CUTOFF_UTC
 NFC source branch: $NFC_SOURCE_BRANCH
 NFC source commit: $NFC_SOURCE_REV
 NFC source committer date: $NFC_SOURCE_DATE
-NFC source HEAD: $(cat "$ARTIFACT_DIR/system-nfc-commit.txt")
+Soong product: $PRODUCT
+Build jobs: $JOBS
 Platform manifest: platform-manifest.xml (resolved repo manifest)
 Patch checksums: patches.sha256
-Outputs:
-  libnfc-nci-pristine.so
-  libnfc-nci-patched.so
+Outputs: pristine and patched libnfc-nci.so and custom HIDL 1.2 service
+Note: platform manifest projects are recorded but are not all independently date-pinned.
 EOF
 
-echo "Build complete. Both libraries and ELF audit reports are in: $ARTIFACT_DIR"
-echo "No device files were modified."
+echo "Build complete: $ARTIFACT_DIR"
+echo "The EXIT cleanup restores system/nfc to its original commit and removes the temporary HAL staging directory."
