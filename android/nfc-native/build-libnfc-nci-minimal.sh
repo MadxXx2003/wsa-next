@@ -246,6 +246,11 @@ explicit_non_target = {
     ("system/bt/gd/rust/hci/Android.bp", "libbt_hci_custom_types"),
     ("build/make/tools/releasetools/Android.bp", "releasetools_ota_from_target_files"),
     ("build/make/tools/releasetools/Android.bp", "releasetools_apex_utils"),
+    ("build/make/tools/releasetools/Android.bp", "releasetools_add_img_to_target_files"),
+    ("external/protobuf/Android.bp", "libprotobuf-java-util-full"),
+    ("external/protobuf/Android.bp", "libprotobuf-java-nano"),
+    ("external/protobuf/Android.bp", "libprotobuf-java-micro"),
+    ("external/protobuf/Android.bp", "libprotobuf-java-lite"),
     ("system/sepolicy/tools/Android.bp", "sepolicy-check"),
     ("system/sepolicy/tools/Android.bp", "checkseapp"),
     ("system/sepolicy/tools/Android.bp", "version_policy"),
@@ -273,6 +278,7 @@ for rel, line, owner, missing in diagnostics:
         (normalized_rel, owner) in explicit_non_target
         or (normalized_rel, owner) in explicit_owner_aliases
         or normalized_rel.startswith("frameworks/native/opengl/tests/")
+        or normalized_rel.startswith("packages/modules/StatsD/tests/")
         or any(normalized_rel == path and owner.startswith(prefix)
                for path, prefix in explicit_owner_prefixes)
         or (normalized_rel == "packages/modules/StatsD/framework/Android.bp"
@@ -437,6 +443,7 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
             (normalized_rel, module_name) in explicit_non_target
             or any(explicit_owner_aliases.get((normalized_rel, owner)) == module_name for owner in owners)
             or normalized_rel.startswith("frameworks/native/opengl/tests/")
+            or normalized_rel.startswith("packages/modules/StatsD/tests/")
             or any(normalized_rel == path and module_name == prefix
                    and all(owner.startswith(prefix) for owner in owners)
                    for path, prefix in explicit_owner_prefixes)
