@@ -224,7 +224,8 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
     module_name = name_match.group(1)
 
     if module_type == "aidl_interface" and all(x.endswith("-java") for x in owners):
-        expected = re.escape(module_name) + r"-V[0-9]+-java"
+        # AIDL Java variants are either unversioned (<name>-java) or versioned (<name>-V<n>-java).
+        expected = re.escape(module_name) + r"(?:-V[0-9]+)?-java"
         if not all(re.fullmatch(expected, x) for x in owners):
             raise SystemExit(f"AIDL Java owner does not match {module_name}: {sorted(owners)}")
         backend_match = re.search(r'\bjava\s*:\s*\{', block)
