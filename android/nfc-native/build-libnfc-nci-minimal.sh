@@ -311,6 +311,8 @@ explicit_non_target = {
     ("system/bt/gd/Android.bp", "libbt_facade_proto"),
     # Host-side Bluetooth gRPC/Tokio facade helpers are unrelated to NFC.
     ("system/bt/gd/rust/facade/Android.bp", "libbt_facade_helpers"),
+    # Bluetooth facade aggregation library is outside the isolated NFC product graph.
+    ("system/bt/gd/rust/facade/Android.bp", "libbluetooth_with_facades"),
     # Bluetooth Rust HAL facade is outside the isolated NFC product graph.
     ("system/bt/gd/rust/hal/Android.bp", "libbt_hal"),
     # Bluetooth GD HCI Rust library is outside the isolated NFC product graph.
