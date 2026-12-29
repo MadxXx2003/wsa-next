@@ -77,13 +77,47 @@ Do not assume that the tablet runs a particular LineageOS release or that its so
 6. Ship an NFC-only package with pre-install backups, hashes, build metadata and a tested rollback path.
 7. Keep physical NFC data truthful: no fabricated UID, ATQA, SAK, ATS, ATR or activation parameters.
 
+## Device baseline findings (SM-T585, 2026-12-29)
+
+The user supplied the following read-only device evidence:
+
+- Product: Samsung SM-T585 / `gtaxllte`, `gtaxlltexx`, ARM64.
+- Framework package: `com.android.nfc`, versionName `12`, versionCode `32`, minSdk/targetSdk `32`, installed at `/system/app/NfcNci/NfcNci.apk`.
+- Native library: `/system/lib64/libnfc-nci.so`, 946,528 bytes, SHA-256 `6035ecaa5af0f123f4dfdcbfdd78d241e75c711c721e76fa80b7157d92a72e6a`. The binary has been pulled by the user; ELF build ID, SONAME, NEEDED entries and undefined symbols remain to be inspected from the uploaded copy.
+- Runtime HAL: `android.hardware.nfc@1.2-service.pcsc`, process PID 2621, SELinux domain `u:r:hal_nfc_default:s0`. Framework process `com.android.nfc` is PID 3932 in the captured process list.
+- HIDL manager lists NFC `INfc/default` at 1.0, 1.1 and 1.2, all served by PID 2621.
+- Vendor init service: `/vendor/bin/hw/android.hardware.nfc@1.2-service.pcsc`, user/group `system`, interface `android.hardware.nfc@1.2::INfc default`.
+- VINTF manifest declares HIDL NFC 1.2, instance `default`.
+- User confirmed NFC was switched OFF in the notification shade when `init.svc.nfc-pcsc` reported `stopping`. The process still existed (PID 2621) and HIDL remained registered. Treat this as the user-requested NFC-off lifecycle, not evidence of a HAL crash.
+- Build-property inconsistency remains unresolved: `ro.build.version.release=12`, SDK 32 and build ID `SQ3A.220705.004`, but both system and vendor fingerprints identify `google/ryu/dragon:8.1.0/OPM1.171019.016/4503492`; `ro.treble.enabled=false` and `ro.vndk.version` is empty. These properties do not establish the true platform source revision.
+- The captured logcat filter contains no NFC HAL fatal signal, linker failure, or NFC-specific SELinux denial. The listed AVCs concern unrelated app/zygote/GMS access.
+
+## Stage 4 implementation started: activation-failure recovery
+
+Confirmed source defect in `PcscNfc::PollLoop()`:
+
+- Single-target discovery claimed `mTargetAnnounced` before attempting NFCC-side activation.
+- If target selection or activation-notification construction failed, the HAL emitted `CORE_GENERIC_ERROR_NTF` but retained the announcement guard.
+- The polling predicate requires `!mTargetAnnounced`, so the same session could become permanently unable to inventory another target.
+
+Implemented on this branch:
+
+1. Added `ResetAnnouncementAfterActivationFailure(std::atomic_bool&)` to portable `android/nfc-hal/Nci.h`. It atomically releases the single-target announcement gate and reports whether it actually transitioned.
+2. On failed activation, `PollLoop()` now clears the stale advertised-target cache, releases the guard using that shared helper, emits the existing NCI generic activation-failure notification, and schedules a one-second retry cooldown. This permits fresh physical inventory while preventing a rapid notification/log storm for a persistently failing target.
+3. Added `ActivationFailureReopensDiscoveryGate()` to `tests/nfc/ProtocolTests.cpp`, covering the true-to-false transition and idempotent repeated release.
+4. Added `pn532-android12l-native-stack` to the existing NFC workflow's push branches so this branch runs the portable protocol tests and ARM64 HAL build.
+
+This is a narrowly scoped recovery fix. It does not alter the successful one-target auto-activation packet, invent target metadata, change NFA behavior, or force the NFC service to remain active while Android NFC is disabled.
+
+Validation status: source changes are committed; CI execution and hardware regression are pending. The portable test currently proves the atomic announcement-gate transition; integrated PollLoop/bridge fault-injection coverage is still required.
+
 ## Planned stages
 
 - [ ] Stage 0: identify the installed tablet ROM/native NFC baseline and pin matching source revisions.
 - [ ] Stage 1: import/pin Android 12L `system/nfc` source and produce a reproducible unmodified native-library build.
 - [ ] Stage 2: trace NFA discovery/activation/deactivation state transitions and prove the direct-activation compatibility gap or rule it out.
 - [ ] Stage 3: implement the smallest standards-consistent NFA change for the HAL contract.
-- [ ] Stage 4: align HAL capability reporting, NCI command handling, event sequencing and error recovery.
+- [ ] Stage 4: align HAL capability reporting, NCI command handling, event sequencing and error recovery (failed single-target activation guard recovery implemented; validation pending).
 - [ ] Stage 5: add integrated NFA/HAL state-machine regression tests.
 - [ ] Stage 6: build the matched ARM64 HAL and native library in one pinned environment.
 - [ ] Stage 7: package an NFC-only install/rollback artifact.
