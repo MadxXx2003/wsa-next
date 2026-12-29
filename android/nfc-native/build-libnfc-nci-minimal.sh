@@ -240,6 +240,7 @@ explicit_non_target = {
     ("build/soong/scripts/hiddenapi/Android.bp", "generate_hiddenapi_lists"),
     ("build/soong/bloaty/Android.bp", "bloaty_merger"),
     ("build/make/tools/releasetools/Android.bp", "ota_metadata_proto"),
+    ("build/make/tools/releasetools/Android.bp", "releasetools_add_img_to_target_files"),
     ("build/soong/linkerconfig/proto/Android.bp", "linker_config_proto"),
     ("system/bt/gd/rust/common/Android.bp", "libbt_common"),
     ("system/bt/gd/rust/gddi/Android.bp", "libgddi_macros"),
