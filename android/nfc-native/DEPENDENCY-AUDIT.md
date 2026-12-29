@@ -51,6 +51,7 @@ This is a deliberately conservative first closure. It is not yet claimed to be t
 
 Build engine and host tools:
 - build/make
+- external/starlark-go (required by build/make/tools/rbcrun: go-starlark-starlark, go-starlark-starlarkstruct, go-starlark-starlarktest)
 - build/soong
 - build/blueprint
 - prebuilts/build-tools
