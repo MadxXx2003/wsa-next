@@ -211,6 +211,33 @@ jobs:
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
           print("Disabled unrelated FrameworkStatsdTest module for NFC-only graph generation.")
           PY
+          # The StatsD bootclasspath fragment and its SDK packaging module
+          # are separate Soong modules; disabling the APEX and service alone
+          # still leaves the fragment validating framework-statsd's dex jar.
+          # Exclude these two StatsD-only packaging modules as well.
+          python3 - "$ANDROID_TOP/packages/modules/StatsD/apex/Android.bp" <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          modules = {
+              "bootclasspath_fragment": "com.android.os.statsd-bootclasspath-fragment",
+              "sdk": "statsd-module-sdk",
+          }
+          for module_type, name in modules.items():
+              pattern = re.compile(
+                  r'(' + re.escape(module_type) + r'\\s*\\{(?:(?!\\n\\}).)*?\\n\\s*name:\\s*"' + re.escape(name) + r'",)',
+                  re.S,
+              )
+              source, count = pattern.subn(
+                  lambda m: m.group(1) + chr(10) + '    enabled: false,',
+                  source,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit(f"Expected exactly one {name} {module_type}; refusing an ambiguous patch")
+              print(f"Disabled unrelated {name} module.")
+          path.write_text(source, encoding="utf-8")
+          PY
           # service-statsd is also unrelated to libnfc-nci. Its standalone
           # Java module still enters Soong's graph even after the StatsD APEX
           # packages are disabled, and its framework-statsd.impl dependency
