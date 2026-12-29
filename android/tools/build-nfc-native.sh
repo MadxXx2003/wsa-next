@@ -16,7 +16,7 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 [[ -n "$ANDROID_TOP" && -f "$ANDROID_TOP/build/envsetup.sh" ]] || fail "Set ANDROID_BUILD_TOP to a complete Android/LineageOS source tree."
 ANDROID_TOP=$(cd "$ANDROID_TOP" && pwd)
 NFC_DIR="$ANDROID_TOP/system/nfc"
-[[ -d "$NFC_DIR/.git" ]] || fail "Missing git checkout: $NFC_DIR"
+[[ -e "$NFC_DIR/.git" ]] || fail "Missing git checkout: $NFC_DIR"
 [[ -f "$NFC_DIR/src/Android.bp" ]] || fail "Missing system/nfc/src/Android.bp"
 command -v repo >/dev/null || fail "repo tool is required in PATH."
 command -v sha256sum >/dev/null || fail "sha256sum is required."
