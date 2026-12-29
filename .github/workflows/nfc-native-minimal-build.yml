@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euxo pipefail
           cd "$ANDROID_TOP"
-          repo init             -u https://github.com/LineageOS/android.git             -b lineage-19.1             --partial-clone             --clone-filter=blob:none             --no-clone-bundle
+          repo init -u https://github.com/LineageOS/android.git -b lineage-19.1 --partial-clone --clone-filter=blob:none --no-clone-bundle
           git -C .repo/manifests fetch --no-tags origin "$LINEAGE_MANIFEST_COMMIT"
           git -C .repo/manifests checkout --detach "$LINEAGE_MANIFEST_COMMIT"
           test "$(git -C .repo/manifests rev-parse HEAD)" = "$LINEAGE_MANIFEST_COMMIT"
@@ -84,7 +84,6 @@ jobs:
             external/libcxxabi
             external/golang-protobuf
             external/protobuf
-            external/valgrind
             external/zlib
             frameworks/proto_logging
             hardware/interfaces
@@ -148,7 +147,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ANDROID_BUILD_TOP="$ANDROID_TOP"           NFC_NATIVE_OUT="$NFC_NATIVE_OUT"           NFC_BUILD_JOBS="$NFC_BUILD_JOBS"             bash android/nfc-native/build-libnfc-nci-minimal.sh
+          ANDROID_BUILD_TOP="$ANDROID_TOP" NFC_NATIVE_OUT="$NFC_NATIVE_OUT" NFC_BUILD_JOBS="$NFC_BUILD_JOBS" bash android/nfc-native/build-libnfc-nci-minimal.sh
           df -hT "$ANDROID_TOP"
           du -sh "$ANDROID_TOP"
 
