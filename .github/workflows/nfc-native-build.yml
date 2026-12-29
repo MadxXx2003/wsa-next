@@ -1,4 +1,4 @@
-name: Android 12L NFC partial-clone disk preflight
+name: Android 12L libnfc-nci build (14 GiB cap)
 
 on:
   workflow_dispatch:
@@ -7,29 +7,41 @@ on:
       - pn532-android12l-native-stack
     paths:
       - '.github/workflows/nfc-native-build.yml'
+      - 'android/nfc-native/**'
 
 permissions:
   contents: read
 
 jobs:
-  partial-clone-preflight:
+  build-libnfc-nci:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
+    env:
+      LINEAGE_MANIFEST_COMMIT: 2edb0c1023cd6bd69ea13c4887c91d91a314c684
+      NFC_SOURCE_REV: 4514f6081f3a7ffabfacd83c0330ddbc774a77d5
+      DISK_IMAGE: ${{ runner.temp }}/android-src-14g.img
+      ANDROID_TOP: ${{ runner.temp }}/android-src
+      NFC_NATIVE_OUT: ${{ runner.temp }}/android-src/nfc-artifacts
+      NFC_BUILD_JOBS: '2'
+
     steps:
-      - name: Check out WSA-Next build scripts
+      - name: Check out WSA-Next NFC build scripts and patches
         uses: actions/checkout@v4
 
-      - name: Record clean runner capacity
+      - name: Create a hard 14 GiB source-and-build filesystem
         shell: bash
         run: |
           set -euxo pipefail
-          echo "=== Runner ==="
-          uname -a
           df -hT
-          echo "=== Runner workspace capacity ==="
-          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
-          echo "=== Memory ==="
-          free -h
+          truncate -s 14G "$DISK_IMAGE"
+          mkfs.ext4 -F -m 0 "$DISK_IMAGE"
+          mkdir -p "$ANDROID_TOP"
+          sudo mount -o loop "$DISK_IMAGE" "$ANDROID_TOP"
+          sudo chown "$(id -u):$(id -g)" "$ANDROID_TOP"
+          echo "ANDROID_TOP=$ANDROID_TOP" >> "$GITHUB_ENV"
+          echo "TMPDIR=$ANDROID_TOP/.tmp" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_TOP/.tmp"
+          df -hT "$ANDROID_TOP"
 
       - name: Install repo launcher
         shell: bash
@@ -40,96 +52,138 @@ jobs:
           sudo install -m 0755 /tmp/repo /usr/local/bin/repo
           repo --version
 
-      - name: Initialize pinned LineageOS manifest with blobless partial clone
+      - name: Initialize the pinned blobless LineageOS manifest
         shell: bash
         run: |
           set -euxo pipefail
-          mkdir -p "$RUNNER_TEMP/android-src"
-          cd "$RUNNER_TEMP/android-src"
+          cd "$ANDROID_TOP"
           repo init \
             -u https://github.com/LineageOS/android.git \
             -b lineage-19.1 \
             --partial-clone \
             --clone-filter=blob:none \
             --no-clone-bundle
-          git -C .repo/manifests fetch --no-tags origin 2edb0c1023cd6bd69ea13c4887c91d91a314c684
-          git -C .repo/manifests checkout --detach 2edb0c1023cd6bd69ea13c4887c91d91a314c684
-          test "$(git -C .repo/manifests rev-parse HEAD)" = "2edb0c1023cd6bd69ea13c4887c91d91a314c684"
+          git -C .repo/manifests fetch --no-tags origin "$LINEAGE_MANIFEST_COMMIT"
+          git -C .repo/manifests checkout --detach "$LINEAGE_MANIFEST_COMMIT"
+          test "$(git -C .repo/manifests rev-parse HEAD)" = "$LINEAGE_MANIFEST_COMMIT"
           repo manifest -o "$RUNNER_TEMP/manifest-pinned.xml"
+          df -hT "$ANDROID_TOP"
 
-      - name: Sync NFC and first-pass Soong dependency projects
+      - name: Sync only the declared libnfc-nci build dependency projects
         shell: bash
         run: |
-          set -uo pipefail
-          cd "$RUNNER_TEMP/android-src"
-          report="$RUNNER_TEMP/nfc-partial-clone-sync.log"
-          : > "$report"
+          set -Eeuo pipefail
+          cd "$ANDROID_TOP"
           projects=(
             build/make
             build/soong
             build/blueprint
-            system/nfc
+            bionic
+            device/generic/arm64
+            device/generic/common
+            external/boringssl
+            external/libchrome
+            external/libcxx
+            external/libcxxabi
+            external/zlib
+            frameworks/native
+            frameworks/proto_logging
+            hardware/interfaces
+            hardware/libhardware
+            prebuilts/build-tools
+            prebuilts/clang/host/linux-x86
+            prebuilts/go/linux-x86
+            prebuilts/jdk/jdk11
             system/core
             system/libbase
+            system/libfmq
             system/libhidl
-            system/libutils
             system/logging
-            bionic
-            hardware/libhardware
-            hardware/interfaces
-            external/libchrome
-            external/zlib
-            prebuilts/clang/host/linux-x86
-            prebuilts/build-tools
-            prebuilts/go/linux-x86
-            prebuilts/jdk/jdk17/linux-x86
+            system/nfc
           )
+          repo list -p > "$RUNNER_TEMP/manifest-project-paths.txt"
           for project in "${projects[@]}"; do
-            echo "===== SYNC $project =====" | tee -a "$report"
-            if repo sync --no-manifest-update --force-sync --no-tags --no-clone-bundle -c -j2 "$project" 2>&1 | tee -a "$report"; then
-              echo "SYNC_RESULT $project SUCCESS" | tee -a "$report"
-            else
-              rc=$?
-              echo "SYNC_RESULT $project FAILED rc=$rc" | tee -a "$report"
+            if ! grep -Fxq "$project" "$RUNNER_TEMP/manifest-project-paths.txt"; then
+              echo "ERROR: '$project' is not a project path in the pinned manifest." >&2
+              exit 1
             fi
-            df -h "$RUNNER_TEMP" | tee -a "$report"
           done
+          : > "$RUNNER_TEMP/nfc-sync.log"
+          for project in "${projects[@]}"; do
+            echo "===== SYNC $project =====" | tee -a "$RUNNER_TEMP/nfc-sync.log"
+            repo sync --no-manifest-update --force-sync --no-tags --no-clone-bundle -c -j2 "$project" 2>&1 | tee -a "$RUNNER_TEMP/nfc-sync.log"
+            used=$(du -sx --block-size=1 "$ANDROID_TOP" | awk '{print $1}')
+            echo "SOURCE_AND_BUILD_FS_USED_BYTES=$used"
+            df -hT "$ANDROID_TOP"
+          done
+          test "$(git -C .repo/manifests rev-parse HEAD)" = "$LINEAGE_MANIFEST_COMMIT"
+          git -C system/nfc rev-parse --verify HEAD
 
-      - name: Measure partial-clone checkout and remaining capacity
+      - name: Pin NFC source and validate the WSA-Next patch
         shell: bash
         run: |
           set -euxo pipefail
-          cd "$RUNNER_TEMP/android-src"
-          test "$(git -C .repo/manifests rev-parse HEAD)" = "2edb0c1023cd6bd69ea13c4887c91d91a314c684"
-          git -C system/nfc rev-parse --verify HEAD >/dev/null
-          {
-            echo "Manifest commit: $(git -C .repo/manifests rev-parse HEAD)"
-            echo "NFC commit: $(git -C system/nfc rev-parse HEAD)"
-            echo
-            echo "=== Filesystem after partial sync ==="
-            df -hT "$RUNNER_TEMP"
-            echo
-            echo "=== Source tree footprint ==="
-            du -sh .
-            du -xhd2 .repo/projects 2>/dev/null | sort -h | tail -40 || true
-            echo
-            echo "=== Largest checked-out project trees ==="
-            for p in build/make build/soong build/blueprint system/nfc system/core system/libbase system/libhidl system/libutils system/logging bionic hardware/libhardware hardware/interfaces external/libchrome external/zlib prebuilts/clang/host/linux-x86 prebuilts/build-tools prebuilts/go/linux-x86 prebuilts/jdk/jdk17/linux-x86; do
-              [ ! -e "$p" ] || du -sh "$p"
-            done
-            echo
-            echo "=== Repo object and checkout totals ==="
-            du -sh .repo 2>/dev/null || true
-            du -sh --exclude=.repo . 2>/dev/null || true
-          } | tee "$RUNNER_TEMP/nfc-partial-clone-preflight.txt"
+          git -C "$ANDROID_TOP/system/nfc" fetch --no-tags origin "$NFC_SOURCE_REV"
+          git -C "$ANDROID_TOP/system/nfc" checkout --detach "$NFC_SOURCE_REV"
+          test "$(git -C "$ANDROID_TOP/system/nfc" rev-parse HEAD)" = "$NFC_SOURCE_REV"
+          bash android/nfc-native/check-patches.sh "$ANDROID_TOP/system/nfc"
+          df -hT "$ANDROID_TOP"
 
-      - name: Upload disk and source measurements
+      - name: Build pristine libnfc-nci only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$ANDROID_TOP"
+          source build/envsetup.sh
+          lunch aosp_arm64-userdebug
+          m -j"$NFC_BUILD_JOBS" libnfc-nci
+          lib="$ANDROID_PRODUCT_OUT/system/lib64/libnfc-nci.so"
+          test -s "$lib"
+          mkdir -p "$NFC_NATIVE_OUT"
+          install -m 0644 "$lib" "$NFC_NATIVE_OUT/libnfc-nci-pristine.so"
+          sha256sum "$NFC_NATIVE_OUT/libnfc-nci-pristine.so" | tee "$NFC_NATIVE_OUT/pristine.sha256"
+          df -hT "$ANDROID_TOP"
+
+      - name: Apply reviewed NFC patch and build patched libnfc-nci only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash android/nfc-native/check-patches.sh "$ANDROID_TOP/system/nfc" --apply
+          cd "$ANDROID_TOP"
+          source build/envsetup.sh
+          lunch aosp_arm64-userdebug
+          m -j"$NFC_BUILD_JOBS" libnfc-nci
+          lib="$ANDROID_PRODUCT_OUT/system/lib64/libnfc-nci.so"
+          test -s "$lib"
+          install -m 0644 "$lib" "$NFC_NATIVE_OUT/libnfc-nci-patched.so"
+          sha256sum "$NFC_NATIVE_OUT/libnfc-nci-patched.so" | tee "$NFC_NATIVE_OUT/patched.sha256"
+          {
+            echo "Manifest commit: $LINEAGE_MANIFEST_COMMIT"
+            echo "NFC source commit: $NFC_SOURCE_REV"
+            echo "Product: aosp_arm64-userdebug"
+            echo "Build target: libnfc-nci only"
+            echo "Build jobs: $NFC_BUILD_JOBS"
+            echo "Filesystem cap: 14 GiB (ext4 image)"
+            echo "No full ROM, kernel, device image, or NFC HAL target was built."
+          } > "$NFC_NATIVE_OUT/build-info.txt"
+          df -hT "$ANDROID_TOP"
+          du -sh "$ANDROID_TOP"
+
+      - name: Upload libnfc-nci outputs and diagnostic logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nfc-partial-clone-disk-preflight
+          name: android-12l-libnfc-nci-14g
           path: |
-            ${{ runner.temp }}/nfc-partial-clone-preflight.txt
-            ${{ runner.temp }}/nfc-partial-clone-sync.log
+            ${{ runner.temp }}/android-src/nfc-artifacts/
+            ${{ runner.temp }}/nfc-sync.log
+            ${{ runner.temp }}/manifest-project-paths.txt
             ${{ runner.temp }}/manifest-pinned.xml
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Unmount the capped source filesystem
+        if: always()
+        shell: bash
+        run: |
+          sudo umount "$ANDROID_TOP" || true
