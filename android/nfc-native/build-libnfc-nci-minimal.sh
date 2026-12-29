@@ -232,35 +232,35 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         # still exposes its default Java variant, so explicitly add a disabled
         # Java backend without touching cpp/ndk. If a backend exists, update
         # only its java sub-block; an already-disabled backend is a no-op.
-        backend_match = re.search(r'\\bbackend\\s*:\\s*\\{', block)
+        backend_match = re.search(r'\bbackend\s*:\s*\{', block)
         if not backend_match:
             close = block.rfind("}")
             if close < 0:
                 raise SystemExit(f"Cannot locate end of AIDL interface {module_name}")
             replacement_block = (
                 block[:close]
-                + '    backend: {\\n        java: { enabled: false, },\\n    },\\n'
+                + '    backend: {\n        java: { enabled: false, },\n    },\n'
                 + block[close:]
             )
         else:
             backend_open = backend_match.end() - 1
             backend_end = matching_brace(block, backend_open)
             backend = block[backend_open:backend_end]
-            java_match = re.search(r'\\bjava\\s*:\\s*\\{', backend)
+            java_match = re.search(r'\bjava\s*:\s*\{', backend)
             if not java_match:
-                backend_replacement = backend[:1] + '\\n        java: { enabled: false, },' + backend[1:]
+                backend_replacement = backend[:1] + '\n        java: { enabled: false, },' + backend[1:]
             else:
                 java_open = backend_open + java_match.end() - 1
                 java_end = matching_brace(block, java_open)
                 java_block = block[java_open:java_end]
-                enabled_match = re.search(r'\\benabled\\s*:\\s*(true|false)\\b', java_block)
+                enabled_match = re.search(r'\benabled\s*:\s*(true|false)\b', java_block)
                 if enabled_match and enabled_match.group(1) == "false":
                     backend_replacement = backend
                 elif enabled_match:
                     java_replacement = java_block[:enabled_match.start(1)] + "false" + java_block[enabled_match.end(1):]
                     backend_replacement = backend[:java_open - backend_open] + java_replacement + backend[java_end - backend_open:]
                 else:
-                    java_replacement = java_block[:1] + '\\n            enabled: false,' + java_block[1:]
+                    java_replacement = java_block[:1] + '\n            enabled: false,' + java_block[1:]
                     backend_replacement = backend[:java_open - backend_open] + java_replacement + backend[java_end - backend_open:]
             replacement_block = block[:backend_open] + backend_replacement + block[backend_end:]
         source = source[:start] + replacement_block + source[end:]
