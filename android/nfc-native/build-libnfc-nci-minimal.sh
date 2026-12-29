@@ -102,9 +102,9 @@ echo "== Soong graph preflight with narrow unrelated-module pruning =="
   set -o pipefail
   : > "$ARTIFACT_DIR/soong-graph-preflight.log"
   graph_ok=0
-  for pass in $(seq 1 40); do
+  for pass in $(seq 1 100); do
     pass_log="$ARTIFACT_DIR/soong-graph-preflight-pass-$pass.log"
-    echo "== Soong graph pass $pass/40 =="
+    echo "== Soong graph pass $pass/100 =="
     # Avoid a tee pipeline here: capture m's exit status directly so a
     # failed Soong graph always reaches the diagnostic classifier below.
     set +e
@@ -561,7 +561,7 @@ PY
     fi
   done
   if [[ "$graph_ok" != 1 ]]; then
-    echo "Soong graph did not complete after 40 narrow pruning passes." >&2
+    echo "Soong graph did not complete after 100 narrow pruning passes." >&2
     exit 1
   fi
 )
