@@ -364,6 +364,10 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
             or (normalized_rel == "external/protobuf/Android.bp"
                 and module_name == "libcore_private"
                 and all(x.startswith("libcore_private.") for x in owners))
+            # The Soong diagnostic names the public alias, while block_at()
+            # resolves the underlying sysprop_library declaration name.
+            or (normalized_rel == "system/core/init/sysprop/Android.bp"
+                and module_name == "com.android.sysprop.init")
         )
         explicit_statsd_sdk = (
             normalized_rel == "packages/modules/StatsD/framework/Android.bp"
