@@ -93,6 +93,7 @@ jobs:
             frameworks/proto_logging
             libnativehelper
             hardware/interfaces
+            kernel/configs
             hardware/libhardware
             system/bt
             packages/modules/StatsD
