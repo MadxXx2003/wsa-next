@@ -224,6 +224,25 @@ jobs:
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
           print("Disabled unrelated service-statsd module for NFC-only graph generation.")
           PY
+          # The StatsD APEX bootclasspath fragment validates that its
+          # framework-statsd java_sdk_library provides a dex jar. This
+          # module is parsed globally but is not in libnfc-nci's build
+          # dependency closure. Explicitly enable dex output so Soong can
+          # validate the unrelated bootclasspath fragment without pulling
+          # StatsD Java into the NFC build.
+          python3 - "$ANDROID_TOP/packages/modules/StatsD/framework/Android.bp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old = 'java_sdk_library {' + chr(10) + '    name: "framework-statsd",'
+          new = old + chr(10) + '    compile_dex: true,'
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one framework-statsd java_sdk_library; refusing an ambiguous patch")
+          if new in source:
+              raise SystemExit("framework-statsd compile_dex workaround is already present")
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print("Enabled dex output for framework-statsd to satisfy unrelated StatsD APEX graph validation.")
+          PY
           # Lineage's generated kernel headers module is unrelated to this
           # kernel-less NFC product. Its command references PATH_OVERRIDE_SOONG,
           # which is normally exported by a device BoardConfig; this product
