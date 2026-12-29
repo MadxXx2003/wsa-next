@@ -67,3 +67,13 @@ java_defaults {
     // module SDK defaults and their unrelated framework build dependencies.
     name: "framework-module-defaults",
 }
+
+cc_defaults {
+    // The real aidl VTS helper defaults are used by AIDL HAL VTS test
+    // targets throughout hardware/interfaces. Soong parses those test
+    // declarations globally, but none is in the libnfc-nci build graph.
+    // Keep this empty graph-only default; do not pull VTS helper libraries
+    // into the NFC product. Replace it with the upstream provider if a VTS
+    // target is ever selected.
+    name: "use_libaidlvintf_gtest_helper_static",
+}
