@@ -2,7 +2,7 @@
 name: NFC PC/SC ADB bridge
 on:
   push:
-    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware, nci-physical-reselect-experiment, nci-type2-fallback-and-apdu-guard, pn532-driven-nci-discovery, pn532-iso-dep-aosp12l-fix, pn532-aosp12-completion]
+    branches: [nfc-pcsc-adb-magisk, pn532-bluepill-firmware, nci-physical-reselect-experiment, nci-type2-fallback-and-apdu-guard, pn532-driven-nci-discovery, pn532-iso-dep-aosp12l-fix, pn532-aosp12-completion, pn532-android12l-native-stack]
   pull_request:
     branches: [nfc-pcsc-adb-magisk, pn532-iso-dep-aosp12l-fix]
   workflow_dispatch:
