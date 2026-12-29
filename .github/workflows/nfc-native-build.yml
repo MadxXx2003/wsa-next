@@ -125,7 +125,7 @@ jobs:
           for project in "${projects[@]}"; do
             echo "===== SYNC $project =====" | tee -a "$RUNNER_TEMP/nfc-sync.log"
             repo sync --no-manifest-update --force-sync --no-tags --no-clone-bundle -c -j2 "$project" 2>&1 | tee -a "$RUNNER_TEMP/nfc-sync.log"
-            used=$(du -sx --block-size=1 "$ANDROID_TOP" | awk '{print $1}')
+            used=$(du -sx --exclude=lost+found --block-size=1 "$ANDROID_TOP" | awk '{print $1}')
             echo "SOURCE_AND_BUILD_FS_USED_BYTES=$used"
             df -hT "$ANDROID_TOP"
           done
