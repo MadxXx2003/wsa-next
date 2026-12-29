@@ -255,6 +255,33 @@ jobs:
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
           print("Disabled unrelated sensitive_pn.xml prebuilt for NFC-only graph generation.")
           PY
+          # The framework VINTF compatibility matrices are unrelated to
+          # libnfc-nci. In this pinned tree, the VINTF Soong rule unconditionally
+          # adds a dependency on compatibility_matrix_schema, whose provider
+          # lives in system/libvintf (not in this deliberately limited source
+          # closure). Android 12L's rule dereferences the absent dependency and
+          # panics instead of reporting a normal missing-module error. Disable
+          # only the five framework matrix modules; do not stub the XSD or
+          # alter the VINTF rule used by real device builds.
+          python3 - "$ANDROID_TOP/hardware/interfaces/compatibility_matrices/Android.bp" <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          names = [
+              "framework_compatibility_matrix.3.xml",
+              "framework_compatibility_matrix.4.xml",
+              "framework_compatibility_matrix.5.xml",
+              "framework_compatibility_matrix.6.xml",
+              "framework_compatibility_matrix.current.xml",
+          ]
+          for name in names:
+              pattern = re.compile(r'(vintf_compatibility_matrix\s*\{(?:(?!\n\}).)*?\n\s*name:\s*"' + re.escape(name) + r'",)')
+              source, count = pattern.subn(lambda m: m.group(1) + '\\n    enabled: false,', source, count=1, flags=re.S)
+              if count != 1:
+                  raise SystemExit(f"Expected exactly one {name} declaration; refusing an ambiguous patch")
+          path.write_text(source, encoding="utf-8")
+          print("Disabled the five unrelated framework VINTF compatibility matrix modules.")
+          PY
           df -hT "$ANDROID_TOP"
 
       - name: Build pristine and patched libnfc-nci only
