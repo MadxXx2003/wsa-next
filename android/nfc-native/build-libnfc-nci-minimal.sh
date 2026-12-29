@@ -16,6 +16,7 @@ ORIGINAL_NFC_HEAD=""
 LINEAGE_ENVSETUP=""
 LINEAGE_ENVSETUP_BACKUP=""
 LINEAGE_ENVSETUP_WAS_PRESENT=0
+LINEAGE_ENVSETUP_MODIFIED=0
 CLEANUP_ACTIVE=0
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -26,13 +27,15 @@ cleanup() {
       git -C "$NFC_DIR" reset --hard "$ORIGINAL_NFC_HEAD" >/dev/null 2>&1 || true
       git -C "$NFC_DIR" clean -fd >/dev/null 2>&1 || true
     fi
-    if [[ "$LINEAGE_ENVSETUP_WAS_PRESENT" == 1 ]]; then
-      cp -p "$LINEAGE_ENVSETUP_BACKUP" "$LINEAGE_ENVSETUP"
-      rm -f "$LINEAGE_ENVSETUP_BACKUP"
-    elif [[ -n "$LINEAGE_ENVSETUP" ]]; then
-      rm -f "$LINEAGE_ENVSETUP"
-      rmdir --ignore-fail-on-non-empty "$(dirname "$LINEAGE_ENVSETUP")" 2>/dev/null || true
-      rmdir --ignore-fail-on-non-empty "$(dirname "$(dirname "$LINEAGE_ENVSETUP")")" 2>/dev/null || true
+    if [[ "$LINEAGE_ENVSETUP_MODIFIED" == 1 ]]; then
+      if [[ "$LINEAGE_ENVSETUP_WAS_PRESENT" == 1 ]]; then
+        cp -p "$LINEAGE_ENVSETUP_BACKUP" "$LINEAGE_ENVSETUP"
+        rm -f "$LINEAGE_ENVSETUP_BACKUP"
+      else
+        rm -f "$LINEAGE_ENVSETUP"
+        rmdir --ignore-fail-on-non-empty "$(dirname "$LINEAGE_ENVSETUP")" 2>/dev/null || true
+        rmdir --ignore-fail-on-non-empty "$(dirname "$(dirname "$LINEAGE_ENVSETUP")")" 2>/dev/null || true
+      fi
     fi
   fi
   exit "$rc"
