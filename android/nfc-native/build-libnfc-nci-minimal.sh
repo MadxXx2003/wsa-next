@@ -228,6 +228,14 @@ explicit_non_target = {
     ("build/soong/scripts/hiddenapi/Android.bp", "verify_overlaps"),
     ("build/soong/scripts/hiddenapi/Android.bp", "merge_csv"),
     ("build/soong/scripts/hiddenapi/Android.bp", "generate_hiddenapi_lists"),
+    ("system/sepolicy/tools/Android.bp", "sepolicy-check"),
+    ("system/sepolicy/tools/Android.bp", "checkseapp"),
+    ("system/sepolicy/tools/Android.bp", "version_policy"),
+    ("system/sepolicy/tools/Android.bp", "checkfc"),
+    ("system/sepolicy/tools/sepolicy-analyze/Android.bp", "sepolicy-analyze"),
+}
+explicit_owner_prefixes = {
+    ("hardware/interfaces/automotive/evs/1.1/Android.bp", "android.hardware.automotive.evs@1.1"),
 }
 explicit_owner_aliases = {
     ("system/core/init/sysprop/Android.bp", "com.android.sysprop.init_public"): "com.android.sysprop.init",
@@ -246,6 +254,8 @@ for rel, line, owner, missing in diagnostics:
     explicit = (
         (normalized_rel, owner) in explicit_non_target
         or (normalized_rel, owner) in explicit_owner_aliases
+        or any(normalized_rel == path and owner.startswith(prefix)
+               for path, prefix in explicit_owner_prefixes)
         or (normalized_rel == "packages/modules/StatsD/framework/Android.bp"
             and owner.startswith("framework-statsd."))
         or (normalized_rel == "external/protobuf/Android.bp"
@@ -361,6 +371,9 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         explicit_module = (
             (normalized_rel, module_name) in explicit_non_target
             or any(explicit_owner_aliases.get((normalized_rel, owner)) == module_name for owner in owners)
+            or any(normalized_rel == path and module_name == prefix
+                   and all(owner.startswith(prefix) for owner in owners)
+                   for path, prefix in explicit_owner_prefixes)
             or (normalized_rel == "external/protobuf/Android.bp"
                 and module_name == "libcore_private"
                 and all(x.startswith("libcore_private.") for x in owners))
