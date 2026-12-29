@@ -85,9 +85,6 @@ jobs:
             external/libcxxabi
             external/golang-protobuf
             external/protobuf
-            external/selinux
-            external/tinyxml2
-            external/libxml2
             external/zlib
             frameworks/native
             frameworks/proto_logging
@@ -105,9 +102,6 @@ jobs:
             system/libfmq
             system/libhidl
             system/libhwbinder
-            system/libvintf
-            system/libziparchive
-            system/libprocinfo
             system/logging
             system/media
             system/nfc
