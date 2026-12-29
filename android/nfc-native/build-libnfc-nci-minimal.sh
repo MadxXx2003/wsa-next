@@ -219,8 +219,21 @@ explicit_non_target = {
     ("packages/modules/StatsD/framework/Android.bp", "framework-statsd"),
     ("packages/modules/StatsD/framework/Android.bp", "statslog-statsd"),
     ("packages/modules/StatsD/statsd/tools/localtools/Android.bp", "statsd_localdrive"),
+    ("packages/modules/StatsD/statsd/tools/localtools/Android.bp", "statsd_testdrive_lib"),
     ("system/logging/rust/Android.bp", "liblogger"),
+    ("external/protobuf/Android.bp", "libprotobuf-python"),
+    ("external/protobuf/Android.bp", "libcore_private.stubs"),
+    ("external/libchrome/Android.bp", "android.mojo"),
+    ("build/soong/scripts/hiddenapi/Android.bp", "verify_overlaps"),
+    ("build/soong/scripts/hiddenapi/Android.bp", "merge_csv"),
+    ("build/soong/scripts/hiddenapi/Android.bp", "generate_hiddenapi_lists"),
 }
+explicit_owner_aliases = {
+    ("frameworks/native/libs/gui/sysprop/Android.bp", "LibGuiProperties_public"): "LibGuiProperties",
+    ("frameworks/native/services/surfaceflinger/sysprop/Android.bp", "SurfaceFlingerProperties_public"): "SurfaceFlingerProperties",
+    ("frameworks/native/services/inputflinger/sysprop/Android.bp", "InputFlingerProperties_public"): "InputFlingerProperties",
+}
+
 
 candidates = {}
 unsafe = []
@@ -229,13 +242,16 @@ for rel, line, owner, missing in diagnostics:
     normalized_rel = rel.removeprefix("./")
     explicit = (
         (normalized_rel, owner) in explicit_non_target
+        or (normalized_rel, owner) in explicit_owner_aliases
         or (normalized_rel == "packages/modules/StatsD/framework/Android.bp"
             and owner.startswith("framework-statsd."))
+        or (normalized_rel == "external/protobuf/Android.bp"
+            and owner.startswith("libcore_private."))
     )
-    aidl_java = owner.endswith("-java")
+    aidl_java = re.search(r"-java(?:-shallow|-constants)?$", owner) is not None
     docs = owner.endswith(".docs")
     overlay = owner.endswith("Overlay")
-    test = re.search(r"(^|[._-])(test|tests)([._-]|$)", low) is not None or low.endswith("test")
+    test = re.search(r"(^|[._-])tests?([._-]|[0-9]|$)", low) is not None or low.endswith("test")
     if aidl_java or docs or overlay or test or explicit:
         candidates.setdefault((rel, int(line)), set()).add(owner)
     else:
@@ -261,15 +277,39 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         raise SystemExit(f"Refusing unnamed declaration at {rel}:{line_no}")
     module_name = name_match.group(1)
 
-    if module_type == "aidl_interface" and (
-        all(x.endswith("-java") for x in owners)
+    if module_type == "hidl_interface" and all(
+        re.search(r"-java(?:-shallow|-constants)?$", x) for x in owners
+    ):
+        # HIDL interfaces generate separate Java and Java-constants variants.
+        # This NFC-only product consumes the native interfaces, not these Java
+        # wrappers, so disable only those generators and preserve C++/NDK output.
+        replacement_block = block
+        for prop in ("gen_java", "gen_java_constants"):
+            prop_match = re.search(r"\\b" + prop + r"\\s*:\\s*(true|false)\\b", replacement_block)
+            if prop_match:
+                if prop_match.group(1) == "true":
+                    replacement_block = (
+                        replacement_block[:prop_match.start(1)] + "false"
+                        + replacement_block[prop_match.end(1):]
+                    )
+            else:
+                close = replacement_block.rfind("}")
+                if close < 0:
+                    raise SystemExit(f"Cannot locate end of HIDL interface {module_name}")
+                replacement_block = replacement_block[:close] + f"    {prop}: false,\\n" + replacement_block[close:]
+        source = source[:start] + replacement_block + source[end:]
+        path.write_text(source, encoding="utf-8")
+        changed += 1
+        print(f"Disabled HIDL Java generators for {module_name} at {rel}:{line_no}; native interface retained.", flush=True)
+    elif module_type == "aidl_interface" and (
+        all(re.search(r"-java(?:-shallow|-constants)?$", x) for x in owners)
         or (rel, line_no) in dependent_backend_candidates
     ):
         # Generated Java variants normally match the AIDL interface name.
         # Imported-backend diagnostics instead name the consuming interface,
         # which may use a distinct *_interface module name. Trust the exact
         # diagnostic path/line in that case.
-        expected = re.escape(module_name) + r"(?:-V[0-9]+)?-java"
+        expected = re.escape(module_name) + r"(?:-V[0-9]+)?-java(?:-shallow|-constants)?"
         if (rel, line_no) not in dependent_backend_candidates and not all(re.fullmatch(expected, x) for x in owners):
             raise SystemExit(f"AIDL Java owner does not match {module_name}: {sorted(owners)}")
         # Some pinned AIDL interfaces omit the java backend entirely. Soong
@@ -315,7 +355,13 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         if module_type == "aidl_interface":
             raise SystemExit(f"Refusing to remove complete AIDL interface {module_name}; only Java backend pruning is allowed.")
         normalized_rel = rel.removeprefix("./")
-        explicit_module = (normalized_rel, module_name) in explicit_non_target
+        explicit_module = (
+            (normalized_rel, module_name) in explicit_non_target
+            or any(explicit_owner_aliases.get((normalized_rel, owner)) == module_name for owner in owners)
+            or (normalized_rel == "external/protobuf/Android.bp"
+                and module_name == "libcore_private"
+                and all(x.startswith("libcore_private.") for x in owners))
+        )
         explicit_statsd_sdk = (
             normalized_rel == "packages/modules/StatsD/framework/Android.bp"
             and module_name == "framework-statsd"
