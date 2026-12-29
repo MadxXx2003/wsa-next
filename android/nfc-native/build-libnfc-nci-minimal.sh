@@ -217,8 +217,8 @@ def block_at(source, line_no, rel):
     # backend, not necessarily the opening line of the owning aidl_interface.
     # Walk backwards to the nearest enclosing top-level module declaration.
     for candidate_line in range(line_no - 1, -1, -1):
-        candidate = lines[candidate_line].rstrip("\\r\\n")
-        header = re.fullmatch(r"\\s*([A-Za-z0-9_]+)\\s*\\{\\s*(?://.*)?", candidate)
+        candidate = lines[candidate_line].rstrip("\r\n")
+        header = re.fullmatch(r"\s*([A-Za-z0-9_]+)\s*\{\s*(?://.*)?", candidate)
         if not header:
             continue
         opening = offsets[candidate_line] + candidate.index("{")
