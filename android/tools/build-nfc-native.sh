@@ -80,7 +80,9 @@ build_targets() {
     [[ -s "$lib" ]] || { echo "Missing Soong output: $lib" >&2; exit 1; }
     [[ -s "$hal" ]] || { echo "Missing Soong output: $hal" >&2; exit 1; }
     install -D -m 0644 "$lib" "$ARTIFACT_DIR/libnfc-nci-$label.so"
-    install -D -m 0755 "$hal" "$ARTIFACT_DIR/android.hardware.nfc@1.2-service.pcsc-$label"
+    if [[ "$label" == pristine ]]; then
+      install -D -m 0755 "$hal" "$ARTIFACT_DIR/android.hardware.nfc@1.2-service.pcsc"
+    fi
   )
 }
 
@@ -95,15 +97,15 @@ echo "== Build patched outputs =="
 build_targets patched
 
 echo "== Generate ELF and dependency reports =="
-for variant in pristine patched; do
-  for artifact in "libnfc-nci-$variant.so" "android.hardware.nfc@1.2-service.pcsc-$variant"; do
-    binary="$ARTIFACT_DIR/$artifact"
-    "$READELF" -h "$binary" > "$ARTIFACT_DIR/$artifact.elf-header.txt"
-    "$READELF" -d "$binary" > "$ARTIFACT_DIR/$artifact.dynamic.txt"
-    "$READELF" -n "$binary" > "$ARTIFACT_DIR/$artifact.notes.txt"
-    "$READELF" --dyn-syms --wide "$binary" > "$ARTIFACT_DIR/$artifact.dynamic-symbols.txt"
-    sha256sum "$binary" > "$ARTIFACT_DIR/$artifact.sha256"
-  done
+for binary in "$ARTIFACT_DIR/libnfc-nci-pristine.so" \
+              "$ARTIFACT_DIR/libnfc-nci-patched.so" \
+              "$ARTIFACT_DIR/android.hardware.nfc@1.2-service.pcsc"; do
+  artifact=$(basename "$binary")
+  "$READELF" -h "$binary" > "$ARTIFACT_DIR/$artifact.elf-header.txt"
+  "$READELF" -d "$binary" > "$ARTIFACT_DIR/$artifact.dynamic.txt"
+  "$READELF" -n "$binary" > "$ARTIFACT_DIR/$artifact.notes.txt"
+  "$READELF" --dyn-syms --wide "$binary" > "$ARTIFACT_DIR/$artifact.dynamic-symbols.txt"
+  sha256sum "$binary" > "$ARTIFACT_DIR/$artifact.sha256"
 done
 
 cat > "$ARTIFACT_DIR/build-info.txt" <<EOF
@@ -116,7 +118,7 @@ Soong product: $PRODUCT
 Build jobs: $JOBS
 Platform manifest: platform-manifest.xml (resolved repo manifest)
 Patch checksums: patches.sha256
-Outputs: pristine and patched libnfc-nci.so and custom HIDL 1.2 service
+Outputs: pristine and patched libnfc-nci.so; one custom HIDL 1.2 service
 Note: platform manifest projects are recorded but are not all independently date-pinned.
 EOF
 
