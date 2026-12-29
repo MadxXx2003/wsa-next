@@ -86,6 +86,7 @@ jobs:
             external/libcxx
             external/libcxxabi
             external/golang-protobuf
+            external/starlark-go
             external/protobuf
             external/zlib
             frameworks/native
