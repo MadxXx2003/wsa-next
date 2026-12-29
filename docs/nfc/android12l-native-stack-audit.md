@@ -171,3 +171,19 @@ Required regression cases before accepting the patch:
 5. Real PN532 APDU exchange, deactivation, and rediscovery on the SM-T585.
 
 The patch is an initial compatibility candidate. Do not call the native stack complete or flash the library until these tests and the matched-source build pass.
+
+
+## CI patch-application failure and correction (2026-12-29)
+
+Workflow run `52453097539` (`NFC PC/SC ADB bridge`) was inspected at job/step level. The `nfa-patch-compat` job failed specifically at `Validate WSA-Next NFA patches apply cleanly`, with:
+
+```
+error: patch failed: src/nfa/dm/nfa_dm_discover.cc:2719
+error: src/nfa/dm/nfa_dm_discover.cc: patch does not apply
+```
+
+This was a patch packaging/context failure, not a compiler failure. In the same workflow run, the Android ARM64 HAL build and Windows host protocol tests/build completed successfully; other independent jobs were still running when inspected.
+
+Replaced the original patch with a minimal-context unified diff in commit `0c8de2f15f49e398c9ed35e83e2fb4d700d2dadf`. The new hunk includes exact surrounding source lines and changes only the W4_HOST_SELECT/late-active-selection branch. A local `git apply --check` against a fixture reproducing the exact upstream source context passed. This verifies patch syntax/context shape, but it is not yet a rerun against a fresh full upstream clone in GitHub Actions. Do not mark the CI job green until that exact check passes.
+
+Next verification: rerun the workflow against the new branch head, then add state-machine regression tests and compile the native library. The compatibility patch remains a candidate until runtime ordering and active-target fields are verified by tests.
