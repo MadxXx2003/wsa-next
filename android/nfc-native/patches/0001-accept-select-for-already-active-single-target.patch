@@ -4,21 +4,19 @@ Date: Tue, 29 Dec 2026 00:00:00 +0000
 Subject: [PATCH] nfa: accept matching late select after NFCC auto-activation
 
 A single-target PN532 HAL can complete activation before the framework's
-asynchronous selection request reaches NFA. If the matching framework select
-arrives after activation, the active target already satisfies that request.
-Accept only an exact discovery ID, protocol and interface match, and do not
-issue a second RF_DISCOVER_SELECT. Preserve all other state and mismatch
-failure behavior.
+asynchronous selection request reaches NFA. The active target already
+satisfies a later selection only when discovery ID, protocol and interface
+all match. Do not send a second RF_DISCOVER_SELECT. Preserve all mismatch
+and other-state failure behavior.
 
 ---
  src/nfa/dm/nfa_dm_discover.cc | 16 ++++++++++++++++
- 1 file changed, 16 insertions(+), 0 deletions(-)
+ 1 file changed, 16 insertions(+)
 
 diff --git a/src/nfa/dm/nfa_dm_discover.cc b/src/nfa/dm/nfa_dm_discover.cc
-index 0000000..0000000 100644
 --- a/src/nfa/dm/nfa_dm_discover.cc
 +++ b/src/nfa/dm/nfa_dm_discover.cc
-@@ -2715,24 +2715,40 @@ void nfa_dm_rf_discover_select(uint8_t rf_disc_id, tNFA_NFC_PROTOCOL protocol,
+@@ -2715,24 +2715,36 @@
    DLOG_IF(INFO, nfc_debug_enabled)
        << StringPrintf("rf_disc_id:0x%X, protocol:0x%X, rf_interface:0x%X",
                        rf_disc_id, protocol, rf_interface);
@@ -59,10 +57,6 @@ index 0000000..0000000 100644
 +     * processing has already populated these fields and moved the state to
 +     * POLL_ACTIVE. A matching selection is therefore already satisfied.
 +     */
-+    DLOG_IF(INFO, nfc_debug_enabled)
-+        << StringPrintf("select already satisfied by active NFCC target "
-+                        "(disc_id=0x%X, protocol=0x%X, interface=0x%X)",
-+                        rf_disc_id, protocol, rf_interface);
 +    conn_evt.status = NFA_STATUS_OK;
 +    nfa_dm_conn_cback_event_notify(NFA_SELECT_RESULT_EVT, &conn_evt);
 +  } else {
