@@ -1,0 +1,1 @@
+The Android 12L manifest pinned by this experiment uses system/bt (not packages/modules/Bluetooth) for libbluetooth-types-header. The libchrome dependency libmodpb64 is supplied by external/modp_b64. Both are included in the corrected first-pass project list.
