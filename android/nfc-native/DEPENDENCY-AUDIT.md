@@ -92,6 +92,18 @@ Target runtime and library dependencies:
 
 The initial list intentionally includes projects required by declared header modules and generated code, not just shared_libs on libnfc-nci.
 
+### Soong graph-only defaults intentionally stubbed
+
+The pinned system/tools/hidl generator emits VTS driver, profiler, and fuzzer module declarations while Soong parses HIDL interfaces across the source tree. Those test modules are not selected by the NFC-only build, but their defaults must exist for graph generation. The same applies to a NeuralNetworks utility service declaration in the Lineage hardware/interfaces tree.
+
+Rather than syncing the large unrelated VTS test projects or the NeuralNetworks implementation and expanding the 14 GiB source closure, device/wsa_next/nfc/Android.bp defines empty cc_defaults for:
+- VtsHalDriverDefaults
+- VtsHalProfilerDefaults
+- vts_proto_fuzzer_default
+- neuralnetworks_utils_defaults
+
+These are graph-only placeholders for modules not built by m libnfc-nci. They must be replaced by real provider projects if the build target ever expands to include those modules, or if the resolved libnfc-nci dependency graph references them.
+
 ## Minimal product experiment
 
 A small product is provided under device/wsa_next/nfc:
