@@ -153,7 +153,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ANDROID_BUILD_TOP="$ANDROID_TOP" NFC_NATIVE_OUT="$NFC_NATIVE_OUT" NFC_BUILD_JOBS="$NFC_BUILD_JOBS" bash android/nfc-native/build-libnfc-nci-minimal.sh
+          ANDROID_BUILD_TOP="$ANDROID_TOP" NFC_NATIVE_OUT="$NFC_NATIVE_OUT" NFC_BUILD_JOBS="$NFC_BUILD_JOBS" PINNED_MANIFEST_XML="$RUNNER_TEMP/manifest-pinned.xml" bash android/nfc-native/build-libnfc-nci-minimal.sh
           df -hT "$ANDROID_TOP"
           du -sh "$ANDROID_TOP"
 
