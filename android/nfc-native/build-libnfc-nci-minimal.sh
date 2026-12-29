@@ -572,8 +572,15 @@ echo "Build complete: $ARTIFACT_DIR"
     re.M,
 )
 diagnostics = list(undefined_diagnostics)
-diagnostics.extend((rel, line, owner, reason)
-                   for rel, line, owner, reason in source_sdk_diagnostics)
+# A single module can emit multiple source/SDK errors on different property
+# lines. Resolve and remove its declaration only once, using the first error.
+seen_source_sdk = set()
+for rel, line, owner, reason in source_sdk_diagnostics:
+    key = (rel, owner)
+    if key in seen_source_sdk:
+        continue
+    seen_source_sdk.add(key)
+    diagnostics.append((rel, line, owner, reason))
 # Disabling a Java backend can expose a second-order error in another AIDL
 # interface that imports it. Disable only the dependent interface's Java
 # backend as well; cpp/ndk remain untouched.
