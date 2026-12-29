@@ -211,6 +211,21 @@ jobs:
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
           print("Disabled unrelated FrameworkStatsdTest module for NFC-only graph generation.")
           PY
+          # Bionic's loader test library is unrelated to libnfc-nci.
+          # It references llvm-defaults from the full LLVM test dependency
+          # closure, which is intentionally absent from this minimal source
+          # sync. Disable only this test library, not bionic runtime modules.
+          python3 - "$ANDROID_TOP/bionic/tests/Android.bp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old = 'cc_test_library {' + chr(10) + '    name: "libBionicLoaderTests",'
+          new = old + chr(10) + '    enabled: false,'
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one libBionicLoaderTests module; refusing an ambiguous patch")
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print("Disabled unrelated libBionicLoaderTests module.")
+          PY
           # The StatsD bootclasspath fragment and its SDK packaging module
           # are separate Soong modules; disabling the APEX and service alone
           # still leaves the fragment validating framework-statsd's dex jar.
