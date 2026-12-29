@@ -274,7 +274,7 @@ jobs:
               "framework_compatibility_matrix.6.xml",
           ]
           for name in names:
-              pattern = re.compile(r'(vintf_compatibility_matrix\s*\{(?:(?!\n\}).)*?\n\s*name:\s*"' + re.escape(name) + r'",)')
+              pattern = re.compile(r'(vintf_compatibility_matrix\s*\{(?:(?!\n\}).)*?\n\s*name:\s*"' + re.escape(name) + r'",)', re.S)
               source, count = pattern.subn(lambda m: m.group(1) + chr(10) + '    enabled: false,', source, count=1)
               if count != 1:
                   raise SystemExit(f"Expected exactly one {name} declaration; refusing an ambiguous patch")
