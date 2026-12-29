@@ -211,6 +211,21 @@ jobs:
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
           print("Disabled unrelated FrameworkStatsdTest module for NFC-only graph generation.")
           PY
+          # service-statsd is also unrelated to libnfc-nci. Its standalone
+          # Java module still enters Soong's graph even after the StatsD APEX
+          # packages are disabled, and its framework-statsd.impl dependency
+          # then fails visibility validation. Disable only this service module.
+          python3 - "$ANDROID_TOP/packages/modules/StatsD/service/Android.bp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old = 'java_library {' + chr(10) + '    name: "service-statsd",'
+          new = old + chr(10) + '    enabled: false,'
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one service-statsd java_library module; refusing an ambiguous patch")
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print("Disabled unrelated service-statsd Java module.")
+          PY
           # StatsD is unrelated to libnfc-nci. Exclude its production and
           # testing APEX packages from this isolated product so their
           # java_libs/bootclasspath validation cannot pull StatsD Java into
