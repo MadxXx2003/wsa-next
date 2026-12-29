@@ -72,8 +72,10 @@ Target runtime and library dependencies:
 - external/libcxxabi
 - external/protobuf
 - external/selinux
+- external/tinyxml2
 - external/libxml2
 - hardware/libhardware
+- libnativehelper
 - hardware/interfaces
 - external/libevent
 - external/modp_b64
