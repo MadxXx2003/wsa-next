@@ -18,6 +18,10 @@ LINEAGE_ENVSETUP=""
 LINEAGE_ENVSETUP_BACKUP=""
 LINEAGE_ENVSETUP_WAS_PRESENT=0
 LINEAGE_ENVSETUP_MODIFIED=0
+ROOMSERVICE="$ANDROID_TOP/vendor/lineage/build/tools/roomservice.py"
+ROOMSERVICE_BACKUP=""
+ROOMSERVICE_WAS_PRESENT=0
+ROOMSERVICE_CREATED=0
 CLEANUP_ACTIVE=0
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -27,6 +31,17 @@ cleanup() {
     if [[ -n "$NFC_DIR" && -n "$ORIGINAL_NFC_HEAD" ]]; then
       git -C "$NFC_DIR" reset --hard "$ORIGINAL_NFC_HEAD" >/dev/null 2>&1 || true
       git -C "$NFC_DIR" clean -fd >/dev/null 2>&1 || true
+    fi
+    if [[ "$ROOMSERVICE_CREATED" == 1 ]]; then
+      if [[ "$ROOMSERVICE_WAS_PRESENT" == 1 ]]; then
+        cp -p "$ROOMSERVICE_BACKUP" "$ROOMSERVICE"
+        rm -f "$ROOMSERVICE_BACKUP"
+      else
+        rm -f "$ROOMSERVICE"
+        rmdir --ignore-fail-on-non-empty "$(dirname "$ROOMSERVICE")" 2>/dev/null || true
+        rmdir --ignore-fail-on-non-empty "$(dirname "$(dirname "$ROOMSERVICE")")" 2>/dev/null || true
+        rmdir --ignore-fail-on-non-empty "$(dirname "$(dirname "$(dirname "$ROOMSERVICE")")")" 2>/dev/null || true
+      fi
     fi
     if [[ "$LINEAGE_ENVSETUP_MODIFIED" == 1 ]]; then
       if [[ "$LINEAGE_ENVSETUP_WAS_PRESENT" == 1 ]]; then
@@ -69,6 +84,21 @@ if [[ -f "$LINEAGE_ENVSETUP" ]]; then
 fi
 LINEAGE_ENVSETUP_MODIFIED=1
 printf '%s\n' '# Deliberately empty for the isolated WSA-Next NFC product.' > "$LINEAGE_ENVSETUP"
+# Lineage 19.1 envsetup.sh calls roomservice.py for every lunch product.
+# Install a temporary no-op to prevent network auto-fetch for this local product.
+mkdir -p "$(dirname "$ROOMSERVICE")"
+if [[ -e "$ROOMSERVICE" ]]; then
+  ROOMSERVICE_BACKUP=$(mktemp)
+  cp -p "$ROOMSERVICE" "$ROOMSERVICE_BACKUP"
+  ROOMSERVICE_WAS_PRESENT=1
+fi
+ROOMSERVICE_CREATED=1
+cat > "$ROOMSERVICE" <<'ROOMSERVICE_EOF'
+#!/usr/bin/env python3
+# Intentional no-op: the build uses a local, explicitly pinned product.
+raise SystemExit(0)
+ROOMSERVICE_EOF
+chmod 0755 "$ROOMSERVICE"
 
 echo "== Record exact source and patch provenance =="
 [[ -n "$PINNED_MANIFEST_XML" && -s "$PINNED_MANIFEST_XML" ]] || fail "Set PINNED_MANIFEST_XML to the exact manifest XML captured during repo init."
