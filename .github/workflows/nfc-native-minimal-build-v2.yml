@@ -211,19 +211,23 @@ jobs:
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
           print("Disabled unrelated FrameworkStatsdTest module for NFC-only graph generation.")
           PY
-          # service-statsd is another unrelated StatsD module. It depends on
-          # framework-statsd from a package where that module is deliberately
-          # not visible; the NFC target never links this service.
+          # service-statsd is not part of libnfc-nci's dependency closure and
+          # remains disabled for this isolated product. The StatsD APEX still
+          # validates its java_libs declaration during global Soong graph
+          # generation, however, so the module must advertise dex output.
+          # Set compile_dex without enabling or building the service.
           python3 - "$ANDROID_TOP/packages/modules/StatsD/service/Android.bp" <<'PY'
           import pathlib, sys
           path = pathlib.Path(sys.argv[1])
           source = path.read_text(encoding="utf-8")
           old = 'java_library {' + chr(10) + '    name: "service-statsd",'
-          new = old + chr(10) + '    enabled: false,'
+          new = old + chr(10) + '    enabled: false,' + chr(10) + '    compile_dex: true,'
           if source.count(old) != 1:
               raise SystemExit("Expected exactly one service-statsd module; refusing an ambiguous patch")
+          if new in source:
+              raise SystemExit("service-statsd dex configuration workaround is already present")
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
-          print("Disabled unrelated service-statsd module for NFC-only graph generation.")
+          print("Kept service-statsd disabled and configured its required dex output for StatsD APEX graph validation.")
           PY
           # The StatsD APEX bootclasspath fragment validates that its
           # framework-statsd java_sdk_library provides a dex jar. This
