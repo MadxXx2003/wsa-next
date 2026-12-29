@@ -1,0 +1,32 @@
+name: Android 12L native NFC library
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-native-nfc:
+    # Requires a persistent Linux x86-64 runner with the full LineageOS source tree.
+    runs-on: [self-hosted, linux, x64, android-source-builder]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Android platform checkout
+        shell: bash
+        run: |
+          : "${ANDROID_BUILD_TOP:?Set ANDROID_BUILD_TOP in the self-hosted runner environment}"
+          test -f "$ANDROID_BUILD_TOP/build/envsetup.sh"
+          test -d "$ANDROID_BUILD_TOP/system/nfc/.git"
+          df -h "$ANDROID_BUILD_TOP"
+      - name: Build pristine and patched libnfc-nci
+        shell: bash
+        run: bash android/tools/build-nfc-native.sh
+      - name: Upload native NFC build and audit reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: android12l-libnfc-nci-arm64-pristine-and-patched
+          path: out/nfc-native/
+          if-no-files-found: error
+          retention-days: 30
