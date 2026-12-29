@@ -315,6 +315,16 @@ explicit_non_target = {
     ("system/bt/gd/rust/hal/Android.bp", "libbt_hal"),
     # Bluetooth GD HCI Rust library is outside the isolated NFC product graph.
     ("system/bt/gd/rust/hci/Android.bp", "libbt_hci"),
+    # Bluetooth GD main/link Rust libraries are outside the isolated NFC product graph.
+    ("system/bt/gd/rust/main/Android.bp", "libbt_main"),
+    ("system/bt/gd/rust/link/Android.bp", "libbt_link"),
+    # Bionic benchmarks and test libraries are not part of the NFC target.
+    ("bionic/benchmarks/Android.bp", "bionic-benchmarks-glibc"),
+    ("bionic/benchmarks/spawn/Android.bp", "libbionic_spawn_benchmark"),
+    ("bionic/tests/Android.bp", "libBionicStandardTests"),
+    # Host policy tooling is unrelated to the NFC target.
+    ("system/sepolicy/tests/Android.bp", "libsepolwrap"),
+    ("system/core/property_service/property_info_checker/Android.bp", "property_info_checker"),
     ("system/bt/gd/Android.bp", "libbt_packets"),
     ("system/bt/gd/rust/gddi/Android.bp", "libgddi"),
     ("system/bt/gd/Android.bp", "bluetooth_packets_python3"),
