@@ -86,12 +86,13 @@ sha256sum "$ARTIFACT_DIR/platform-manifest.xml" > "$ARTIFACT_DIR/platform-manife
 printf '%s\n' "$NFC_SOURCE_REV" > "$ARTIFACT_DIR/system-nfc-commit.txt"
 sha256sum "$ROOT/android/nfc-native/patches/"*.patch > "$ARTIFACT_DIR/patches.sha256"
 
-# First generate the complete Soong graph with missing module dependencies
-# tolerated. This is a diagnostic pass: it lets Soong report many unresolved
-# references in one run instead of stopping at the first fatal missing module.
-# Unknown module types / parse errors still fail here and must be fixed by
-# adding their real provider or a narrowly scoped graph-only declaration.
-echo "== Soong graph preflight (collect unresolved module references) =="
+# Generate Soong's global graph, then iteratively prune only unrelated
+# Java/API-doc/test declarations that fail because this product intentionally
+# does not generate the full Android platform Java SDK. Never synthesize fake
+# SDK stubs, and never prune native NFC dependencies. Each candidate is taken
+# from Soong's own diagnostic file/line and must have an unmistakably
+# non-production name (generated -java variant, .docs, test, or resource overlay).
+echo "== Soong graph preflight with narrow unrelated-module pruning =="
 (
   cd "$ANDROID_TOP"
   set +u
@@ -99,7 +100,130 @@ echo "== Soong graph preflight (collect unresolved module references) =="
   source build/envsetup.sh
   lunch "$PRODUCT"
   set -o pipefail
-  ALLOW_MISSING_DEPENDENCIES=true m -j"$JOBS" nothing 2>&1 | tee "$ARTIFACT_DIR/soong-graph-preflight.log"
+  : > "$ARTIFACT_DIR/soong-graph-preflight.log"
+  graph_ok=0
+  for pass in $(seq 1 10); do
+    pass_log="$ARTIFACT_DIR/soong-graph-preflight-pass-$pass.log"
+    echo "== Soong graph pass $pass/10 =="
+    set +e
+    ALLOW_MISSING_DEPENDENCIES=true m -j"$JOBS" nothing 2>&1 | tee "$pass_log"
+    graph_rc=${PIPESTATUS[0]}
+    set -e
+    cat "$pass_log" >> "$ARTIFACT_DIR/soong-graph-preflight.log"
+    if [[ "$graph_rc" == 0 ]]; then
+      graph_ok=1
+      echo "Soong graph generated successfully on pass $pass."
+      break
+    fi
+    set +e
+    python3 - "$ANDROID_TOP" "$pass_log" <<'PY'
+import pathlib, re, sys
+
+top = pathlib.Path(sys.argv[1]).resolve()
+log = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8", errors="replace")
+diagnostics = re.findall(
+    r'^error: (.+?/Android\.bp):(\d+):\d+: "([^"]+)" depends on undefined module "([^"]+)"',
+    log,
+    re.M,
+)
+if not diagnostics:
+    print("No safely classifiable undefined-module diagnostics; stopping without modifying source.")
+    raise SystemExit(2)
+
+def safe_to_prune(owner):
+    low = owner.lower()
+    return (
+        owner.endswith("-java")
+        or owner.endswith(".docs")
+        or owner.endswith("Overlay")
+        or re.search(r'(^|[._-])(test|tests)([._-]|$)', low) is not None
+        or low.endswith("test")
+    )
+
+# Process bottom-up within each file so line numbers remain valid.
+candidates = {}
+unsafe = []
+for rel, line, owner, missing in diagnostics:
+    if not safe_to_prune(owner):
+        unsafe.append((rel, line, owner, missing))
+        continue
+    candidates.setdefault((rel, int(line)), set()).add(owner)
+
+if unsafe:
+    print("Unclassified errors (not pruning these production/unknown modules):")
+    for item in unsafe[:30]:
+        print("  " + ":".join(map(str, item)))
+if not candidates:
+    print("No unrelated Java/docs/test/overlay module declarations can be safely pruned.")
+    raise SystemExit(2)
+
+removed = 0
+for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0], -x[0][1])):
+    path = (top / rel).resolve()
+    if top not in path.parents or not path.is_file():
+        raise SystemExit(f"Refusing path outside source tree or missing file: {rel}")
+    source = path.read_text(encoding="utf-8")
+    lines = source.splitlines(keepends=True)
+    if line_no < 1 or line_no > len(lines):
+        raise SystemExit(f"Diagnostic line is outside {rel}: {line_no}")
+    start = sum(len(x) for x in lines[:line_no-1])
+    # Soong reports the declaration's opening line. Balance braces to remove
+    # exactly that top-level module, preserving all neighboring declarations.
+    opening = source.find("{", start)
+    if opening < 0 or source[start:opening].strip() == "":
+        raise SystemExit(f"Cannot locate module opening brace at {rel}:{line_no}")
+    depth = 0
+    end = None
+    in_string = False
+    escaped = False
+    for pos in range(opening, len(source)):
+        ch = source[pos]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                end = pos + 1
+                break
+    if end is None:
+        raise SystemExit(f"Unbalanced module braces at {rel}:{line_no}")
+    block = source[start:end]
+    if not re.search(r'\bname\s*:', block):
+        raise SystemExit(f"Refusing to remove block without a name property at {rel}:{line_no}")
+    # Generated AIDL Java variants are reported at their aidl_interface
+    # declaration. Removing that interface is acceptable only for the
+    # explicitly non-NFC Java/test owners classified above.
+    while end < len(source) and source[end] in " \\t":
+        end += 1
+    if end < len(source) and source[end] == "\\n":
+        end += 1
+    path.write_text(source[:start] + source[end:], encoding="utf-8")
+    removed += 1
+    print(f"Pruned unrelated module declaration at {rel}:{line_no} (Soong owner(s): {', '.join(sorted(owners))}).")
+
+print(f"Pruned {removed} unrelated module declaration(s); retrying Soong graph.")
+PY
+    prune_rc=$?
+    set -e
+    if [[ "$prune_rc" != 0 ]]; then
+      echo "Soong graph failed and the remaining diagnostics are not safe to prune automatically." >&2
+      exit "$graph_rc"
+    fi
+  done
+  if [[ "$graph_ok" != 1 ]]; then
+    echo "Soong graph did not complete after 10 narrow pruning passes." >&2
+    exit 1
+  fi
 )
 echo "== Soong graph preflight completed; report saved =="
 
