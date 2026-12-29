@@ -6,7 +6,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SYSTEM_NFC_DIR=${1:?Usage: $0 /path/to/LineageOS/system/nfc}
 PATCH_DIR="$ROOT/android/nfc-native/patches"
 
-[[ -d "$SYSTEM_NFC_DIR/.git" ]] || {
+[[ -e "$SYSTEM_NFC_DIR/.git" ]] || {
   echo "Not a git checkout: $SYSTEM_NFC_DIR" >&2
   exit 2
 }
