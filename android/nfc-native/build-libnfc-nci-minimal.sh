@@ -225,9 +225,10 @@ candidates = {}
 unsafe = []
 for rel, line, owner, missing in diagnostics:
     low = owner.lower()
+    normalized_rel = rel.removeprefix("./")
     explicit = (
-        (rel, owner) in explicit_non_target
-        or (rel == "packages/modules/StatsD/framework/Android.bp"
+        (normalized_rel, owner) in explicit_non_target
+        or (normalized_rel == "packages/modules/StatsD/framework/Android.bp"
             and owner.startswith("framework-statsd."))
     )
     aidl_java = owner.endswith("-java")
@@ -312,9 +313,10 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
     else:
         if module_type == "aidl_interface":
             raise SystemExit(f"Refusing to remove complete AIDL interface {module_name}; only Java backend pruning is allowed.")
-        explicit_module = (rel, module_name) in explicit_non_target
+        normalized_rel = rel.removeprefix("./")
+        explicit_module = (normalized_rel, module_name) in explicit_non_target
         explicit_statsd_sdk = (
-            rel == "packages/modules/StatsD/framework/Android.bp"
+            normalized_rel == "packages/modules/StatsD/framework/Android.bp"
             and module_name == "framework-statsd"
             and all(x.startswith("framework-statsd.") for x in owners)
         )
