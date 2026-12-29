@@ -1099,15 +1099,16 @@ void PcscNfc::PollLoop() {
                                 std::lock_guard<std::mutex> stateLock(mStateMutex);
                                 mAdvertisedTargets.clear();
                             }
-                            mTargetAnnounced = false;
+                            const bool announcementReleased =
+                                WN::Nfc::Nci::ResetAnnouncementAfterActivationFailure(mTargetAnnounced);
                             nextActivationAttempt = Clock::now() + std::chrono::seconds(1);
                             SendNci(WN::Nfc::Nci::CoreGenericErrorNotification(
                                 WN::Nfc::Nci::kStatusActivationFailed));
                             __android_log_print(
                                 ANDROID_LOG_ERROR, LOG_TAG,
-                                "NCI single-target activation failed: PN532_Tg=%u pollType=0x%02X resolved=%u ATS=%zu; sent CORE_GENERIC_ERROR_NTF DISCOVERY_TARGET_ACTIVATION_FAILED; discovery guard cleared, retry scheduled",
+                                "NCI single-target activation failed: PN532_Tg=%u pollType=0x%02X resolved=%u ATS=%zu; sent CORE_GENERIC_ERROR_NTF DISCOVERY_TARGET_ACTIVATION_FAILED; announcement_guard_released=%u; retry scheduled",
                                 target.targetNumber, target.pollType, resolved ? 1u : 0u,
-                                target.ats.size());
+                                target.ats.size(), announcementReleased ? 1u : 0u);
                         }
                     } else {
                         std::vector<WN::Nfc::Nci::NativeTarget> mappedTargets;
