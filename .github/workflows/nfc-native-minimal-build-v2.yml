@@ -276,7 +276,7 @@ jobs:
           ]
           for name in names:
               pattern = re.compile(r'(vintf_compatibility_matrix\s*\{(?:(?!\n\}).)*?\n\s*name:\s*"' + re.escape(name) + r'",)')
-              source, count = pattern.subn(lambda m: m.group(1) + '\\n    enabled: false,', source, count=1, flags=re.S)
+              source, count = pattern.subn(lambda m: m.group(1) + chr(10) + '    enabled: false,', source, count=1, flags=re.S)
               if count != 1:
                   raise SystemExit(f"Expected exactly one {name} declaration; refusing an ambiguous patch")
           path.write_text(source, encoding="utf-8")
