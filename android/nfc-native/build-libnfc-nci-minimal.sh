@@ -181,7 +181,7 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         if in_string:
             if escaped:
                 escaped = False
-            elif ch == "\\\\":
+            elif ch == "\\":
                 escaped = True
             elif ch == '"':
                 in_string = False
@@ -203,9 +203,9 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
     # Generated AIDL Java variants are reported at their aidl_interface
     # declaration. Removing that interface is acceptable only for the
     # explicitly non-NFC Java/test owners classified above.
-    while end < len(source) and source[end] in " \\t":
+    while end < len(source) and source[end] in " \t":
         end += 1
-    if end < len(source) and source[end] == "\\n":
+    if end < len(source) and source[end] == "\n":
         end += 1
     path.write_text(source[:start] + source[end:], encoding="utf-8")
     removed += 1
