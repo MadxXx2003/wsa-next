@@ -30,3 +30,12 @@ cc_defaults {
     // the large Skia source project for an unrelated test target.
     name: "skia_deps",
 }
+
+cc_defaults {
+    // The pinned system/apex project defines the real defaults. In the
+    // NFC-only graph, this reference comes from otapreopt_chroot in
+    // frameworks/native/cmds/installd, which is not a dependency of
+    // libnfc-nci. Keep this empty so we do not sync/build the unrelated APEX
+    // implementation and its dependency tree.
+    name: "libapexd-deps",
+}
