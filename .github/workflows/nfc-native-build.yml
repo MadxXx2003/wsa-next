@@ -97,6 +97,7 @@ jobs:
             prebuilts/build-tools
             prebuilts/clang/host/linux-x86
             prebuilts/go/linux-x86
+            prebuilts/vndk/v28
             prebuilts/jdk/jdk11
             system/core
             system/libbase
@@ -143,6 +144,19 @@ jobs:
           test "$(git -C "$ANDROID_TOP/system/nfc" rev-parse HEAD)" = "$NFC_SOURCE_REV"
           bash android/nfc-native/check-patches.sh "$ANDROID_TOP/system/nfc"
           df -hT "$ANDROID_TOP"
+
+      - name: Use the AOSP generic product without Lineage roomservice
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # aosp_arm64 is an AOSP generic product, not a Lineage device.
+          # The Lineage envsetup override invokes roomservice for "arm64" and
+          # attempts an unnecessary GitHub API lookup. Keep the synced vendor
+          # tree, but make its optional shell overlay a no-op for this build.
+          test -f vendor/lineage/build/envsetup.sh
+          printf '%s\\n' '# Intentionally empty: build the AOSP aosp_arm64 product.' > vendor/lineage/build/envsetup.sh
+          test -s prebuilts/vndk/v28/Android.bp || test -d prebuilts/vndk/v28
+          echo "VNDK v28 checkout present; Lineage roomservice override disabled."
 
       - name: Build pristine libnfc-nci only
         shell: bash
