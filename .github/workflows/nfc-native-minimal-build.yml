@@ -86,10 +86,12 @@ jobs:
             external/golang-protobuf
             external/protobuf
             external/selinux
+            external/tinyxml2
             external/libxml2
             external/zlib
             frameworks/native
             frameworks/proto_logging
+            libnativehelper
             hardware/interfaces
             hardware/libhardware
             system/bt
