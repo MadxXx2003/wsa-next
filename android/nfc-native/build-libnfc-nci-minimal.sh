@@ -211,6 +211,7 @@ def block_at(source, line_no, rel):
 # allowlist path+name scoped; do not generalize to arbitrary production modules.
 explicit_non_target = {
     ("system/core/healthd/Android.bp", "charger_sysprop_public"),
+    ("system/core/init/sysprop/Android.bp", "com.android.sysprop.init_public"),
     ("build/make/tools/signapk/Android.bp", "signapk"),
     ("build/make/tools/signtos/Android.bp", "signtos"),
     ("build/make/tools/apicheck/Android.bp", "apicheck"),
