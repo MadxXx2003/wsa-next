@@ -279,6 +279,46 @@ jobs:
           path.write_text(source, encoding="utf-8")
           print("Removed unrelated lshal_test module from Soong parse.")
           PY
+          # SurfaceFlinger is outside the NFC product graph. Its defaults chain
+          # references skia_renderengine_deps, provided by the omitted graphics
+          # source closure. Remove only the SurfaceFlinger defaults/binary chain;
+          # retain unrelated frameworks/native libraries and modules.
+          python3 - "$ANDROID_TOP/frameworks/native/services/surfaceflinger/Android.bp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          def remove_module(text, module_type, name):
+              marker = module_type + " {"
+              target = 'name: "' + name + '"'
+              starts = [i for i in range(len(text)) if text.startswith(marker, i)]
+              matches = []
+              for start in starts:
+                  depth = 0
+                  end = None
+                  for pos in range(start + len(module_type), len(text)):
+                      if text[pos] == "{": depth += 1
+                      elif text[pos] == "}":
+                          depth -= 1
+                          if depth == 0:
+                              end = pos + 1
+                              break
+                  if end is not None and target in text[start:end]:
+                      matches.append((start, end))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one {name} {module_type}; found {len(matches)}")
+              start, end = matches[0]
+              while end < len(text) and text[end] == "\\n": end += 1
+              return text[:start] + text[end:]
+          for module_type, name in [
+              ("cc_binary", "surfaceflinger"),
+              ("cc_defaults", "libsurfaceflinger_binary"),
+              ("cc_defaults", "libsurfaceflinger_production_defaults"),
+              ("cc_defaults", "libsurfaceflinger_defaults"),
+          ]:
+              source = remove_module(source, module_type, name)
+              print(f"Removed unrelated {name} module from Soong parse.")
+          path.write_text(source, encoding="utf-8")
+          PY
           # The StatsD bootclasspath fragment and its SDK packaging module
           # are separate Soong modules; disabling the APEX and service alone
           # still leaves the fragment validating framework-statsd's dex jar.
