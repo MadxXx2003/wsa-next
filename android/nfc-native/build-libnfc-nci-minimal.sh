@@ -206,15 +206,30 @@ def block_at(source, line_no, rel):
     lines = source.splitlines(keepends=True)
     if line_no < 1 or line_no > len(lines):
         raise ValueError(f"diagnostic line outside {rel}: {line_no}")
-    start = sum(len(x) for x in lines[:line_no - 1])
-    opening = source.find("{", start)
-    if opening < 0:
-        raise ValueError(f"no opening brace at {rel}:{line_no}")
-    prefix = source[start:opening].strip()
-    if not re.fullmatch(r"[A-Za-z0-9_]+", prefix):
-        raise ValueError(f"diagnostic does not point at a module declaration: {rel}:{line_no} ({prefix!r})")
-    end = matching_brace(source, opening)
-    return start, opening, end, prefix, source[start:end]
+    offsets = []
+    cursor = 0
+    for item in lines:
+        offsets.append(cursor)
+        cursor += len(item)
+    diagnostic_offset = offsets[line_no - 1]
+
+    # Soong reports the property line that references an unsupported imported
+    # backend, not necessarily the opening line of the owning aidl_interface.
+    # Walk backwards to the nearest enclosing top-level module declaration.
+    for candidate_line in range(line_no - 1, -1, -1):
+        candidate = lines[candidate_line].rstrip("\\r\\n")
+        header = re.fullmatch(r"\\s*([A-Za-z0-9_]+)\\s*\\{\\s*(?://.*)?", candidate)
+        if not header:
+            continue
+        opening = offsets[candidate_line] + candidate.index("{")
+        end = matching_brace(source, opening)
+        if end > diagnostic_offset:
+            module_type = header.group(1)
+            return offsets[candidate_line], opening, end, module_type, source[offsets[candidate_line]:end]
+
+    raise ValueError(
+        f"could not find enclosing module declaration for diagnostic at {rel}:{line_no}"
+    )
 
 # Exact non-target modules whose global Soong declarations are parsed but
 # which cannot be reached from the isolated libnfc-nci product. Keep this
