@@ -9,7 +9,9 @@ on:
       - '.github/workflows/**'
       - 'android/nfc-native/**'
       - 'device/wsa_next/nfc/**'
-
+concurrency:
+  group: nfc-minimal-build-experiment-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 
