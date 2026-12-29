@@ -125,3 +125,5 @@ The first build must validate that this stripped product supplies all variables 
 5. Runtime compatibility: compare output against the installed SM-T585 library before deployment.
 
 A successful compile alone does not prove runtime compatibility or correct PN532 behavior.
+
+The pinned StatsD source also declares `CtsStatsdApp` in `packages/modules/StatsD/tests/apps/statsdapp/Android.bp`, which references `cts_defaults`. The real provider is `java_defaults { name: "cts_defaults" }` in `android_cts/Android.bp`; that defaults module configures CTS test compilation and is unrelated to `libnfc-nci`. Since the CTS app is not built by the NFC-only target, `device/wsa_next/nfc/Android.bp` supplies an empty graph-only `java_defaults` placeholder rather than syncing the large CTS project. If the build target ever includes CTS modules, this placeholder must be removed and the real CTS project synced.
