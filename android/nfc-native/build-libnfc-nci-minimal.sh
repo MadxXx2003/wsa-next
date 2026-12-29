@@ -14,10 +14,6 @@ ARTIFACT_DIR=${NFC_NATIVE_OUT:-$ROOT/out/nfc-native-minimal}
 PINNED_MANIFEST_XML=${PINNED_MANIFEST_XML:-}
 NFC_DIR=""
 ORIGINAL_NFC_HEAD=""
-LINEAGE_ENVSETUP=""
-LINEAGE_ENVSETUP_BACKUP=""
-LINEAGE_ENVSETUP_WAS_PRESENT=0
-LINEAGE_ENVSETUP_MODIFIED=0
 ROOMSERVICE="$ANDROID_TOP/vendor/lineage/build/tools/roomservice.py"
 ROOMSERVICE_BACKUP=""
 ROOMSERVICE_WAS_PRESENT=0
@@ -43,16 +39,6 @@ cleanup() {
         rmdir --ignore-fail-on-non-empty "$(dirname "$(dirname "$(dirname "$ROOMSERVICE")")")" 2>/dev/null || true
       fi
     fi
-    if [[ "$LINEAGE_ENVSETUP_MODIFIED" == 1 ]]; then
-      if [[ "$LINEAGE_ENVSETUP_WAS_PRESENT" == 1 ]]; then
-        cp -p "$LINEAGE_ENVSETUP_BACKUP" "$LINEAGE_ENVSETUP"
-        rm -f "$LINEAGE_ENVSETUP_BACKUP"
-      else
-        rm -f "$LINEAGE_ENVSETUP"
-        rmdir --ignore-fail-on-non-empty "$(dirname "$LINEAGE_ENVSETUP")" 2>/dev/null || true
-        rmdir --ignore-fail-on-non-empty "$(dirname "$(dirname "$LINEAGE_ENVSETUP")")" 2>/dev/null || true
-      fi
-    fi
   fi
   exit "$rc"
 }
@@ -61,7 +47,6 @@ trap cleanup EXIT INT TERM
 [[ -n "$ANDROID_TOP" && -f "$ANDROID_TOP/build/envsetup.sh" ]] || fail "Set ANDROID_BUILD_TOP to the Android 12L source tree."
 ANDROID_TOP=$(cd "$ANDROID_TOP" && pwd)
 NFC_DIR="$ANDROID_TOP/system/nfc"
-LINEAGE_ENVSETUP="$ANDROID_TOP/vendor/lineage/build/envsetup.sh"
 [[ -e "$NFC_DIR/.git" && -f "$NFC_DIR/src/Android.bp" ]] || fail "Missing system/nfc checkout."
 [[ -f "$ANDROID_TOP/device/wsa_next/nfc/AndroidProducts.mk" ]] || fail "Missing minimal nfc_arm64 product files."
 command -v repo >/dev/null || fail "repo tool is required."
@@ -74,18 +59,10 @@ ORIGINAL_NFC_HEAD=$(git -C "$NFC_DIR" rev-parse HEAD)
 CLEANUP_ACTIVE=1
 mkdir -p "$ARTIFACT_DIR"
 
-# build/make sources the Lineage shell overlay. The isolated product must not
-# run Lineage roomservice/device auto-fetch logic. Preserve and restore it.
-mkdir -p "$(dirname "$LINEAGE_ENVSETUP")"
-if [[ -f "$LINEAGE_ENVSETUP" ]]; then
-  LINEAGE_ENVSETUP_BACKUP=$(mktemp)
-  cp -p "$LINEAGE_ENVSETUP" "$LINEAGE_ENVSETUP_BACKUP"
-  LINEAGE_ENVSETUP_WAS_PRESENT=1
-fi
-LINEAGE_ENVSETUP_MODIFIED=1
-printf '%s\n' '# Deliberately empty for the isolated WSA-Next NFC product.' > "$LINEAGE_ENVSETUP"
 # Lineage 19.1 envsetup.sh calls roomservice.py for every lunch product.
-# Install a temporary no-op to prevent network auto-fetch for this local product.
+# The real vendor/lineage shell overlay is synced and must remain intact because
+# it defines fixup_common_out_dir(), which lunch invokes. Only disable the
+# roomservice network auto-fetch for this local product.
 mkdir -p "$(dirname "$ROOMSERVICE")"
 if [[ -e "$ROOMSERVICE" ]]; then
   ROOMSERVICE_BACKUP=$(mktemp)
