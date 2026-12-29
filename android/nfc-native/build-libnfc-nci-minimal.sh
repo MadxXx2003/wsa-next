@@ -105,10 +105,13 @@ echo "== Soong graph preflight with narrow unrelated-module pruning =="
   for pass in $(seq 1 10); do
     pass_log="$ARTIFACT_DIR/soong-graph-preflight-pass-$pass.log"
     echo "== Soong graph pass $pass/10 =="
+    # Avoid a tee pipeline here: capture m's exit status directly so a
+    # failed Soong graph always reaches the diagnostic classifier below.
     set +e
-    ALLOW_MISSING_DEPENDENCIES=true m -j"$JOBS" nothing 2>&1 | tee "$pass_log"
-    graph_rc=${PIPESTATUS[0]}
+    ALLOW_MISSING_DEPENDENCIES=true m -j"$JOBS" nothing > "$pass_log" 2>&1
+    graph_rc=$?
     set -e
+    cat "$pass_log"
     cat "$pass_log" >> "$ARTIFACT_DIR/soong-graph-preflight.log"
     if [[ "$graph_rc" == 0 ]]; then
       graph_ok=1
@@ -122,96 +125,144 @@ import pathlib, re, sys
 top = pathlib.Path(sys.argv[1]).resolve()
 log = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8", errors="replace")
 diagnostics = re.findall(
-    r'^error: (.+?/Android\.bp):(\d+):\d+: "([^"]+)" depends on undefined module "([^"]+)"',
+    r'^error: (.+?/Android\\.bp):(\\d+):\\d+: "([^"]+)" depends on undefined module "([^"]+)"',
     log,
     re.M,
 )
+print(f"Soong diagnostic classifier: found {len(diagnostics)} undefined-module errors.", flush=True)
 if not diagnostics:
-    print("No safely classifiable undefined-module diagnostics; stopping without modifying source.")
+    print("No classifiable undefined-module diagnostics; stopping without modifying source.", flush=True)
     raise SystemExit(2)
 
-def safe_to_prune(owner):
-    low = owner.lower()
-    return (
-        owner.endswith("-java")
-        or owner.endswith(".docs")
-        or owner.endswith("Overlay")
-        or re.search(r'(^|[._-])(test|tests)([._-]|$)', low) is not None
-        or low.endswith("test")
-    )
+def matching_brace(source, opening):
+    depth = 0
+    i = opening
+    state = "code"
+    while i < len(source):
+        ch = source[i]
+        nxt = source[i + 1] if i + 1 < len(source) else ""
+        if state == "string":
+            if ch == "\\\\":
+                i += 2
+                continue
+            if ch == '"':
+                state = "code"
+        elif state == "line_comment":
+            if ch == "\\n":
+                state = "code"
+        elif state == "block_comment":
+            if ch == "*" and nxt == "/":
+                state = "code"
+                i += 2
+                continue
+        else:
+            if ch == '"' :
+                state = "string"
+            elif ch == "/" and nxt == "/":
+                state = "line_comment"
+                i += 2
+                continue
+            elif ch == "/" and nxt == "*":
+                state = "block_comment"
+                i += 2
+                continue
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return i + 1
+        i += 1
+    raise ValueError("unbalanced braces")
 
-# Process bottom-up within each file so line numbers remain valid.
+def block_at(source, line_no, rel):
+    lines = source.splitlines(keepends=True)
+    if line_no < 1 or line_no > len(lines):
+        raise ValueError(f"diagnostic line outside {rel}: {line_no}")
+    start = sum(len(x) for x in lines[:line_no - 1])
+    opening = source.find("{", start)
+    if opening < 0:
+        raise ValueError(f"no opening brace at {rel}:{line_no}")
+    prefix = source[start:opening].strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]+", prefix):
+        raise ValueError(f"diagnostic does not point at a module declaration: {rel}:{line_no} ({prefix!r})")
+    end = matching_brace(source, opening)
+    return start, opening, end, prefix, source[start:end]
+
+# One candidate per declaration. Keep AIDL interface modules and all their
+# non-Java backends; only disable the Java backend when its generated Java
+# variant is the source of the missing platform-stub dependencies.
 candidates = {}
 unsafe = []
 for rel, line, owner, missing in diagnostics:
-    if not safe_to_prune(owner):
+    low = owner.lower()
+    aidl_java = owner.endswith("-java")
+    docs = owner.endswith(".docs")
+    overlay = owner.endswith("Overlay")
+    test = re.search(r"(^|[._-])(test|tests)([._-]|$)", low) is not None or low.endswith("test")
+    if aidl_java or docs or overlay or test:
+        candidates.setdefault((rel, int(line)), set()).add(owner)
+    else:
         unsafe.append((rel, line, owner, missing))
-        continue
-    candidates.setdefault((rel, int(line)), set()).add(owner)
 
 if unsafe:
-    print("Unclassified errors (not pruning these production/unknown modules):")
+    print("Unclassified errors (left untouched):", flush=True)
     for item in unsafe[:30]:
-        print("  " + ":".join(map(str, item)))
+        print("  " + ":".join(map(str, item)), flush=True)
 if not candidates:
-    print("No unrelated Java/docs/test/overlay module declarations can be safely pruned.")
+    print("No unrelated Java/docs/test/overlay declarations can be handled safely.", flush=True)
     raise SystemExit(2)
 
-removed = 0
+changed = 0
 for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0], -x[0][1])):
     path = (top / rel).resolve()
     if top not in path.parents or not path.is_file():
         raise SystemExit(f"Refusing path outside source tree or missing file: {rel}")
     source = path.read_text(encoding="utf-8")
-    lines = source.splitlines(keepends=True)
-    if line_no < 1 or line_no > len(lines):
-        raise SystemExit(f"Diagnostic line is outside {rel}: {line_no}")
-    start = sum(len(x) for x in lines[:line_no-1])
-    # Soong reports the declaration's opening line. Balance braces to remove
-    # exactly that top-level module, preserving all neighboring declarations.
-    opening = source.find("{", start)
-    if opening < 0 or source[start:opening].strip() == "":
-        raise SystemExit(f"Cannot locate module opening brace at {rel}:{line_no}")
-    depth = 0
-    end = None
-    in_string = False
-    escaped = False
-    for pos in range(opening, len(source)):
-        ch = source[pos]
-        if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
-            continue
-        if ch == '"':
-            in_string = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                end = pos + 1
-                break
-    if end is None:
-        raise SystemExit(f"Unbalanced module braces at {rel}:{line_no}")
-    block = source[start:end]
-    if not re.search(r'\bname\s*:', block):
-        raise SystemExit(f"Refusing to remove block without a name property at {rel}:{line_no}")
-    # Generated AIDL Java variants are reported at their aidl_interface
-    # declaration. Removing that interface is acceptable only for the
-    # explicitly non-NFC Java/test owners classified above.
-    while end < len(source) and source[end] in " \t":
-        end += 1
-    if end < len(source) and source[end] == "\n":
-        end += 1
-    path.write_text(source[:start] + source[end:], encoding="utf-8")
-    removed += 1
-    print(f"Pruned unrelated module declaration at {rel}:{line_no} (Soong owner(s): {', '.join(sorted(owners))}).")
+    start, opening, end, module_type, block = block_at(source, line_no, rel)
+    name_match = re.search(r'\\bname\\s*:\\s*"([^"]+)"', block)
+    if not name_match:
+        raise SystemExit(f"Refusing unnamed declaration at {rel}:{line_no}")
+    module_name = name_match.group(1)
 
-print(f"Pruned {removed} unrelated module declaration(s); retrying Soong graph.")
+    if module_type == "aidl_interface" and all(x.endswith("-java") for x in owners):
+        expected = re.escape(module_name) + r"-V[0-9]+-java"
+        if not all(re.fullmatch(expected, x) for x in owners):
+            raise SystemExit(f"AIDL Java owner does not match {module_name}: {sorted(owners)}")
+        backend_match = re.search(r'\\bjava\\s*:\\s*\\{', block)
+        if not backend_match:
+            raise SystemExit(f"No Java backend block found for {module_name} at {rel}:{line_no}")
+        backend_open = opening + backend_match.end() - 1
+        backend_end = matching_brace(source, backend_open)
+        backend = source[backend_open:backend_end]
+        if re.search(r'\\benabled\\s*:', backend):
+            replacement = re.sub(r'(\\benabled\\s*:\\s*)true', r'\\g<1>false', backend, count=1)
+            if replacement == backend:
+                raise SystemExit(f"Java backend has a non-true enabled property: {module_name}")
+        else:
+            replacement = backend[:1] + '\\n            enabled: false,' + backend[1:]
+        source = source[:backend_open] + replacement + source[backend_end:]
+        path.write_text(source, encoding="utf-8")
+        changed += 1
+        print(f"Disabled only the Java backend of {module_name} at {rel}:{line_no}; native/NDK backends retained.", flush=True)
+    else:
+        if module_type == "aidl_interface":
+            raise SystemExit(f"Refusing to remove complete AIDL interface {module_name}; only Java backend pruning is allowed.")
+        # Whole-module removal is restricted to docs, tests, and resource overlays.
+        if not (all(x.endswith(".docs") for x in owners)
+                or all(x.endswith("Overlay") for x in owners)
+                or all(re.search(r"(^|[._-])(test|tests)([._-]|$)", x.lower()) or x.lower().endswith("test") for x in owners)):
+            raise SystemExit(f"Refusing whole-module removal for non-test declaration {module_name}.")
+        tail = end
+        while tail < len(source) and source[tail] in " \\t":
+            tail += 1
+        if tail < len(source) and source[tail] == "\\n":
+            tail += 1
+        path.write_text(source[:start] + source[tail:], encoding="utf-8")
+        changed += 1
+        print(f"Removed unrelated {module_type} {module_name} at {rel}:{line_no}.", flush=True)
+
+print(f"Changed {changed} unrelated declaration(s); retrying Soong graph.", flush=True)
 PY
     prune_rc=$?
     set -e
