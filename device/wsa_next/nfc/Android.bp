@@ -58,3 +58,12 @@ java_defaults {
     // Companion graph-only placeholder for ART source-build Java tests.
     name: "art_module_source_build_java_defaults",
 }
+
+java_defaults {
+    // The real provider is packages/modules/common/sdk/ModuleDefaults.bp.
+    // This reference comes from framework-statsd in packages/modules/StatsD,
+    // which is parsed globally but is not part of libnfc-nci's dependency
+    // closure. Keep a graph-only placeholder instead of syncing the common
+    // module SDK defaults and their unrelated framework build dependencies.
+    name: "framework-module-defaults",
+}
