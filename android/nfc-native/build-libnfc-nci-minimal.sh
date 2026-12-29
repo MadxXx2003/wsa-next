@@ -307,6 +307,8 @@ explicit_non_target = {
     ("system/bt/gd/proto/Android.bp", "bluetooth-protos-lite"),
     ("frameworks/native/services/surfaceflinger/layerproto/Android.bp", "layersprotosnano"),
     ("frameworks/native/services/surfaceflinger/TimeStats/timestatsproto/Android.bp", "timestats-proto"),
+    # Host-side Bluetooth facade protobuf is not part of the NFC target.
+    ("system/bt/gd/Android.bp", "libbt_facade_proto"),
     ("system/bt/gd/Android.bp", "libbt_packets"),
     ("system/bt/gd/rust/gddi/Android.bp", "libgddi"),
     ("system/bt/gd/Android.bp", "bluetooth_packets_python3"),
