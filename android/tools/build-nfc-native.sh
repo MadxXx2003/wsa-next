@@ -6,6 +6,8 @@ set -Eeuo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ANDROID_TOP=${ANDROID_BUILD_TOP:-${1:-}}
 NFC_SOURCE_BRANCH=lineage-19.1
+NFC_SOURCE_REV=4514f6081f3a7ffabfacd83c0330ddbc774a77d5
+LINEAGE_MANIFEST_COMMIT=2edb0c1023cd6bd69ea13c4887c91d91a314c684
 SOURCE_CUTOFF_UTC=2023-08-24T09:07:12Z
 PRODUCT=${NFC_NATIVE_PRODUCT:-aosp_arm64-userdebug}
 JOBS=${NFC_BUILD_JOBS:-$(nproc)}
@@ -36,6 +38,10 @@ ANDROID_TOP=$(cd "$ANDROID_TOP" && pwd)
 NFC_DIR="$ANDROID_TOP/system/nfc"
 [[ -e "$NFC_DIR/.git" && -f "$NFC_DIR/src/Android.bp" ]] || fail "Missing system/nfc git checkout or src/Android.bp."
 command -v repo >/dev/null || fail "repo tool is required."
+MANIFEST_DIR="$ANDROID_TOP/.repo/manifests"
+[[ -d "$MANIFEST_DIR" ]] || fail "Missing repo manifest checkout: $MANIFEST_DIR"
+ACTUAL_MANIFEST_COMMIT=$(git -C "$MANIFEST_DIR" rev-parse HEAD)
+[[ "$ACTUAL_MANIFEST_COMMIT" == "$LINEAGE_MANIFEST_COMMIT" ]] || fail "Manifest checkout is $ACTUAL_MANIFEST_COMMIT; expected $LINEAGE_MANIFEST_COMMIT."
 command -v sha256sum >/dev/null || fail "sha256sum is required."
 READELF=$(command -v llvm-readelf || command -v readelf || true)
 [[ -n "$READELF" ]] || fail "readelf or llvm-readelf is required."
@@ -46,13 +52,14 @@ ORIGINAL_NFC_HEAD=$(git -C "$NFC_DIR" rev-parse HEAD)
 CLEANUP_ACTIVE=1
 mkdir -p "$ARTIFACT_DIR"
 
-echo "== Resolve system/nfc source at installed ROM build timestamp =="
+echo "== Resolve system/nfc source at the verified 2023 ROM timestamp cutoff =="
 git -C "$NFC_DIR" fetch --no-tags origin "refs/heads/$NFC_SOURCE_BRANCH:refs/remotes/origin/$NFC_SOURCE_BRANCH"
-NFC_SOURCE_REV=$(git -C "$NFC_DIR" rev-list -1 --before="$SOURCE_CUTOFF_UTC" "refs/remotes/origin/$NFC_SOURCE_BRANCH")
-[[ -n "$NFC_SOURCE_REV" ]] || fail "No $NFC_SOURCE_BRANCH commit exists at or before $SOURCE_CUTOFF_UTC."
+git -C "$NFC_DIR" cat-file -e "$NFC_SOURCE_REV^{commit}" || fail "Pinned NFC source commit is unavailable: $NFC_SOURCE_REV"
+git -C "$NFC_DIR" merge-base --is-ancestor "$NFC_SOURCE_REV" "refs/remotes/origin/$NFC_SOURCE_BRANCH" || fail "Pinned NFC commit is not reachable from origin/$NFC_SOURCE_BRANCH."
 git -C "$NFC_DIR" checkout --detach "$NFC_SOURCE_REV"
 NFC_SOURCE_DATE=$(git -C "$NFC_DIR" show -s --format=%cI "$NFC_SOURCE_REV")
 echo "NFC source: $NFC_SOURCE_REV ($NFC_SOURCE_DATE)"
+echo "Manifest repository: $LINEAGE_MANIFEST_COMMIT"
 
 echo "== Stage the WSA-Next HAL into the platform tree =="
 STAGED_HAL="$ANDROID_TOP/vendor/wsa_next/nfc-hal"
@@ -114,6 +121,7 @@ ROM build timestamp UTC: $SOURCE_CUTOFF_UTC
 NFC source branch: $NFC_SOURCE_BRANCH
 NFC source commit: $NFC_SOURCE_REV
 NFC source committer date: $NFC_SOURCE_DATE
+LineageOS manifest commit: $LINEAGE_MANIFEST_COMMIT
 Soong product: $PRODUCT
 Build jobs: $JOBS
 Platform manifest: platform-manifest.xml (resolved repo manifest)
