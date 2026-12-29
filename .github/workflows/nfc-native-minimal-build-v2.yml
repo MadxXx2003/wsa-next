@@ -48,6 +48,17 @@ jobs:
           mkdir -p "$ANDROID_TOP/.tmp"
           df -hT "$ANDROID_TOP"
 
+      - name: Restore blobless Repo object cache
+        id: repo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.ANDROID_TOP }}/.repo/project-objects
+            ${{ env.ANDROID_TOP }}/.repo/projects
+            ${{ env.ANDROID_TOP }}/.repo/manifests
+            ${{ env.ANDROID_TOP }}/.repo/repo
+          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v1
+
       - name: Install repo launcher
         shell: bash
         run: |
@@ -132,14 +143,39 @@ jobs:
           print(f"Validated {len(wanted)} required project paths against pinned manifest.")
           PY
           : > "$RUNNER_TEMP/nfc-sync.log"
-          for project in "${projects[@]}"; do
-            echo "===== SYNC $project =====" | tee -a "$RUNNER_TEMP/nfc-sync.log"
-            repo sync --no-manifest-update --force-sync --no-tags --no-clone-bundle -c -j2 "$project" 2>&1 | tee -a "$RUNNER_TEMP/nfc-sync.log"
-            used=$(du -sx --exclude=lost+found --block-size=1 "$ANDROID_TOP" | awk '{print $1}')
-            echo "SOURCE_AND_BUILD_FS_USED_BYTES=$used"
-            df -hT "$ANDROID_TOP"
-          done
+          echo "===== SYNC ALL PINNED PROJECTS (2 concurrent) =====" | tee -a "$RUNNER_TEMP/nfc-sync.log"
+          repo sync --no-manifest-update --force-sync --no-tags --no-clone-bundle -c -j2 "${projects[@]}" 2>&1 | tee -a "$RUNNER_TEMP/nfc-sync.log"
+          used=$(du -sx --exclude=lost+found --block-size=1 "$ANDROID_TOP" | awk '{print $1}')
+          echo "SOURCE_AND_BUILD_FS_USED_BYTES=$used"
+          df -hT "$ANDROID_TOP"
           test "$(git -C .repo/manifests rev-parse HEAD)" = "$LINEAGE_MANIFEST_COMMIT"
+
+      - name: Check Repo cache size
+        id: repo-cache-size
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo_bytes=$(du -sb "$ANDROID_TOP/.repo" | awk '{print $1}')
+          echo "Repo metadata/object cache size: $repo_bytes bytes"
+          if (( repo_bytes <= 8589934592 )); then
+            echo "cacheable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cacheable=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping cache save: .repo exceeds the 8 GiB safety threshold."
+          fi
+
+      - name: Save blobless Repo object cache
+        if: always() && steps.repo-cache.outputs.cache-hit != 'true' && steps.repo-cache-size.outputs.cacheable == 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ env.ANDROID_TOP }}/.repo/project-objects
+            ${{ env.ANDROID_TOP }}/.repo/projects
+            ${{ env.ANDROID_TOP }}/.repo/manifests
+            ${{ env.ANDROID_TOP }}/.repo/repo
+          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v1
 
       - name: Install isolated NFC product and pin NFC source
         shell: bash
