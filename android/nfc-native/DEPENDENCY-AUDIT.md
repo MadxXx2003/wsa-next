@@ -73,8 +73,9 @@ Target runtime and library dependencies:
 - external/protobuf
 - hardware/libhardware
 - hardware/interfaces
-- frameworks/native
-- frameworks/av
+- external/libevent
+- system/libhwbinder
+- system/media
 - frameworks/proto_logging
 - packages/modules/StatsD
 - packages/modules/Bluetooth
