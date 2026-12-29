@@ -77,6 +77,7 @@ Target runtime and library dependencies:
 - hardware/libhardware
 - libnativehelper
 - hardware/interfaces
+- kernel/configs (provides kernel-config-soong-rules required by hardware/interfaces/compatibility_matrices/build)
 - external/libevent
 - external/modp_b64
 - system/libhwbinder
