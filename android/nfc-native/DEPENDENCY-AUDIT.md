@@ -143,3 +143,5 @@ an empty graph-only `cc_defaults` with that name rather than syncing the
 unrelated AIDL VTS helper implementation and its test dependencies. If any
 AIDL VTS target is added to the build, replace this placeholder with the
 pinned upstream provider and its full dependency closure.
+
+The StatsD `framework-statsd` declaration also causes Soong's `java_sdk_library` test API scope to look for `framework/api/test-current.txt` and `test-removed.txt`. Those snapshots are absent from the pinned StatsD source. The NFC graph-only `framework-module-defaults` placeholder explicitly disables the unused `test` scope, rather than fabricating API files or generating framework API snapshots. This is safe only while `framework-statsd` remains outside the selected NFC target; if it becomes a build dependency, use the real `packages/modules/common` defaults and the complete StatsD API configuration.
