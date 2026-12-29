@@ -86,6 +86,23 @@ sha256sum "$ARTIFACT_DIR/platform-manifest.xml" > "$ARTIFACT_DIR/platform-manife
 printf '%s\n' "$NFC_SOURCE_REV" > "$ARTIFACT_DIR/system-nfc-commit.txt"
 sha256sum "$ROOT/android/nfc-native/patches/"*.patch > "$ARTIFACT_DIR/patches.sha256"
 
+# First generate the complete Soong graph with missing module dependencies
+# tolerated. This is a diagnostic pass: it lets Soong report many unresolved
+# references in one run instead of stopping at the first fatal missing module.
+# Unknown module types / parse errors still fail here and must be fixed by
+# adding their real provider or a narrowly scoped graph-only declaration.
+echo "== Soong graph preflight (collect unresolved module references) =="
+(
+  cd "$ANDROID_TOP"
+  set +u
+  # shellcheck disable=SC1091
+  source build/envsetup.sh
+  lunch "$PRODUCT"
+  set -o pipefail
+  ALLOW_MISSING_DEPENDENCIES=true m -j"$JOBS" nothing 2>&1 | tee "$ARTIFACT_DIR/soong-graph-preflight.log"
+)
+echo "== Soong graph preflight completed; report saved =="
+
 build_library() {
   local label="$1"
   echo "== Soong build: $label libnfc-nci =="
