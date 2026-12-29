@@ -88,6 +88,10 @@ jobs:
           set -Eeuo pipefail
           cd "$ANDROID_TOP"
           projects=(
+          # The EVS 1.1 HIDL interface in hardware/interfaces imports
+          # android.frameworks.automotive.display@1.0_interface. Its provider
+          # is in the separate frameworks/hardware/interfaces project; include
+          # that pinned manifest project even though EVS itself is not built.
             build/make
             build/soong
             build/blueprint
@@ -103,6 +107,7 @@ jobs:
             external/protobuf
             external/zlib
             frameworks/native
+            frameworks/hardware/interfaces
             frameworks/proto_logging
             libnativehelper
             hardware/interfaces
