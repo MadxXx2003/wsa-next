@@ -523,7 +523,7 @@ jobs:
                   ch = text[i]
                   nxt = text[i + 1] if i + 1 < len(text) else ""
                   if line_comment:
-                      if ch == "\\n": line_comment = False
+                      if ch == chr(10): line_comment = False
                   elif block_comment:
                       if ch == "*" and nxt == "/":
                           block_comment = False
@@ -558,7 +558,7 @@ jobs:
               if len(found) != 1:
                   raise SystemExit(f"Expected exactly one {module_type} {name}; found {len(found)}")
               start, end = found[0]
-              while end < len(source) and source[end] == "\\n": end += 1
+              while end < len(source) and source[end] == chr(10): end += 1
               source = source[:start] + source[end:]
               print(f"Removed unrelated media APEX declaration: {name}")
           path.write_text(source, encoding="utf-8")
