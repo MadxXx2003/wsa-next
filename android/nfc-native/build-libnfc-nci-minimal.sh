@@ -257,6 +257,8 @@ explicit_non_target = {
     ("build/make/tools/signtos/Android.bp", "signtos"),
     ("build/make/tools/apicheck/Android.bp", "apicheck"),
     ("system/tools/xsdc/Android.bp", "xsdc"),
+    # Header aggregation for OMX/media plugins is unrelated to libnfc-nci.
+    ("frameworks/native/headers/Android.bp", "media_plugin_headers"),
     ("packages/modules/StatsD/framework/Android.bp", "framework-statsd"),
     ("packages/modules/StatsD/framework/Android.bp", "statslog-statsd"),
     ("packages/modules/StatsD/statsd/tools/localtools/Android.bp", "statsd_localdrive"),
