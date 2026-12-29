@@ -103,6 +103,7 @@ jobs:
             system/libhidl
             system/logging
             system/nfc
+            vendor/lineage
           )
           python3 - "$RUNNER_TEMP/manifest-pinned.xml" "$RUNNER_TEMP/manifest-project-paths.txt" "${projects[@]}" <<'PY'
           import sys
