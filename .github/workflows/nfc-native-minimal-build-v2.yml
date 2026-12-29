@@ -116,6 +116,8 @@ jobs:
             # frameworks/native/headers exports media_plugin_headers, whose
             # stagefright header providers live in frameworks/av.
             frameworks/av
+            # frameworks/av's media APEX references updatable-media, declared in frameworks/base/apex/media/framework.
+            frameworks/base
             frameworks/hardware/interfaces
             frameworks/proto_logging
             libnativehelper
