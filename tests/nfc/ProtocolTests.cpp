@@ -16,6 +16,10 @@ using namespace WN::Nfc::Wire;
 namespace {
 int failures = 0;
 
+#define CHECK(condition) do { if (!(condition)) { \
+    std::cerr << __FILE__ << ':' << __LINE__ << ": CHECK failed: " #condition "\n"; ++failures; \
+} } while (false)
+
 void ActivationFailureReopensDiscoveryGate() {
     std::atomic_bool announced{true};
     CHECK(WN::Nfc::Nci::ResetAnnouncementAfterActivationFailure(announced));
@@ -24,9 +28,6 @@ void ActivationFailureReopensDiscoveryGate() {
     CHECK(!WN::Nfc::Nci::ResetAnnouncementAfterActivationFailure(announced));
     CHECK(!announced.load());
 }
-#define CHECK(condition) do { if (!(condition)) { \
-    std::cerr << __FILE__ << ':' << __LINE__ << ": CHECK failed: " #condition "\n"; ++failures; \
-} } while (false)
 
 void EmptyFrame() {
     const auto bytes = Encode(Type::Hello, {});
