@@ -132,3 +132,14 @@ The synced `libnativehelper/tests/Android.bp` references `art_module_source_buil
 
 
 The pinned `packages/modules/StatsD/framework/Android.bp` declares `framework-statsd` with a reference to `framework-module-defaults`. The real provider is `java_defaults { name: "framework-module-defaults" }` in `packages/modules/common/sdk/ModuleDefaults.bp`. This is a Java SDK framework module parsed as part of the global StatsD graph, not a dependency of `libnfc-nci`. To avoid syncing the common-module SDK defaults and their unrelated framework API/stub dependencies, the minimal product supplies an empty graph-only `java_defaults` placeholder. If the target expands to build `framework-statsd` or another module that requires these defaults, sync `packages/modules/common` and use the real provider instead.
+
+The pinned `hardware/interfaces` AIDL VTS declarations also reference
+`use_libaidlvintf_gtest_helper_static` from identity, weaver, OEM-lock,
+light, power, KeyMint, biometrics, audio-control, GNSS, health-storage,
+secure-clock, and occupant-awareness test targets. These are VTS-only
+`cc_test`/defaults declarations parsed globally; they are not selected by
+the NFC-only `m libnfc-nci` target. The minimal product therefore supplies
+an empty graph-only `cc_defaults` with that name rather than syncing the
+unrelated AIDL VTS helper implementation and its test dependencies. If any
+AIDL VTS target is added to the build, replace this placeholder with the
+pinned upstream provider and its full dependency closure.
