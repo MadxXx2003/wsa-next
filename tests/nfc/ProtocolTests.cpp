@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <iostream>
 #include <span>
@@ -14,6 +15,15 @@ using namespace WN::Nfc::Wire;
 
 namespace {
 int failures = 0;
+
+void ActivationFailureReopensDiscoveryGate() {
+    std::atomic_bool announced{true};
+    CHECK(WN::Nfc::Nci::ResetAnnouncementAfterActivationFailure(announced));
+    CHECK(!announced.load());
+    // Releasing an already-open gate is harmless and must not claim a transition.
+    CHECK(!WN::Nfc::Nci::ResetAnnouncementAfterActivationFailure(announced));
+    CHECK(!announced.load());
+}
 #define CHECK(condition) do { if (!(condition)) { \
     std::cerr << __FILE__ << ':' << __LINE__ << ": CHECK failed: " #condition "\n"; ++failures; \
 } } while (false)
@@ -1189,6 +1199,7 @@ void NciApduResponseFragmentation() {
 }  // namespace
 
 int main() {
+    ActivationFailureReopensDiscoveryGate();
     EmptyFrame();
     FrameInterfaceWireTypes();
     FragmentedHeaderAndPayload();
