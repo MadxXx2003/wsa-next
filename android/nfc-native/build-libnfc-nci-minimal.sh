@@ -11,6 +11,7 @@ LINEAGE_MANIFEST_COMMIT=2edb0c1023cd6bd69ea13c4887c91d91a314c684
 PRODUCT=nfc_arm64-userdebug
 JOBS=${NFC_BUILD_JOBS:-2}
 ARTIFACT_DIR=${NFC_NATIVE_OUT:-$ROOT/out/nfc-native-minimal}
+PINNED_MANIFEST_XML=${PINNED_MANIFEST_XML:-}
 NFC_DIR=""
 ORIGINAL_NFC_HEAD=""
 LINEAGE_ENVSETUP=""
@@ -70,7 +71,9 @@ LINEAGE_ENVSETUP_MODIFIED=1
 printf '%s\n' '# Deliberately empty for the isolated WSA-Next NFC product.' > "$LINEAGE_ENVSETUP"
 
 echo "== Record exact source and patch provenance =="
-(cd "$ANDROID_TOP" && repo manifest -o "$ARTIFACT_DIR/platform-manifest.xml")
+[[ -n "$PINNED_MANIFEST_XML" && -s "$PINNED_MANIFEST_XML" ]] || fail "Set PINNED_MANIFEST_XML to the exact manifest XML captured during repo init."
+install -m 0644 "$PINNED_MANIFEST_XML" "$ARTIFACT_DIR/platform-manifest.xml"
+sha256sum "$ARTIFACT_DIR/platform-manifest.xml" > "$ARTIFACT_DIR/platform-manifest.sha256"
 # Record commits only for projects actually synced into this partial checkout.
 (cd "$ANDROID_TOP" && repo forall -c 'printf "%s %s\\n" "$REPO_PATH" "$(git rev-parse HEAD)"') | sort > "$ARTIFACT_DIR/synced-project-commits.txt"
 printf '%s\n' "$NFC_SOURCE_REV" > "$ARTIFACT_DIR/system-nfc-commit.txt"
