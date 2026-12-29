@@ -18,7 +18,7 @@ jobs:
         run: |
           : "${ANDROID_BUILD_TOP:?Set ANDROID_BUILD_TOP in the self-hosted runner environment}"
           test -f "$ANDROID_BUILD_TOP/build/envsetup.sh"
-          test -d "$ANDROID_BUILD_TOP/system/nfc/.git"
+          test -e "$ANDROID_BUILD_TOP/system/nfc/.git"
           df -h "$ANDROID_BUILD_TOP"
       - name: Build pristine and patched libnfc-nci
         shell: bash
