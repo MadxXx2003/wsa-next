@@ -39,3 +39,10 @@ cc_defaults {
     // implementation and its dependency tree.
     name: "libapexd-deps",
 }
+java_defaults {
+    // The real provider is android_cts/Android.bp. This is referenced only
+    // by CtsStatsdApp in packages/modules/StatsD/tests/apps/statsdapp, an
+    // unrelated CTS test app that is not built by the libnfc-nci target.
+    // Keep a graph-only placeholder instead of syncing the large CTS tree.
+    name: "cts_defaults",
+}
