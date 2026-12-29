@@ -141,6 +141,7 @@ backend_errors = re.findall(
 )
 diagnostics.extend((rel, line, owner + "-java", "disabled imported AIDL Java backend")
                    for rel, line, owner, imported in backend_errors)
+dependent_backend_candidates = {(rel, int(line)) for rel, line, owner, imported in backend_errors}
 print(
     f"Soong diagnostic classifier: found {len(diagnostics) - len(backend_errors)} undefined-module errors "
     f"and {len(backend_errors)} dependent-AIDL Java-backend errors.",
@@ -238,10 +239,16 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         raise SystemExit(f"Refusing unnamed declaration at {rel}:{line_no}")
     module_name = name_match.group(1)
 
-    if module_type == "aidl_interface" and all(x.endswith("-java") for x in owners):
-        # AIDL Java variants are either unversioned (<name>-java) or versioned (<name>-V<n>-java).
+    if module_type == "aidl_interface" and (
+        all(x.endswith("-java") for x in owners)
+        or (rel, line_no) in dependent_backend_candidates
+    ):
+        # Generated Java variants normally match the AIDL interface name.
+        # Imported-backend diagnostics instead name the consuming interface,
+        # which may use a distinct *_interface module name. Trust the exact
+        # diagnostic path/line in that case.
         expected = re.escape(module_name) + r"(?:-V[0-9]+)?-java"
-        if not all(re.fullmatch(expected, x) for x in owners):
+        if (rel, line_no) not in dependent_backend_candidates and not all(re.fullmatch(expected, x) for x in owners):
             raise SystemExit(f"AIDL Java owner does not match {module_name}: {sorted(owners)}")
         # Some pinned AIDL interfaces omit the java backend entirely. Soong
         # still exposes its default Java variant, so explicitly add a disabled
