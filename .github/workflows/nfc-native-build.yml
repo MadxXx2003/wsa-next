@@ -60,27 +60,40 @@ jobs:
       - name: Sync NFC and first-pass Soong dependency projects
         shell: bash
         run: |
-          set -euxo pipefail
+          set -uo pipefail
           cd "$RUNNER_TEMP/android-src"
-          repo sync --force-sync --no-tags --no-clone-bundle -c -j4 \
-            build/make \
-            build/soong \
-            build/blueprint \
-            system/nfc \
-            system/core \
-            system/libbase \
-            system/libhidl \
-            system/libutils \
-            system/logging \
-            bionic \
-            hardware/libhardware \
-            hardware/interfaces \
-            external/libchrome \
-            external/zlib \
-            prebuilts/clang/host/linux-x86 \
-            prebuilts/build-tools \
-            prebuilts/go/linux-x86 \
+          report="$RUNNER_TEMP/nfc-partial-clone-preflight.txt"
+          : > "$report"
+          projects=(
+            build/make
+            build/soong
+            build/blueprint
+            system/nfc
+            system/core
+            system/libbase
+            system/libhidl
+            system/libutils
+            system/logging
+            bionic
+            hardware/libhardware
+            hardware/interfaces
+            external/libchrome
+            external/zlib
+            prebuilts/clang/host/linux-x86
+            prebuilts/build-tools
+            prebuilts/go/linux-x86
             prebuilts/jdk/jdk17/linux-x86
+          )
+          for project in "${projects[@]}"; do
+            echo "===== SYNC $project =====" | tee -a "$report"
+            if repo sync --force-sync --no-tags --no-clone-bundle -c -j2 "$project" 2>&1 | tee -a "$report"; then
+              echo "SYNC_RESULT $project SUCCESS" | tee -a "$report"
+            else
+              rc=$?
+              echo "SYNC_RESULT $project FAILED rc=$rc" | tee -a "$report"
+            fi
+            df -h "$RUNNER_TEMP" | tee -a "$report"
+          done
 
       - name: Measure partial-clone checkout and remaining capacity
         shell: bash
