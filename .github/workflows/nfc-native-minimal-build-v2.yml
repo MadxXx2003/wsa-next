@@ -218,19 +218,19 @@ jobs:
           python3 - "$ANDROID_TOP/packages/modules/StatsD/apex/Android.bp" "$ANDROID_TOP/packages/modules/StatsD/apex/testing/Android.bp" <<'PY'
           import pathlib, re, sys
           targets = {
-              "com.android.os.statsd",
-              "test_com.android.os.statsd",
+              "Android.bp": "com.android.os.statsd",
+              "testing/Android.bp": "test_com.android.os.statsd",
           }
           for filename in sys.argv[1:]:
               path = pathlib.Path(filename)
+              name = targets["testing/Android.bp" if "testing" in path.parts else "Android.bp"]
               source = path.read_text(encoding="utf-8")
-              for name in sorted(targets):
-                  pattern = re.compile(r'(apex\\s*\\{(?:(?!\\n\\}).)*?\\n\\s*name:\\s*"' + re.escape(name) + r'",)', re.S)
-                  source, count = pattern.subn(lambda m: m.group(1) + chr(10) + '    enabled: false,', source, count=1)
-                  if count != 1:
-                      raise SystemExit(f"Expected exactly one {name} APEX declaration in {filename}; refusing an ambiguous patch")
+              pattern = re.compile(r'(apex\s*\{(?:(?!\n\}).)*?\n\s*name:\s*"' + re.escape(name) + r'",)', re.S)
+              source, count = pattern.subn(lambda m: m.group(1) + chr(10) + '    enabled: false,', source, count=1)
+              if count != 1:
+                  raise SystemExit(f"Expected exactly one {name} APEX declaration in {filename}; refusing an ambiguous patch")
               path.write_text(source, encoding="utf-8")
-              print(f"Disabled unrelated StatsD APEX packages in {filename}.")
+              print(f"Disabled unrelated {name} APEX package.")
           PY
           # Lineage's generated kernel headers module is unrelated to this
           # kernel-less NFC product. Its command references PATH_OVERRIDE_SOONG,
