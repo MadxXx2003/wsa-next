@@ -223,6 +223,7 @@ explicit_non_target = {
     ("packages/modules/StatsD/statsd/tools/localtools/Android.bp", "statsd_testdrive"),
     ("system/logging/rust/Android.bp", "liblogger"),
     ("external/protobuf/Android.bp", "libprotobuf-python"),
+    ("build/soong/linkerconfig/proto/Android.bp", "linker_config_proto"),
     ("external/protobuf/Android.bp", "libcore_private.stubs"),
     ("external/libchrome/Android.bp", "android.mojo"),
     ("build/soong/scripts/hiddenapi/Android.bp", "verify_overlaps"),
