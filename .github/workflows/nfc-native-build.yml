@@ -86,7 +86,7 @@ jobs:
           )
           for project in "${projects[@]}"; do
             echo "===== SYNC $project =====" | tee -a "$report"
-            if repo sync --force-sync --no-tags --no-clone-bundle -c -j2 "$project" 2>&1 | tee -a "$report"; then
+            if repo sync --no-manifest-update --force-sync --no-tags --no-clone-bundle -c -j2 "$project" 2>&1 | tee -a "$report"; then
               echo "SYNC_RESULT $project SUCCESS" | tee -a "$report"
             else
               rc=$?
@@ -100,6 +100,8 @@ jobs:
         run: |
           set -euxo pipefail
           cd "$RUNNER_TEMP/android-src"
+          test "$(git -C .repo/manifests rev-parse HEAD)" = "2edb0c1023cd6bd69ea13c4887c91d91a314c684"
+          git -C system/nfc rev-parse --verify HEAD >/dev/null
           {
             echo "Manifest commit: $(git -C .repo/manifests rev-parse HEAD)"
             echo "NFC commit: $(git -C system/nfc rev-parse HEAD)"
