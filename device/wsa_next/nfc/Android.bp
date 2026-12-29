@@ -46,3 +46,15 @@ java_defaults {
     // Keep a graph-only placeholder instead of syncing the large CTS tree.
     name: "cts_defaults",
 }
+
+cc_defaults {
+    // The real ART provider is art/build/Android.bp. It is referenced by
+    // libnativehelper test modules only; those tests are not part of the
+    // libnfc-nci build. Keep a graph-only placeholder instead of syncing ART.
+    name: "art_module_source_build_defaults",
+}
+
+java_defaults {
+    // Companion graph-only placeholder for ART source-build Java tests.
+    name: "art_module_source_build_java_defaults",
+}
