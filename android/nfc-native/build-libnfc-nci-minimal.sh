@@ -125,7 +125,7 @@ import pathlib, re, sys
 top = pathlib.Path(sys.argv[1]).resolve()
 log = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8", errors="replace")
 diagnostics = re.findall(
-    r'^error: (.+?/Android\\.bp):(\\d+):\\d+: "([^"]+)" depends on undefined module "([^"]+)"',
+    r'^error: (.+?/Android\.bp):(\d+):\d+: "([^"]+)" depends on undefined module "([^"]+)"',
     log,
     re.M,
 )
@@ -142,13 +142,13 @@ def matching_brace(source, opening):
         ch = source[i]
         nxt = source[i + 1] if i + 1 < len(source) else ""
         if state == "string":
-            if ch == "\\\\":
+            if ch == "\\":
                 i += 2
                 continue
             if ch == '"':
                 state = "code"
         elif state == "line_comment":
-            if ch == "\\n":
+            if ch == "\n":
                 state = "code"
         elif state == "block_comment":
             if ch == "*" and nxt == "/":
@@ -156,7 +156,7 @@ def matching_brace(source, opening):
                 i += 2
                 continue
         else:
-            if ch == '"' :
+            if ch == '"':
                 state = "string"
             elif ch == "/" and nxt == "/":
                 state = "line_comment"
@@ -189,9 +189,6 @@ def block_at(source, line_no, rel):
     end = matching_brace(source, opening)
     return start, opening, end, prefix, source[start:end]
 
-# One candidate per declaration. Keep AIDL interface modules and all their
-# non-Java backends; only disable the Java backend when its generated Java
-# variant is the source of the missing platform-stub dependencies.
 candidates = {}
 unsafe = []
 for rel, line, owner, missing in diagnostics:
@@ -220,7 +217,7 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         raise SystemExit(f"Refusing path outside source tree or missing file: {rel}")
     source = path.read_text(encoding="utf-8")
     start, opening, end, module_type, block = block_at(source, line_no, rel)
-    name_match = re.search(r'\\bname\\s*:\\s*"([^"]+)"', block)
+    name_match = re.search(r'\bname\s*:\s*"([^"]+)"', block)
     if not name_match:
         raise SystemExit(f"Refusing unnamed declaration at {rel}:{line_no}")
     module_name = name_match.group(1)
@@ -229,18 +226,18 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         expected = re.escape(module_name) + r"-V[0-9]+-java"
         if not all(re.fullmatch(expected, x) for x in owners):
             raise SystemExit(f"AIDL Java owner does not match {module_name}: {sorted(owners)}")
-        backend_match = re.search(r'\\bjava\\s*:\\s*\\{', block)
+        backend_match = re.search(r'\bjava\s*:\s*\{', block)
         if not backend_match:
             raise SystemExit(f"No Java backend block found for {module_name} at {rel}:{line_no}")
         backend_open = opening + backend_match.end() - 1
         backend_end = matching_brace(source, backend_open)
         backend = source[backend_open:backend_end]
-        if re.search(r'\\benabled\\s*:', backend):
-            replacement = re.sub(r'(\\benabled\\s*:\\s*)true', r'\\g<1>false', backend, count=1)
+        if re.search(r'\benabled\s*:', backend):
+            replacement = re.sub(r'(\benabled\s*:\s*)true', r'\g<1>false', backend, count=1)
             if replacement == backend:
                 raise SystemExit(f"Java backend has a non-true enabled property: {module_name}")
         else:
-            replacement = backend[:1] + '\\n            enabled: false,' + backend[1:]
+            replacement = backend[:1] + '\n            enabled: false,' + backend[1:]
         source = source[:backend_open] + replacement + source[backend_end:]
         path.write_text(source, encoding="utf-8")
         changed += 1
@@ -248,15 +245,14 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
     else:
         if module_type == "aidl_interface":
             raise SystemExit(f"Refusing to remove complete AIDL interface {module_name}; only Java backend pruning is allowed.")
-        # Whole-module removal is restricted to docs, tests, and resource overlays.
         if not (all(x.endswith(".docs") for x in owners)
                 or all(x.endswith("Overlay") for x in owners)
                 or all(re.search(r"(^|[._-])(test|tests)([._-]|$)", x.lower()) or x.lower().endswith("test") for x in owners)):
             raise SystemExit(f"Refusing whole-module removal for non-test declaration {module_name}.")
         tail = end
-        while tail < len(source) and source[tail] in " \\t":
+        while tail < len(source) and source[tail] in " \t":
             tail += 1
-        if tail < len(source) and source[tail] == "\\n":
+        if tail < len(source) and source[tail] == "\n":
             tail += 1
         path.write_text(source[:start] + source[tail:], encoding="utf-8")
         changed += 1
