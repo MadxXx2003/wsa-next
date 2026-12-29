@@ -188,6 +188,22 @@ jobs:
           git -C "$ANDROID_TOP/system/nfc" checkout --detach "$NFC_SOURCE_REV"
           test "$(git -C "$ANDROID_TOP/system/nfc" rev-parse HEAD)" = "$NFC_SOURCE_REV"
           bash android/nfc-native/check-patches.sh "$ANDROID_TOP/system/nfc"
+          # StatsD's framework test is globally parsed but is not part of
+          # the NFC target. Its package-private framework-statsd dependency
+          # is intentionally unavailable outside the framework package.
+          # Disable only this unrelated test module so Soong does not require
+          # broadening framework-statsd visibility for an NFC-only build.
+          python3 - "$ANDROID_TOP/packages/modules/StatsD/framework/test/Android.bp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old = 'android_test {\\n    name: "FrameworkStatsdTest",'
+          new = 'android_test {\\n    name: "FrameworkStatsdTest",\\n    enabled: false,'
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one FrameworkStatsdTest module; refusing an ambiguous patch")
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print("Disabled unrelated FrameworkStatsdTest module for NFC-only graph generation.")
+          PY
           df -hT "$ANDROID_TOP"
 
       - name: Build pristine and patched libnfc-nci only
