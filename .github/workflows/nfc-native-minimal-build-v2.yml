@@ -123,6 +123,7 @@ jobs:
             system/logging
             system/media
             system/nfc
+            system/sepolicy
             system/tools/hidl
             system/tools/xsdc
             system/tools/aidl
