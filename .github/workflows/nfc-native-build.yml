@@ -1,4 +1,4 @@
-name: Android 12L native NFC library
+name: Android 12L NFC partial-clone disk preflight
 
 on:
   workflow_dispatch:
@@ -7,37 +7,113 @@ on:
       - pn532-android12l-native-stack
     paths:
       - '.github/workflows/nfc-native-build.yml'
-      - 'android/tools/build-nfc-native.sh'
-      - 'android/nfc-native/**'
-      - 'android/nfc-hal/**'
 
 permissions:
   contents: read
 
 jobs:
-  build-native-nfc:
-    # Requires a persistent Linux x86-64 runner with the full LineageOS source tree.
-    runs-on: [self-hosted, linux, x64, android-source-builder]
-    timeout-minutes: 360
+  partial-clone-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - name: Verify Android platform checkout
+      - name: Check out WSA-Next build scripts
+        uses: actions/checkout@v4
+
+      - name: Record clean runner capacity
         shell: bash
         run: |
-          : "${ANDROID_BUILD_TOP:?Set ANDROID_BUILD_TOP in the self-hosted runner environment}"
-          test -f "$ANDROID_BUILD_TOP/build/envsetup.sh"
-          test -d "$ANDROID_BUILD_TOP/.repo/manifests"
-          manifest_head=$(git -C "$ANDROID_BUILD_TOP/.repo/manifests" rev-parse HEAD)
-          test "$manifest_head" = "2edb0c1023cd6bd69ea13c4887c91d91a314c684"
-          test -e "$ANDROID_BUILD_TOP/system/nfc/.git"
-          df -h "$ANDROID_BUILD_TOP"
-      - name: Build pristine and patched libnfc-nci
+          set -euxo pipefail
+          echo "=== Runner ==="
+          uname -a
+          df -hT
+          echo "=== Disk usage before source checkout ==="
+          sudo du -xhd1 / 2>/dev/null | sort -h || true
+          echo "=== Memory ==="
+          free -h
+
+      - name: Install repo launcher
         shell: bash
-        run: bash android/tools/build-nfc-native.sh
-      - name: Upload native NFC build and audit reports
+        run: |
+          set -euxo pipefail
+          sudo install -d -m 0755 /usr/local/bin
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /tmp/repo
+          sudo install -m 0755 /tmp/repo /usr/local/bin/repo
+          repo --version
+
+      - name: Initialize pinned LineageOS manifest with blobless partial clone
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/android-src"
+          cd "$RUNNER_TEMP/android-src"
+          repo init \
+            -u https://github.com/LineageOS/android.git \
+            -b lineage-19.1 \
+            --partial-clone \
+            --clone-filter=blob:none \
+            --no-clone-bundle
+          git -C .repo/manifests fetch --no-tags origin 2edb0c1023cd6bd69ea13c4887c91d91a314c684
+          git -C .repo/manifests checkout --detach 2edb0c1023cd6bd69ea13c4887c91d91a314c684
+          test "$(git -C .repo/manifests rev-parse HEAD)" = "2edb0c1023cd6bd69ea13c4887c91d91a314c684"
+          repo manifest -o "$RUNNER_TEMP/manifest-pinned.xml"
+
+      - name: Sync NFC and first-pass Soong dependency projects
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/android-src"
+          repo sync --force-sync --no-tags --no-clone-bundle -c -j4 \
+            build/make \
+            build/soong \
+            build/blueprint \
+            system/nfc \
+            system/core \
+            system/libbase \
+            system/libhidl \
+            system/libutils \
+            system/logging \
+            bionic \
+            hardware/libhardware \
+            hardware/interfaces \
+            external/libchrome \
+            external/zlib \
+            prebuilts/clang/host/linux-x86 \
+            prebuilts/build-tools \
+            prebuilts/go/linux-x86 \
+            prebuilts/jdk/jdk17/linux-x86
+
+      - name: Measure partial-clone checkout and remaining capacity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/android-src"
+          {
+            echo "Manifest commit: $(git -C .repo/manifests rev-parse HEAD)"
+            echo "NFC commit: $(git -C system/nfc rev-parse HEAD)"
+            echo
+            echo "=== Filesystem after partial sync ==="
+            df -hT "$RUNNER_TEMP"
+            echo
+            echo "=== Source tree footprint ==="
+            du -sh .
+            du -xhd2 .repo/projects 2>/dev/null | sort -h | tail -40 || true
+            echo
+            echo "=== Largest checked-out project trees ==="
+            for p in build/make build/soong build/blueprint system/nfc system/core system/libbase system/libhidl system/libutils system/logging bionic hardware/libhardware hardware/interfaces external/libchrome external/zlib prebuilts/clang/host/linux-x86 prebuilts/build-tools prebuilts/go/linux-x86 prebuilts/jdk/jdk17/linux-x86; do
+              [ ! -e "$p" ] || du -sh "$p"
+            done
+            echo
+            echo "=== Repo object and checkout totals ==="
+            du -sh .repo 2>/dev/null || true
+            du -sh --exclude=.repo . 2>/dev/null || true
+          } | tee "$RUNNER_TEMP/nfc-partial-clone-preflight.txt"
+
+      - name: Upload disk and source measurements
         uses: actions/upload-artifact@v4
         with:
-          name: android12l-libnfc-nci-arm64-pristine-and-patched
-          path: out/nfc-native/
-          if-no-files-found: error
-          retention-days: 30
+          name: nfc-partial-clone-disk-preflight
+          path: |
+            ${{ runner.temp }}/nfc-partial-clone-preflight.txt
+            ${{ runner.temp }}/manifest-pinned.xml
+          if-no-files-found: warn
+          retention-days: 14
