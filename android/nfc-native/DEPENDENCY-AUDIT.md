@@ -87,6 +87,7 @@ Target runtime and library dependencies:
 - packages/modules/StatsD
 - system/bt
 - system/tools/hidl
+- system/tools/xsdc (registers the xsd_config Soong module type used throughout hardware/interfaces)
 - system/tools/aidl
 
 The initial list intentionally includes projects required by declared header modules and generated code, not just shared_libs on libnfc-nci.
