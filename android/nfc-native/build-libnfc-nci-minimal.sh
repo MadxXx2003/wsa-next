@@ -230,6 +230,7 @@ explicit_non_target = {
     ("build/soong/scripts/hiddenapi/Android.bp", "generate_hiddenapi_lists"),
 }
 explicit_owner_aliases = {
+    ("system/core/init/sysprop/Android.bp", "com.android.sysprop.init_public"): "com.android.sysprop.init",
     ("system/core/healthd/Android.bp", "charger_sysprop_public"): "charger_sysprop",
     ("frameworks/native/libs/gui/sysprop/Android.bp", "LibGuiProperties_public"): "LibGuiProperties",
     ("frameworks/native/services/surfaceflinger/sysprop/Android.bp", "SurfaceFlingerProperties_public"): "SurfaceFlingerProperties",
