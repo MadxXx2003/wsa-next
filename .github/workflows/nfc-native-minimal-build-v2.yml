@@ -272,7 +272,6 @@ jobs:
               "framework_compatibility_matrix.4.xml",
               "framework_compatibility_matrix.5.xml",
               "framework_compatibility_matrix.6.xml",
-              "framework_compatibility_matrix.current.xml",
           ]
           for name in names:
               pattern = re.compile(r'(vintf_compatibility_matrix\s*\{(?:(?!\n\}).)*?\n\s*name:\s*"' + re.escape(name) + r'",)')
