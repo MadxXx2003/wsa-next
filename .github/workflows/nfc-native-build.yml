@@ -26,8 +26,8 @@ jobs:
           echo "=== Runner ==="
           uname -a
           df -hT
-          echo "=== Disk usage before source checkout ==="
-          sudo du -xhd1 / 2>/dev/null | sort -h || true
+          echo "=== Runner workspace capacity ==="
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
           echo "=== Memory ==="
           free -h
 
