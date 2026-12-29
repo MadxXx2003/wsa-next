@@ -33,7 +33,7 @@ This is a large source sync. Do not use a shallow/NDK-only source tree: Soong mu
 
 The platform branch manifest is mutable. The build script writes a resolved `platform-manifest.xml` into the artifact directory; retain it with the binaries. **Important:** this currently date-pins `system/nfc`, not every dependency project in the full Android tree. A full historical reproduction still requires a matching dated platform manifest and per-project cutoff pinning. Do not interpret a successful build from a newer platform checkout as an exact reconstruction of the tablet's 2023 ROM.
 
-## Build pristine and patched libraries
+## Build the native library and custom HAL together
 
 Clone this repository on the same Linux build host, then set `ANDROID_BUILD_TOP` to the platform tree:
 
@@ -52,9 +52,9 @@ The script:
 6. Builds the patched `libnfc-nci` with Soong.
 7. Saves each library, SHA-256, ELF header, dynamic dependency list, build notes and dynamic symbol table.
 
-Outputs are written to `out/nfc-native/` in this repository. No device is accessed or modified.
+Outputs are written to `out/nfc-native/` in this repository. The output set contains `libnfc-nci-pristine.so`, `libnfc-nci-patched.so`, and pristine/patched `android.hardware.nfc@1.2-service.pcsc` binaries with matching ELF reports. This builds the modules; it does not create a flashable ROM/ZIP or modify the device.
 
-The first run requires a clean `system/nfc` git checkout. The script intentionally stops rather than discarding unrelated local changes. After the script applies patches, restore the NFC project to the pinned commit before starting a fresh build run.
+The first run requires a clean `system/nfc` git checkout. The script intentionally stops rather than discarding unrelated local changes. The script applies patches only for the patched build and automatically restores the original clean NFC checkout on exit. It refuses to start if the checkout already has local changes.
 
 ## What the build does not claim
 
