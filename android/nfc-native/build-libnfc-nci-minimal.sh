@@ -285,6 +285,9 @@ explicit_non_target = {
     ("frameworks/proto_logging/stats/enums/stats/launcher/Android.bp", "launcherprotosnano"),
     ("packages/modules/StatsD/statsd/Android.bp", "statsdprotonano"),
     ("build/make/tools/releasetools/Android.bp", "ota_metadata_proto_java"),
+    # Image/OTA packaging host tools are outside the NFC-only product graph.
+    ("build/make/tools/releasetools/Android.bp", "add_img_to_target_files"),
+    ("build/make/tools/releasetools/Android.bp", "merge_target_files"),
     ("build/soong/scripts/Android.bp", "conv_linker_config"),
     ("packages/modules/StatsD/statsd/Android.bp", "statsdprotolite"),
     ("build/soong/linkerconfig/proto/Android.bp", "linker_config_proto"),
