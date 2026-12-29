@@ -868,6 +868,7 @@ void PcscNfc::PollLoop() {
     auto nextConnectAttempt = Clock::now();
     auto nextReaderPoll = Clock::now();
     auto retryDelay = std::chrono::milliseconds(500);
+    auto nextActivationAttempt = Clock::now();
     bool bridgeConnected = false;
     unsigned consecutiveMisses = 0;
     constexpr unsigned kMissesBeforeTargetLoss = 3;
@@ -1023,6 +1024,7 @@ void PcscNfc::PollLoop() {
 
                 if (discovery && inventorySnapshotValid &&
                     mInventoryGeneration.load() == inventoryGeneration &&
+                    now >= nextActivationAttempt &&
                     !physicalTargets.empty() && !announced &&
                     !mTargetAnnounced.exchange(true)) {
                     // NCI 1.0 RFST_DISCOVERY has two distinct outcomes:
@@ -1089,11 +1091,21 @@ void PcscNfc::PollLoop() {
                                 // the same failed endpoint does not trigger an error every poll.
                                 mAdvertisedTargets.assign(1, target);
                             }
+                            // A failed activation is not an announced NCI target.
+                            // Release the guard and cached advertisement so PollLoop can
+                            // inventory again; throttle retries to avoid an error-notification
+                            // storm while the same physical target remains present.
+                            {
+                                std::lock_guard<std::mutex> stateLock(mStateMutex);
+                                mAdvertisedTargets.clear();
+                            }
+                            mTargetAnnounced = false;
+                            nextActivationAttempt = Clock::now() + std::chrono::seconds(1);
                             SendNci(WN::Nfc::Nci::CoreGenericErrorNotification(
                                 WN::Nfc::Nci::kStatusActivationFailed));
                             __android_log_print(
                                 ANDROID_LOG_ERROR, LOG_TAG,
-                                "NCI single-target activation failed: PN532_Tg=%u pollType=0x%02X resolved=%u ATS=%zu; sent CORE_GENERIC_ERROR_NTF DISCOVERY_TARGET_ACTIVATION_FAILED",
+                                "NCI single-target activation failed: PN532_Tg=%u pollType=0x%02X resolved=%u ATS=%zu; sent CORE_GENERIC_ERROR_NTF DISCOVERY_TARGET_ACTIVATION_FAILED; discovery guard cleared, retry scheduled",
                                 target.targetNumber, target.pollType, resolved ? 1u : 0u,
                                 target.ats.size());
                         }
