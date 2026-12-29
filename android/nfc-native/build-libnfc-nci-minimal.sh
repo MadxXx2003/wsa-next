@@ -228,19 +228,42 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         expected = re.escape(module_name) + r"(?:-V[0-9]+)?-java"
         if not all(re.fullmatch(expected, x) for x in owners):
             raise SystemExit(f"AIDL Java owner does not match {module_name}: {sorted(owners)}")
-        backend_match = re.search(r'\bjava\s*:\s*\{', block)
+        # Some pinned AIDL interfaces omit the java backend entirely. Soong
+        # still exposes its default Java variant, so explicitly add a disabled
+        # Java backend without touching cpp/ndk. If a backend exists, update
+        # only its java sub-block; an already-disabled backend is a no-op.
+        backend_match = re.search(r'\\bbackend\\s*:\\s*\\{', block)
         if not backend_match:
-            raise SystemExit(f"No Java backend block found for {module_name} at {rel}:{line_no}")
-        backend_open = start + backend_match.end() - 1
-        backend_end = matching_brace(source, backend_open)
-        backend = source[backend_open:backend_end]
-        if re.search(r'\benabled\s*:', backend):
-            replacement = re.sub(r'(\benabled\s*:\s*)true', r'\g<1>false', backend, count=1)
-            if replacement == backend:
-                raise SystemExit(f"Java backend has a non-true enabled property: {module_name}")
+            close = block.rfind("}")
+            if close < 0:
+                raise SystemExit(f"Cannot locate end of AIDL interface {module_name}")
+            replacement_block = (
+                block[:close]
+                + '    backend: {\\n        java: { enabled: false, },\\n    },\\n'
+                + block[close:]
+            )
         else:
-            replacement = backend[:1] + '\n            enabled: false,' + backend[1:]
-        source = source[:backend_open] + replacement + source[backend_end:]
+            backend_open = backend_match.end() - 1
+            backend_end = matching_brace(block, backend_open)
+            backend = block[backend_open:backend_end]
+            java_match = re.search(r'\\bjava\\s*:\\s*\\{', backend)
+            if not java_match:
+                backend_replacement = backend[:1] + '\\n        java: { enabled: false, },' + backend[1:]
+            else:
+                java_open = backend_open + java_match.end() - 1
+                java_end = matching_brace(block, java_open)
+                java_block = block[java_open:java_end]
+                enabled_match = re.search(r'\\benabled\\s*:\\s*(true|false)\\b', java_block)
+                if enabled_match and enabled_match.group(1) == "false":
+                    backend_replacement = backend
+                elif enabled_match:
+                    java_replacement = java_block[:enabled_match.start(1)] + "false" + java_block[enabled_match.end(1):]
+                    backend_replacement = backend[:java_open - backend_open] + java_replacement + backend[java_end - backend_open:]
+                else:
+                    java_replacement = java_block[:1] + '\\n            enabled: false,' + java_block[1:]
+                    backend_replacement = backend[:java_open - backend_open] + java_replacement + backend[java_end - backend_open:]
+            replacement_block = block[:backend_open] + backend_replacement + block[backend_end:]
+        source = source[:start] + replacement_block + source[end:]
         path.write_text(source, encoding="utf-8")
         changed += 1
         print(f"Disabled only the Java backend of {module_name} at {rel}:{line_no}; native/NDK backends retained.", flush=True)
