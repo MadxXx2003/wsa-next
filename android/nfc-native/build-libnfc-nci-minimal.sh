@@ -229,7 +229,7 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         backend_match = re.search(r'\bjava\s*:\s*\{', block)
         if not backend_match:
             raise SystemExit(f"No Java backend block found for {module_name} at {rel}:{line_no}")
-        backend_open = opening + backend_match.end() - 1
+        backend_open = start + backend_match.end() - 1
         backend_end = matching_brace(source, backend_open)
         backend = source[backend_open:backend_end]
         if re.search(r'\benabled\s*:', backend):
