@@ -62,7 +62,7 @@ jobs:
         run: |
           set -uo pipefail
           cd "$RUNNER_TEMP/android-src"
-          report="$RUNNER_TEMP/nfc-partial-clone-preflight.txt"
+          report="$RUNNER_TEMP/nfc-partial-clone-sync.log"
           : > "$report"
           projects=(
             build/make
@@ -127,6 +127,7 @@ jobs:
           name: nfc-partial-clone-disk-preflight
           path: |
             ${{ runner.temp }}/nfc-partial-clone-preflight.txt
+            ${{ runner.temp }}/nfc-partial-clone-sync.log
             ${{ runner.temp }}/manifest-pinned.xml
           if-no-files-found: warn
           retention-days: 14
