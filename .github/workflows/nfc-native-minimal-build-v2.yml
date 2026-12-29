@@ -99,6 +99,9 @@ jobs:
             build/blueprint
             bionic
             external/boringssl
+            # Bionic libc has real header/allocator dependencies on these projects.
+            external/gwp_asan
+            external/jemalloc_new
             external/libchrome
             external/libevent
             external/modp_b64
