@@ -127,6 +127,9 @@ jobs:
             prebuilts/go/linux-x86
             prebuilts/jdk/jdk11
             system/core
+            # libutils_headers requires libbacktrace_headers, which moved
+            # from system/core into the separate system/unwinding project.
+            system/unwinding
             system/gsid
             system/libbase
             system/libfmq
