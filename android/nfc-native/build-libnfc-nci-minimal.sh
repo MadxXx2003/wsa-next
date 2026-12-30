@@ -340,6 +340,21 @@ explicit_non_target = {
     ("build/make/tools/fs_config/Android.bp", "fs_config"),
     ("system/core/fs_mgr/liblp/Android.bp", "liblp"),
     ("system/bt/gd/rust/shim/Android.bp", "libbt_callbacks_cxx"),
+    # Host-side packaging, diagnostics, unwinding tools, and fuzzers are outside NFC.
+    ("build/make/tools/zipalign/Android.bp", "zipalign"),
+    ("system/core/fs_mgr/libsnapshot/Android.bp", "inspect_cow"),
+    ("system/unwinding/libunwindstack/Android.bp", "unwind"),
+    ("system/unwinding/libunwindstack/Android.bp", "unwind_info"),
+    ("system/unwinding/libunwindstack/Android.bp", "unwind_symbols"),
+    ("system/unwinding/libunwindstack/Android.bp", "unwind_for_offline"),
+    ("system/unwinding/libunwindstack/Android.bp", "unwind_reg_info"),
+    ("system/unwinding/libunwindstack/Android.bp", "unwind_benchmarks"),
+    ("system/unwinding/libunwindstack/Android.bp", "libunwindstack_fuzz_unwinder"),
+    ("system/logging/logd/fuzz/Android.bp", "serialized_log_buffer_fuzzer"),
+    ("system/logging/logd/fuzz/Android.bp", "log_buffer_log_fuzzer"),
+    ("system/logging/logd/Android.bp", "replay_messages"),
+    # Keep Android libbacktrace; disable only its unrelated Linux host variant.
+    ("system/unwinding/libbacktrace/Android.bp", "libbacktrace"),
     ("system/core/init/Android.bp", "host_init_verifier"),
     # Bionic benchmarks and test libraries are not part of the NFC target.
     ("bionic/benchmarks/Android.bp", "bionic-benchmarks-glibc"),
@@ -558,6 +573,42 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         path.write_text(source, encoding="utf-8")
         changed += 1
         print(f"Disabled only the Java backend of {module_name} at {rel}:{line_no}; native/NDK backends retained.", flush=True)
+    elif normalized_rel == "system/unwinding/libbacktrace/Android.bp" and module_name == "libbacktrace":
+        # This module has an Android implementation and a separate Linux host
+        # implementation. The missing libunwindstack reference is inside the
+        # host-only target.linux block; keep the Android library intact.
+        target_match = re.search(r'\\btarget\\s*:\\s*\\{', block)
+        if not target_match:
+            raise SystemExit("Cannot locate target block in libbacktrace declaration")
+        target_open = target_match.end() - 1
+        target_end = matching_brace(block, target_open)
+        target_block = block[target_open:target_end]
+        linux_match = re.search(r'\\blinux\\s*:\\s*\\{', target_block)
+        if not linux_match:
+            raise SystemExit("Cannot locate Linux host variant in libbacktrace declaration")
+        linux_open = target_open + linux_match.end() - 1
+        linux_end = matching_brace(block, linux_open)
+        linux_block = block[linux_open:linux_end]
+        enabled_match = re.search(r'\\benabled\\s*:\\s*(true|false)\\b', linux_block)
+        if enabled_match and enabled_match.group(1) == "false":
+            raise SystemExit("libbacktrace Linux host variant is already disabled but Soong still reports it")
+        if enabled_match:
+            linux_replacement = (
+                linux_block[:enabled_match.start(1)] + "false"
+                + linux_block[enabled_match.end(1):]
+            )
+        else:
+            linux_replacement = linux_block[:1] + "\\n                enabled: false," + linux_block[1:]
+        replacement_block = (
+            block[:linux_open] + linux_replacement + block[linux_end:]
+        )
+        source = source[:start] + replacement_block + source[end:]
+        path.write_text(source, encoding="utf-8")
+        changed += 1
+        print(
+            f"Disabled only libbacktrace's Linux host variant at {rel}:{line_no}; Android variant retained.",
+            flush=True,
+        )
     else:
         if module_type == "aidl_interface":
             raise SystemExit(f"Refusing to remove complete AIDL interface {module_name}; only Java backend pruning is allowed.")
