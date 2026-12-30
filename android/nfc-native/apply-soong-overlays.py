@@ -82,7 +82,94 @@ def main() -> None:
         report.append(line)
         print(line, flush=True)
 
-    report_text = "\n".join(report) + "\n"
+    # StatsD is an AOSP-remote project in the pinned manifest, not a LineageOS
+    # project. Prune its exact module declarations in-place instead of copying
+    # Android.bp files from a different fork/ref and risking unrelated drift.
+    def matching_brace(source: str, opening: int) -> int:
+        depth = 0
+        state = "code"
+        i = opening
+        while i < len(source):
+            ch = source[i]
+            nxt = source[i + 1] if i + 1 < len(source) else ""
+            if state == "string":
+                if ch == "\\\\":
+                    i += 2
+                    continue
+                if ch == '"':
+                    state = "code"
+            elif state == "line_comment":
+                if ch == "\\n":
+                    state = "code"
+            elif state == "block_comment":
+                if ch == "*" and nxt == "/":
+                    state = "code"
+                    i += 2
+                    continue
+            else:
+                if ch == '"':
+                    state = "string"
+                elif ch == "/" and nxt == "/":
+                    state = "line_comment"
+                    i += 2
+                    continue
+                elif ch == "/" and nxt == "*":
+                    state = "block_comment"
+                    i += 2
+                    continue
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return i + 1
+            i += 1
+        raise ValueError("unbalanced Android.bp braces")
+
+    for prune in manifest.get("post_sync_prunes", []):
+        rel = pathlib.PurePosixPath(prune["path"])
+        if rel.is_absolute() or ".." in rel.parts:
+            fail(f"unsafe post-sync prune path: {rel}")
+        target = (top / pathlib.Path(*rel.parts)).resolve()
+        if top not in target.parents or not target.is_file():
+            fail(f"missing or unsafe post-sync prune target: {rel}")
+        source = target.read_text(encoding="utf-8")
+        module_type = prune["module_type"]
+        module_name = prune["module_name"]
+        matches = []
+        for header in __import__("re").finditer(
+            r"(?m)^([A-Za-z0-9_]+)\\s*\\{\\s*$", source
+        ):
+            if header.group(1) != module_type:
+                continue
+            opening = source.index("{", header.start())
+            end = matching_brace(source, opening)
+            block = source[header.start():end]
+            name_match = __import__("re").search(
+                r'\\bname\\s*:\\s*"([^"]+)"', block
+            )
+            if name_match and name_match.group(1) == module_name:
+                matches.append((header.start(), end))
+        if len(matches) > 1:
+            fail(f"ambiguous {module_type} {module_name} declarations in {rel}")
+        if not matches:
+            line = f"already-absent {rel} module={module_name}"
+        else:
+            start, end = matches[0]
+            while end < len(source) and source[end] in " \\t":
+                end += 1
+            if end < len(source) and source[end] == "\\r":
+                end += 1
+            if end < len(source) and source[end] == "\\n":
+                end += 1
+            while end < len(source) and source[end] == "\\n":
+                end += 1
+            target.write_text(source[:start] + source[end:], encoding="utf-8")
+            line = f"pruned {rel} module={module_name} source={prune['upstream_ref']}"
+        report.append(line)
+        print(line, flush=True)
+
+    report_text = "\\n".join(report) + "\\n"
     if len(sys.argv) == 3:
         report_path = pathlib.Path(sys.argv[2]).resolve()
         report_path.parent.mkdir(parents=True, exist_ok=True)
