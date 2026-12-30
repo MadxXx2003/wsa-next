@@ -453,6 +453,7 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
     if not name_match:
         raise SystemExit(f"Refusing unnamed declaration at {rel}:{line_no}")
     module_name = name_match.group(1)
+    normalized_rel = rel.removeprefix("./")
 
     if module_type == "hidl_interface" and all(
         re.search(r"-java(?:-shallow|-constants)?$", x) for x in owners
@@ -577,19 +578,19 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
         # This module has an Android implementation and a separate Linux host
         # implementation. The missing libunwindstack reference is inside the
         # host-only target.linux block; keep the Android library intact.
-        target_match = re.search(r'\\btarget\\s*:\\s*\\{', block)
+        target_match = re.search(r'\btarget\s*:\s*\{', block)
         if not target_match:
             raise SystemExit("Cannot locate target block in libbacktrace declaration")
         target_open = target_match.end() - 1
         target_end = matching_brace(block, target_open)
         target_block = block[target_open:target_end]
-        linux_match = re.search(r'\\blinux\\s*:\\s*\\{', target_block)
+        linux_match = re.search(r'\blinux\s*:\s*\{', target_block)
         if not linux_match:
             raise SystemExit("Cannot locate Linux host variant in libbacktrace declaration")
         linux_open = target_open + linux_match.end() - 1
         linux_end = matching_brace(block, linux_open)
         linux_block = block[linux_open:linux_end]
-        enabled_match = re.search(r'\\benabled\\s*:\\s*(true|false)\\b', linux_block)
+        enabled_match = re.search(r'\benabled\s*:\s*(true|false)\b', linux_block)
         if enabled_match and enabled_match.group(1) == "false":
             raise SystemExit("libbacktrace Linux host variant is already disabled but Soong still reports it")
         if enabled_match:
@@ -598,7 +599,7 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
                 + linux_block[enabled_match.end(1):]
             )
         else:
-            linux_replacement = linux_block[:1] + "\\n                enabled: false," + linux_block[1:]
+            linux_replacement = linux_block[:1] + "\n                enabled: false," + linux_block[1:]
         replacement_block = (
             block[:linux_open] + linux_replacement + block[linux_end:]
         )
@@ -612,7 +613,6 @@ for (rel, line_no), owners in sorted(candidates.items(), key=lambda x: (x[0][0],
     else:
         if module_type == "aidl_interface":
             raise SystemExit(f"Refusing to remove complete AIDL interface {module_name}; only Java backend pruning is allowed.")
-        normalized_rel = rel.removeprefix("./")
         explicit_module = (
             (normalized_rel, module_name) in explicit_non_target
             or any(explicit_owner_aliases.get((normalized_rel, owner)) == module_name for owner in owners)
