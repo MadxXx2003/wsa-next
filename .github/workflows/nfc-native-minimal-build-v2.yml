@@ -102,6 +102,8 @@ jobs:
             # Bionic libc has real header/allocator dependencies on these projects.
             external/gwp_asan
             external/jemalloc_new
+            # Required by Bionic libc's libarm-optimized-routines-string.
+            external/arm-optimized-routines
             external/libchrome
             external/libevent
             external/modp_b64
