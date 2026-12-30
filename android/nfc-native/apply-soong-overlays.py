@@ -162,7 +162,7 @@ def main() -> None:
                 end += 1
             if end < len(source) and source[end] == "\n":
                 end += 1
-            while end < len(source) and source[end] == "\\n":
+            while end < len(source) and source[end] == "\n":
                 end += 1
             target.write_text(source[:start] + source[end:], encoding="utf-8")
             line = f"pruned {rel} module={module_name} source={prune['upstream_ref']}"
