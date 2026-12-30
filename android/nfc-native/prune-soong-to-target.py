@@ -122,7 +122,7 @@ def top_level_blocks(source: str):
         offsets.append(pos)
         pos += len(line)
     header_re = re.compile(r"^([A-Za-z0-9_]+)\s*\{\s*(?://.*)?$")
-    name_re = re.compile(r'^(?: {2,4}|\t)name\s*:\s*"([^"]+)"\s*,?\s*(?://.*)?
+    name_re = re.compile(r'^(?: {2,4}|\t)name\s*:\s*"([^"]+)"\s*,?\s*(?://.*)?$')
     for line_no, raw in enumerate(lines):
         header = header_re.fullmatch(raw.rstrip("\r\n"))
         if not header:
