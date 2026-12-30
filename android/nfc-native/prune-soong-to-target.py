@@ -187,7 +187,7 @@ def main() -> None:
     if not (top / "build/envsetup.sh").is_file():
         fail(f"not an Android source tree: {top}")
     modules = load_graph(args.graph.resolve())
-    reachable, paths = dependency_closure(modules, args.target)
+    reachable, dependency_paths = dependency_closure(modules, args.target)
 
     inventory = top / "out/.module_paths/Android.bp.list"
     if not inventory.is_file():
@@ -217,8 +217,8 @@ def main() -> None:
     # previous strict-Soong failures. These prove whether each declaration is
     # truly required by this target's selected variant graph.
     for name in ("icu4j", "icu4j-icutzdata-jarjar", "currysrc", "libicuuc", "libicui18n"):
-        if name in paths:
-            report.append(f"reachable_path {name}=" + " -> ".join(paths[name]))
+        if name in dependency_paths:
+            report.append(f"reachable_path {name}=" + " -> ".join(dependency_paths[name]))
         else:
             report.append(f"not_reachable {name}")
 
