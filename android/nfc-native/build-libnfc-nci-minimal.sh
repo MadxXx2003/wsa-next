@@ -116,6 +116,7 @@ echo "== Generate Soong module graph and prune to libnfc-nci dependency closure 
     --graph "$graph_json" \
     --target libnfc-nci \
     --report "$ARTIFACT_DIR/soong-target-prune-report.txt"
+  sha256sum "$graph_json" "$ARTIFACT_DIR/soong-target-prune-report.txt" > "$ARTIFACT_DIR/soong-target-prune.sha256"
   set -o pipefail
   : > "$ARTIFACT_DIR/soong-graph-preflight.log"
   graph_ok=0
