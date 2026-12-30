@@ -13,12 +13,16 @@ After Repo sync and before Soong starts, `apply-soong-overlays.py`:
 
 The overlay copies preserve all upstream declarations except the exact modules listed in `manifest.json`. The native ICU4C build descriptions are untouched; in particular, the real `libicuuc` and `libicui18n` providers remain available to SQLite.
 
+## AOSP-remote projects
+
+The pinned manifest fetches `packages/modules/StatsD` from the AOSP remote at `refs/tags/android-12.1.0_r22`, not from the LineageOS fork. To avoid replacing those files with content from a different fork, the applier removes only the six exact unrelated StatsD module declarations listed in `post_sync_prunes`. It preserves all other content in those AOSP files.
+
 ## Scope
 
-The current overlays move the known post-sync edits out of the workflow and pre-prune unrelated ICU Java/API/test modules, StatsD test/service/APEX/SDK modules, SurfaceFlinger-only declarations, the lshal test, a Bionic loader test and host export, Lineage kernel-header generation, and unrelated VINTF declarations.
+The current overlays pre-prune unrelated ICU Java/API/test modules, SurfaceFlinger-only declarations, the lshal test, a Bionic loader test and host export, Lineage kernel-header generation, and unrelated VINTF declarations. StatsD test/service/APEX/SDK declarations are pruned in place from the manifest's AOSP source.
 
 The Soong diagnostic pruner in `build-libnfc-nci-minimal.sh` is intentionally unchanged. It remains the fallback for unrelated declarations not covered here.
 
 ## Provenance
 
-Each entry records the upstream project repository, `lineage-19.1` ref, and exact source-file blob SHA. If an upstream Android.bp changes, the applier stops rather than silently applying a stale replacement.
+Each full-file overlay entry records the upstream project repository, `lineage-19.1` ref, and exact source-file blob SHA. If an upstream Android.bp changes, the applier stops rather than silently applying a stale replacement. StatsD removals are module-name scoped because that project is pinned to an AOSP tag.
