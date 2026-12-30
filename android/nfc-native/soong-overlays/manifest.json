@@ -1,0 +1,238 @@
+{
+  "schema_version": 1,
+  "description": "Curated Android.bp overlays for the NFC-only LineageOS 19.1 Soong graph. Each source_blob_sha is the upstream Git blob expected before replacement.",
+  "entries": [
+    {
+      "path": "external/icu/tools/testing/test_harness/Android.bp",
+      "source_blob_sha": "46b9f886956a621796bd3fd6265e7922f192c126",
+      "overlay_path": "android/nfc-native/soong-overlays/files/external/icu/tools/testing/test_harness/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "java_test_host",
+          "name": "ICU4CTestRunner"
+        }
+      ]
+    },
+    {
+      "path": "external/icu/icu4j/Android.bp",
+      "source_blob_sha": "3f3c989fafc4f1caf1a0531cc82d4ce3be054fba",
+      "overlay_path": "android/nfc-native/soong-overlays/files/external/icu/icu4j/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "java_library_static",
+          "name": "icu4j_calendar_astronomer"
+        }
+      ]
+    },
+    {
+      "path": "external/icu/android_icu4j/Android.bp",
+      "source_blob_sha": "5018ef3e49eff8b4b5f0499d736d542a318944a4",
+      "overlay_path": "android/nfc-native/soong-overlays/files/external/icu/android_icu4j/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "java_library_host",
+          "name": "timezone-host"
+        },
+        {
+          "type": "java_library_static",
+          "name": "core-repackaged-icu4j"
+        },
+        {
+          "type": "java_library",
+          "name": "core-icu4j"
+        },
+        {
+          "type": "java_library",
+          "name": "core-icu4j-for-host"
+        },
+        {
+          "type": "java_sdk_library",
+          "name": "i18n.module.public.api"
+        },
+        {
+          "type": "java_sdk_library",
+          "name": "i18n.module.intra.core.api"
+        },
+        {
+          "type": "java_sdk_library",
+          "name": "legacy.i18n.module.platform.api"
+        },
+        {
+          "type": "java_sdk_library",
+          "name": "stable.i18n.module.platform.api"
+        },
+        {
+          "type": "java_test",
+          "name": "android-icu4j-tests"
+        }
+      ]
+    },
+    {
+      "path": "packages/modules/StatsD/framework/test/Android.bp",
+      "source_blob_sha": "e3fdfb9e82a9700fa0a0c60147042a87a36924b8",
+      "overlay_path": "android/nfc-native/soong-overlays/files/packages/modules/StatsD/framework/test/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "android_test",
+          "name": "FrameworkStatsdTest"
+        }
+      ]
+    },
+    {
+      "path": "bionic/tests/Android.bp",
+      "source_blob_sha": "476b8f5fb1d49c992b6a816c099d55f30fac7194",
+      "overlay_path": "android/nfc-native/soong-overlays/files/bionic/tests/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "cc_test_library",
+          "name": "libBionicLoaderTests"
+        }
+      ]
+    },
+    {
+      "path": "frameworks/native/cmds/lshal/Android.bp",
+      "source_blob_sha": "649e53a8aaeb58c3f9a211a5b19d1d28c49d6a2e",
+      "overlay_path": "android/nfc-native/soong-overlays/files/frameworks/native/cmds/lshal/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "cc_test",
+          "name": "lshal_test"
+        }
+      ]
+    },
+    {
+      "path": "frameworks/native/services/surfaceflinger/Android.bp",
+      "source_blob_sha": "c43a3c39e8403320e810753e96c7bdb8642ce6a8",
+      "overlay_path": "android/nfc-native/soong-overlays/files/frameworks/native/services/surfaceflinger/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "cc_binary",
+          "name": "surfaceflinger"
+        },
+        {
+          "type": "cc_defaults",
+          "name": "libsurfaceflinger_binary"
+        },
+        {
+          "type": "cc_defaults",
+          "name": "libsurfaceflinger_production_defaults"
+        },
+        {
+          "type": "cc_defaults",
+          "name": "libsurfaceflinger_defaults"
+        }
+      ]
+    },
+    {
+      "path": "packages/modules/StatsD/apex/Android.bp",
+      "source_blob_sha": "d7bc4267355901294d978d82bd74121d4a83fad6",
+      "overlay_path": "android/nfc-native/soong-overlays/files/packages/modules/StatsD/apex/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "apex",
+          "name": "com.android.os.statsd"
+        },
+        {
+          "type": "sdk",
+          "name": "statsd-module-sdk"
+        },
+        {
+          "type": "bootclasspath_fragment",
+          "name": "com.android.os.statsd-bootclasspath-fragment"
+        }
+      ]
+    },
+    {
+      "path": "packages/modules/StatsD/apex/testing/Android.bp",
+      "source_blob_sha": "e5213262f570104949961bf1830f32dc196dbf05",
+      "overlay_path": "android/nfc-native/soong-overlays/files/packages/modules/StatsD/apex/testing/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "apex_test",
+          "name": "test_com.android.os.statsd"
+        }
+      ]
+    },
+    {
+      "path": "packages/modules/StatsD/service/Android.bp",
+      "source_blob_sha": "a0d281d707dc16295540fea921522586904bf322",
+      "overlay_path": "android/nfc-native/soong-overlays/files/packages/modules/StatsD/service/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "java_library",
+          "name": "service-statsd"
+        }
+      ]
+    },
+    {
+      "path": "vendor/lineage/build/soong/Android.bp",
+      "source_blob_sha": "c549c340cabbdf52cf929789e1be540c55f537bf",
+      "overlay_path": "android/nfc-native/soong-overlays/files/vendor/lineage/build/soong/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "lineage_generator",
+          "name": "generated_kernel_includes"
+        }
+      ]
+    },
+    {
+      "path": "vendor/lineage/prebuilt/common/Android.bp",
+      "source_blob_sha": "086b28dd451712967ebeeeb05c96e8e0c75bb691",
+      "overlay_path": "android/nfc-native/soong-overlays/files/vendor/lineage/prebuilt/common/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "prebuilt_etc_xml",
+          "name": "sensitive_pn.xml"
+        }
+      ]
+    },
+    {
+      "path": "hardware/interfaces/compatibility_matrices/Android.bp",
+      "source_blob_sha": "31fa1ae403c7ab93182784d385d26d1a60c64a83",
+      "overlay_path": "android/nfc-native/soong-overlays/files/hardware/interfaces/compatibility_matrices/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "vintf_compatibility_matrix",
+          "name": "framework_compatibility_matrix.3.xml"
+        },
+        {
+          "type": "vintf_compatibility_matrix",
+          "name": "framework_compatibility_matrix.4.xml"
+        },
+        {
+          "type": "vintf_compatibility_matrix",
+          "name": "framework_compatibility_matrix.5.xml"
+        },
+        {
+          "type": "vintf_compatibility_matrix",
+          "name": "framework_compatibility_matrix.6.xml"
+        }
+      ]
+    },
+    {
+      "path": "bionic/apex/Android.bp",
+      "source_blob_sha": "4879f474c467d5a06f020a505a7d358bccca439a",
+      "overlay_path": "android/nfc-native/soong-overlays/files/bionic/apex/Android.bp",
+      "upstream_ref": "lineage-19.1",
+      "removed": [
+        {
+          "type": "module_exports",
+          "name": "runtime-module-host-exports"
+        }
+      ]
+    }
+  ]
+}
