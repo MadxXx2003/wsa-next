@@ -85,6 +85,9 @@ sha256sum "$ARTIFACT_DIR/platform-manifest.xml" > "$ARTIFACT_DIR/platform-manife
 (cd "$ANDROID_TOP" && repo forall -c 'printf "%s %s\\n" "$REPO_PATH" "$(git rev-parse HEAD)"') | sort > "$ARTIFACT_DIR/synced-project-commits.txt"
 printf '%s\n' "$NFC_SOURCE_REV" > "$ARTIFACT_DIR/system-nfc-commit.txt"
 sha256sum "$ROOT/android/nfc-native/patches/"*.patch > "$ARTIFACT_DIR/patches.sha256"
+[[ -s "$ARTIFACT_DIR/soong-overlays-applied.txt" ]] || fail "Curated Soong overlays were not applied before graph generation."
+sha256sum "$ROOT/android/nfc-native/soong-overlays/manifest.json" "$ROOT/android/nfc-native/apply-soong-overlays.py" > "$ARTIFACT_DIR/soong-overlays.sha256"
+find "$ROOT/android/nfc-native/soong-overlays/files" -type f -print0 | sort -z | xargs -0 sha256sum >> "$ARTIFACT_DIR/soong-overlays.sha256"
 
 # Generate Soong's global graph, then iteratively prune only unrelated
 # Java/API-doc/test declarations that fail because this product intentionally
@@ -726,6 +729,8 @@ LineageOS manifest commit: $LINEAGE_MANIFEST_COMMIT
 Product: $PRODUCT
 Build jobs: $JOBS
 Patch checksums: patches.sha256
+Curated Android.bp overlay report: soong-overlays-applied.txt
+Curated Android.bp overlay checksums: soong-overlays.sha256
 No NFC HAL, system image, vendor image, kernel, recovery, or ROM target was built.
 EOF
 
