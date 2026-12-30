@@ -52,7 +52,7 @@ def variation_key(value):
     return tuple(sorted(value.items()))
 
 
-def dependency_closure(modules: list[dict], root: str) -> tuple[set[str], dict[str, list[str]]]:
+def dependency_closure(modules: list[dict], roots: list[str]) -> tuple[set[str], dict[str, list[str]]]:
     by_name: dict[str, list[int]] = {}
     by_variant: dict[tuple[str, tuple], int] = {}
     for index, module in enumerate(modules):
@@ -62,15 +62,24 @@ def dependency_closure(modules: list[dict], root: str) -> tuple[set[str], dict[s
         if key in by_variant:
             fail(f"duplicate Soong graph node for {key!r}; refusing ambiguous traversal")
         by_variant[key] = index
-    if root not in by_name:
-        similar = sorted(n for n in by_name if root.lower() in n.lower() or n.lower() in root.lower())
-        fail(f"target module {root!r} absent from graph; similar names: {similar[:20]}")
+    missing_roots = [root for root in roots if root not in by_name]
+    if missing_roots:
+        for root in missing_roots:
+            similar = sorted(n for n in by_name if root.lower() in n.lower() or n.lower() in root.lower())
+            fail(f"required graph root {root!r} absent; similar names: {similar[:20]}")
 
-    roots = by_name[root]
-    # The selected product's root is normally one shared/device variant. If
-    # several root variants are exported, start from all of them; dependency
-    # edges remain variant-exact from this point onward.
-    queue = [(i, [root]) for i in roots]
+    # Preserve both the requested product target and Soong's own primary
+    # builder. soong_build is not a dependency of libnfc-nci, but the next
+    # `m nothing` invocation needs its bootstrap_go_binary declaration and
+    # complete host dependency closure to regenerate out/soong/build.ninja.
+    # Without this second root the pruner deletes soong_build, leaving
+    # Blueprint's minibp as primary builder; minibp does not accept Soong's
+    # --top/--out/--available_env flags.
+    queue = []
+    for root in roots:
+        # Start from every exported variant for each root; dependency edges
+        # remain variant-exact from this point onward.
+        queue.extend((i, [root]) for i in by_name[root])
     visited: set[int] = set()
     paths: dict[str, list[str]] = {}
     while queue:
@@ -187,7 +196,8 @@ def main() -> None:
     if not (top / "build/envsetup.sh").is_file():
         fail(f"not an Android source tree: {top}")
     modules = load_graph(args.graph.resolve())
-    reachable, dependency_paths = dependency_closure(modules, args.target)
+    graph_roots = [args.target, "soong_build"]
+    reachable, dependency_paths = dependency_closure(modules, graph_roots)
 
     inventory = top / "out/.module_paths/Android.bp.list"
     if not inventory.is_file():
@@ -221,7 +231,8 @@ def main() -> None:
     removed, changed_files, retained = 0, 0, 0
     by_type: dict[str, int] = {}
     report = [
-        f"target={args.target}", f"graph_variants={len(modules)}",
+        f"target={args.target}", f"bootstrap_root=soong_build",
+        f"graph_roots={','.join(graph_roots)}", f"graph_variants={len(modules)}",
         f"reachable_module_names={len(reachable)}", f"android_bp_files={len(set(paths))}",
         f"skipped_non_android_bp_inventory_entries={len(skipped_non_android_bp)}",
     ]
@@ -271,7 +282,11 @@ def main() -> None:
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text("\n".join(report) + "\n", encoding="utf-8")
     print("\n".join(report[-5:]), flush=True)
-    print(f"Pruned {removed} out-of-closure declarations across {changed_files} Android.bp files.", flush=True)
+    print(
+        f"Pruned {removed} out-of-closure declarations across {changed_files} Android.bp files; "
+        f"preserved dependency closures for {', '.join(graph_roots)}.",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":
