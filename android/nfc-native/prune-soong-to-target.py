@@ -200,7 +200,7 @@ def main() -> None:
         if not candidate.is_absolute():
             candidate = top / candidate
         candidate = candidate.resolve()
-        if top not in candidate.parents or candidate.name != "Android.bp":
+        if (candidate != top and top not in candidate.parents) or candidate.name != "Android.bp":
             fail(f"unsafe Android.bp inventory entry: {raw}")
         if candidate.is_file():
             paths.append(candidate)
