@@ -86,22 +86,36 @@ sha256sum "$ARTIFACT_DIR/platform-manifest.xml" > "$ARTIFACT_DIR/platform-manife
 printf '%s\n' "$NFC_SOURCE_REV" > "$ARTIFACT_DIR/system-nfc-commit.txt"
 sha256sum "$ROOT/android/nfc-native/patches/"*.patch > "$ARTIFACT_DIR/patches.sha256"
 [[ -s "$ARTIFACT_DIR/soong-overlays-applied.txt" ]] || fail "Curated Soong overlays were not applied before graph generation."
-sha256sum "$ROOT/android/nfc-native/soong-overlays/manifest.json" "$ROOT/android/nfc-native/apply-soong-overlays.py" > "$ARTIFACT_DIR/soong-overlays.sha256"
+sha256sum "$ROOT/android/nfc-native/soong-overlays/manifest.json" "$ROOT/android/nfc-native/apply-soong-overlays.py" "$ROOT/android/nfc-native/prune-soong-to-target.py" > "$ARTIFACT_DIR/soong-overlays.sha256"
 find "$ROOT/android/nfc-native/soong-overlays/files" -type f -print0 | sort -z | xargs -0 sha256sum >> "$ARTIFACT_DIR/soong-overlays.sha256"
 
-# Generate Soong's global graph, then iteratively prune only unrelated
-# Java/API-doc/test declarations that fail because this product intentionally
-# does not generate the full Android platform Java SDK. Never synthesize fake
-# SDK stubs, and never prune native NFC dependencies. Each candidate is taken
-# from Soong's own diagnostic file/line and must have an unmistakably
-# non-production name (generated -java variant, .docs, test, or resource overlay).
-echo "== Soong graph preflight with narrow unrelated-module pruning =="
+# Ask the pinned Android 12L Soong implementation for its own module graph.
+# Missing dependencies are tolerated only during this discovery pass: they
+# are not fabricated or accepted by the real build. The pruner retains the
+# complete transitive closure rooted at libnfc-nci and removes all other
+# named module declarations in one pass, preserving module-type definitions
+# and package/license metadata.
+echo "== Generate Soong module graph and prune to libnfc-nci dependency closure =="
 (
   cd "$ANDROID_TOP"
   set +u
   # shellcheck disable=SC1091
   source build/envsetup.sh
   lunch "$PRODUCT"
+  set -o pipefail
+  graph_json="$ARTIFACT_DIR/soong-module-graph.json"
+  rm -f "$graph_json"
+  export SOONG_DUMP_JSON_MODULE_GRAPH="$graph_json"
+  export ALLOW_MISSING_DEPENDENCIES=true
+  m -j"$JOBS" json-module-graph
+  unset ALLOW_MISSING_DEPENDENCIES
+  unset SOONG_DUMP_JSON_MODULE_GRAPH
+  [[ -s "$graph_json" ]] || fail "Soong did not produce its JSON module graph."
+  python3 "$ROOT/android/nfc-native/prune-soong-to-target.py" \
+    --top "$ANDROID_TOP" \
+    --graph "$graph_json" \
+    --target libnfc-nci \
+    --report "$ARTIFACT_DIR/soong-target-prune-report.txt"
   set -o pipefail
   : > "$ARTIFACT_DIR/soong-graph-preflight.log"
   graph_ok=0
