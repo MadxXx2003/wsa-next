@@ -119,9 +119,10 @@ echo "== Generate Soong module graph and prune to libnfc-nci dependency closure 
   set -o pipefail
   : > "$ARTIFACT_DIR/soong-graph-preflight.log"
   graph_ok=0
-  for pass in $(seq 1 100); do
+  fallback_passes=${NFC_DIAGNOSTIC_FALLBACK_PASSES:-5}
+  for pass in $(seq 1 "$fallback_passes"); do
     pass_log="$ARTIFACT_DIR/soong-graph-preflight-pass-$pass.log"
-    echo "== Soong graph pass $pass/100 =="
+    echo "== Strict Soong validation pass $pass/$fallback_passes =="
     # Avoid a tee pipeline here: capture m's exit status directly so a
     # failed Soong graph always reaches the diagnostic classifier below.
     set +e
@@ -698,7 +699,7 @@ PY
     fi
   done
   if [[ "$graph_ok" != 1 ]]; then
-    echo "Soong graph did not complete after 100 narrow pruning passes." >&2
+    echo "Strict Soong validation did not complete after $fallback_passes fallback passes." >&2
     exit 1
   fi
 )
