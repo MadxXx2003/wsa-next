@@ -253,6 +253,7 @@ def block_at(source, line_no, rel):
 explicit_non_target = {
     # ICU4J and ICU Android Java API-stub modules are outside the native libnfc-nci graph.
     # Keep external/icu/icu4c Android.bp intact: it defines libicuuc/libicui18n.
+    ("external/icu/tools/testing/test_harness/Android.bp", "ICU4CTestRunner"),
     ("external/icu/icu4j/Android.bp", "icu4j_calendar_astronomer"),
     ("external/icu/android_icu4j/Android.bp", "i18n.module.public.api.stubs.source"),
     ("external/icu/android_icu4j/Android.bp", "i18n.module.public.api.stubs"),
