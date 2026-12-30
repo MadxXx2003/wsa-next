@@ -334,6 +334,8 @@ explicit_non_target = {
     ("system/logging/logd/Android.bp", "liblogd"),
     ("system/unwinding/libunwindstack/Android.bp", "libunwindstack"),
     ("system/unwinding/libunwindstack/Android.bp", "libunwindstack_no_dex"),
+    # Test-only helper depends on the excluded production unwinder library.
+    ("system/unwinding/libunwindstack/Android.bp", "libunwindstack_local"),
     ("build/make/tools/zipalign/Android.bp", "libzipalign"),
     ("build/make/tools/fs_config/Android.bp", "fs_config"),
     ("system/core/fs_mgr/liblp/Android.bp", "liblp"),
