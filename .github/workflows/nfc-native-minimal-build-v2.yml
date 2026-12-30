@@ -260,7 +260,7 @@ jobs:
               cp "$inventory" "$NFC_NATIVE_OUT/Android.bp.list"
               while IFS= read -r entry; do
                 [[ -n "$entry" ]] || continue
-                printf '\\n-- %s --\\n' "$entry"
+                printf '\n-- %s --\n'
                 ls -ld "$ANDROID_TOP/$entry" 2>&1
                 readlink "$ANDROID_TOP/$entry" 2>&1
                 readlink -f "$ANDROID_TOP/$entry" 2>&1
@@ -269,7 +269,7 @@ jobs:
               echo "Android.bp inventory was not generated."
             fi
             echo "===== SOONG OUTPUT FILES ====="
-            find "$ANDROID_TOP/out/soong" -maxdepth 2 -type f \\( -name '*metrics*' -o -name '*module*graph*' -o -name 'build.ninja' \\) -printf '%p %s bytes\\n' 2>&1
+            find "$ANDROID_TOP/out/soong" -maxdepth 2 -type f \( -name '*metrics*' -o -name '*module*graph*' -o -name 'build.ninja' \) -printf '%p %s bytes\n' 2>&1
           } > "$NFC_NATIVE_OUT/soong-inventory-diagnostics.txt" 2>&1
           exit 0
 
