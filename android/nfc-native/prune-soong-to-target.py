@@ -193,35 +193,40 @@ def main() -> None:
     if not inventory.is_file():
         fail(f"Soong Android.bp inventory missing: {inventory}")
     paths = []
+    skipped_non_android_bp = []
     for raw in inventory.read_text(encoding="utf-8", errors="replace").splitlines():
         if not raw.strip():
             continue
         candidate = pathlib.Path(raw.strip())
         if not candidate.is_absolute():
             candidate = top / candidate
-        # Validate the inventory spelling before resolving symlinks: the
-        # repository-root Android.bp may be a symlink to a differently named
-        # file inside the checkout. Then ensure the resolved target stays
-        # inside the checkout before reading or modifying it.
-        if candidate.name != "Android.bp":
-            fail(f"unsafe Android.bp inventory entry (unexpected filename): {raw}")
+        # Soong's module-path inventory can contain legacy Blueprint build
+        # files (for example build/blueprint/Blueprints), not just Android.bp.
+        # Keep path containment checks for every entry, but only feed actual
+        # Android.bp files to the declaration parser/pruner.
         lexical = pathlib.Path(os.path.abspath(candidate))
         if lexical != top and top not in lexical.parents:
             fail(f"unsafe Android.bp inventory entry (outside source tree): {raw}")
         candidate = candidate.resolve()
         if candidate != top and top not in candidate.parents:
             fail(f"unsafe Android.bp inventory symlink target (outside source tree): {raw}")
+        if pathlib.Path(raw.strip()).name != "Android.bp":
+            skipped_non_android_bp.append(raw.strip())
+            continue
         if candidate.is_file():
             paths.append(candidate)
     if not paths:
-        fail("Soong Android.bp inventory is empty")
+        fail("Soong Android.bp inventory contains no Android.bp files")
 
     removed, changed_files, retained = 0, 0, 0
     by_type: dict[str, int] = {}
     report = [
         f"target={args.target}", f"graph_variants={len(modules)}",
         f"reachable_module_names={len(reachable)}", f"android_bp_files={len(set(paths))}",
+        f"skipped_non_android_bp_inventory_entries={len(skipped_non_android_bp)}",
     ]
+    for entry in skipped_non_android_bp:
+        report.append(f"skipped_non_android_bp_inventory_entry {entry}")
     # Emit representative dependency paths for the ICU modules implicated by
     # previous strict-Soong failures. These prove whether each declaration is
     # truly required by this target's selected variant graph.
