@@ -106,6 +106,9 @@ jobs:
             external/arm-optimized-routines
             # libfs_avb has a real dependency on AVB static library libavb.
             external/avb
+            # avbtool host runtime uses Python 3 stdlib and SQLite.
+            external/python/cpython3
+            external/sqlite
             external/libchrome
             external/libevent
             external/modp_b64
