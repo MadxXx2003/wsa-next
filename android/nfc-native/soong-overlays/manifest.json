@@ -12,7 +12,8 @@
           "type": "java_test_host",
           "name": "ICU4CTestRunner"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_external_icu"
     },
     {
       "path": "external/icu/icu4j/Android.bp",
@@ -24,7 +25,8 @@
           "type": "java_library_static",
           "name": "icu4j_calendar_astronomer"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_external_icu"
     },
     {
       "path": "external/icu/android_icu4j/Android.bp",
@@ -68,7 +70,8 @@
           "type": "java_test",
           "name": "android-icu4j-tests"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_external_icu"
     },
     {
       "path": "bionic/tests/Android.bp",
@@ -80,7 +83,8 @@
           "type": "cc_test_library",
           "name": "libBionicLoaderTests"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_bionic"
     },
     {
       "path": "frameworks/native/cmds/lshal/Android.bp",
@@ -92,7 +96,8 @@
           "type": "cc_test",
           "name": "lshal_test"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_frameworks_native"
     },
     {
       "path": "frameworks/native/services/surfaceflinger/Android.bp",
@@ -116,7 +121,8 @@
           "type": "cc_defaults",
           "name": "libsurfaceflinger_defaults"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_frameworks_native"
     },
     {
       "path": "vendor/lineage/build/soong/Android.bp",
@@ -128,7 +134,8 @@
           "type": "lineage_generator",
           "name": "generated_kernel_includes"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_vendor_lineage"
     },
     {
       "path": "vendor/lineage/prebuilt/common/Android.bp",
@@ -140,7 +147,8 @@
           "type": "prebuilt_etc_xml",
           "name": "sensitive_pn.xml"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_vendor_lineage"
     },
     {
       "path": "hardware/interfaces/compatibility_matrices/Android.bp",
@@ -164,7 +172,8 @@
           "type": "vintf_compatibility_matrix",
           "name": "framework_compatibility_matrix.6.xml"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_hardware_interfaces"
     },
     {
       "path": "bionic/apex/Android.bp",
@@ -176,7 +185,8 @@
           "type": "module_exports",
           "name": "runtime-module-host-exports"
         }
-      ]
+      ],
+      "upstream_project": "LineageOS/android_bionic"
     }
   ],
   "post_sync_prunes": [
