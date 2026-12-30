@@ -274,6 +274,11 @@ explicit_non_target = {
     # Keep external/icu/icu4c Android.bp intact: it defines libicuuc/libicui18n.
     ("external/icu/tools/testing/test_harness/Android.bp", "ICU4CTestRunner"),
     ("external/icu/icu4j/Android.bp", "icu4j_calendar_astronomer"),
+    # Android/host ICU4J Java artifacts pull in full platform SDK stubs; native NFC uses ICU4C only.
+    ("external/icu/icu4j/Android.bp", "icu4j"),
+    ("external/icu/icu4j/Android.bp", "icu4j-icutzdata-jarjar"),
+    # ICU source-generation helper is unrelated and depends on omitted host Java prebuilts.
+    ("external/icu/tools/srcgen/currysrc/Android.bp", "currysrc"),
     ("external/icu/android_icu4j/Android.bp", "i18n.module.public.api.stubs.source"),
     ("external/icu/android_icu4j/Android.bp", "i18n.module.public.api.stubs"),
     ("external/icu/android_icu4j/Android.bp", "stable.i18n.module.platform.api.stubs.source"),
