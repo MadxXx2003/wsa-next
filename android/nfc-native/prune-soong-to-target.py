@@ -199,9 +199,18 @@ def main() -> None:
         candidate = pathlib.Path(raw.strip())
         if not candidate.is_absolute():
             candidate = top / candidate
+        # Validate the inventory spelling before resolving symlinks: the
+        # repository-root Android.bp may be a symlink to a differently named
+        # file inside the checkout. Then ensure the resolved target stays
+        # inside the checkout before reading or modifying it.
+        if candidate.name != "Android.bp":
+            fail(f"unsafe Android.bp inventory entry (unexpected filename): {raw}")
+        lexical = pathlib.Path(os.path.abspath(candidate))
+        if lexical != top and top not in lexical.parents:
+            fail(f"unsafe Android.bp inventory entry (outside source tree): {raw}")
         candidate = candidate.resolve()
-        if (candidate != top and top not in candidate.parents) or candidate.name != "Android.bp":
-            fail(f"unsafe Android.bp inventory entry: {raw}")
+        if candidate != top and top not in candidate.parents:
+            fail(f"unsafe Android.bp inventory symlink target (outside source tree): {raw}")
         if candidate.is_file():
             paths.append(candidate)
     if not paths:
