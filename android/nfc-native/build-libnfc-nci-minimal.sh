@@ -331,6 +331,9 @@ explicit_non_target = {
     ("bionic/tests/Android.bp", "libBionicTests"),
     # Unrelated system services and filesystem/OTA utilities are not NFC dependencies.
     ("system/core/fs_mgr/libsnapshot/Android.bp", "libsnapshot_cow"),
+    # Host-only dynamic-partition OTA conversion utilities are not built for NFC.
+    ("system/core/fs_mgr/libsnapshot/Android.bp", "make_cow_from_ab_ota"),
+    ("system/core/fs_mgr/libsnapshot/Android.bp", "estimate_cow_from_nonab_ota"),
     ("system/logging/logd/Android.bp", "liblogd"),
     ("system/unwinding/libunwindstack/Android.bp", "libunwindstack"),
     ("system/unwinding/libunwindstack/Android.bp", "libunwindstack_no_dex"),
