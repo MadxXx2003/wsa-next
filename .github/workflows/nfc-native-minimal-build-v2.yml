@@ -236,9 +236,42 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ANDROID_BUILD_TOP="$ANDROID_TOP" NFC_NATIVE_OUT="$NFC_NATIVE_OUT" NFC_BUILD_JOBS="$NFC_BUILD_JOBS" PINNED_MANIFEST_XML="$RUNNER_TEMP/manifest-pinned.xml" bash android/nfc-native/build-libnfc-nci-minimal.sh
+          mkdir -p "$NFC_NATIVE_OUT"
+          ANDROID_BUILD_TOP="$ANDROID_TOP" NFC_NATIVE_OUT="$NFC_NATIVE_OUT" NFC_BUILD_JOBS="$NFC_BUILD_JOBS" PINNED_MANIFEST_XML="$RUNNER_TEMP/manifest-pinned.xml" bash android/nfc-native/build-libnfc-nci-minimal.sh 2>&1 | tee "$NFC_NATIVE_OUT/build-libnfc-nci-minimal.log"
           df -hT "$ANDROID_TOP"
           du -sh "$ANDROID_TOP"
+
+      - name: Collect Soong inventory and failure diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          mkdir -p "$NFC_NATIVE_OUT"
+          {
+            echo "===== RUN METADATA ====="
+            date -u
+            echo "ANDROID_TOP=$ANDROID_TOP"
+            echo "NFC_NATIVE_OUT=$NFC_NATIVE_OUT"
+            echo "===== FILESYSTEM ====="
+            df -hT "$ANDROID_TOP" 2>&1
+            echo "===== SOONG INVENTORY ====="
+            inventory="$ANDROID_TOP/out/.module_paths/Android.bp.list"
+            if [[ -f "$inventory" ]]; then
+              cp "$inventory" "$NFC_NATIVE_OUT/Android.bp.list"
+              while IFS= read -r entry; do
+                [[ -n "$entry" ]] || continue
+                printf '\\n-- %s --\\n' "$entry"
+                ls -ld "$ANDROID_TOP/$entry" 2>&1
+                readlink "$ANDROID_TOP/$entry" 2>&1
+                readlink -f "$ANDROID_TOP/$entry" 2>&1
+              done < "$inventory"
+            else
+              echo "Android.bp inventory was not generated."
+            fi
+            echo "===== SOONG OUTPUT FILES ====="
+            find "$ANDROID_TOP/out/soong" -maxdepth 2 -type f \\( -name '*metrics*' -o -name '*module*graph*' -o -name 'build.ninja' \\) -printf '%p %s bytes\\n' 2>&1
+          } > "$NFC_NATIVE_OUT/soong-inventory-diagnostics.txt" 2>&1
+          exit 0
 
       - name: Upload libraries, provenance, and diagnostic logs
         if: always()
