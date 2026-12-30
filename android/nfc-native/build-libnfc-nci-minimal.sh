@@ -322,6 +322,23 @@ explicit_non_target = {
     # Bluetooth GD main/link Rust libraries are outside the isolated NFC product graph.
     ("system/bt/gd/rust/main/Android.bp", "libbt_main"),
     ("system/bt/gd/rust/link/Android.bp", "libbt_link"),
+    # These benchmark/test modules are parsed globally but are not in the NFC product graph.
+    ("bionic/benchmarks/spawn/Android.bp", "bionic-spawn-benchmarks"),
+    ("system/media/audio_utils/benchmarks/Android.bp", "biquad_filter_benchmark"),
+    ("system/media/audio_utils/benchmarks/Android.bp", "channelmix_benchmark"),
+    ("system/media/audio_utils/benchmarks/Android.bp", "primitives_benchmark"),
+    ("system/media/audio_utils/benchmarks/Android.bp", "statistics_benchmark"),
+    ("bionic/tests/Android.bp", "libBionicTests"),
+    # Unrelated system services and filesystem/OTA utilities are not NFC dependencies.
+    ("system/core/fs_mgr/libsnapshot/Android.bp", "libsnapshot_cow"),
+    ("system/logging/logd/Android.bp", "liblogd"),
+    ("system/unwinding/libunwindstack/Android.bp", "libunwindstack"),
+    ("system/unwinding/libunwindstack/Android.bp", "libunwindstack_no_dex"),
+    ("build/make/tools/zipalign/Android.bp", "libzipalign"),
+    ("build/make/tools/fs_config/Android.bp", "fs_config"),
+    ("system/core/fs_mgr/liblp/Android.bp", "liblp"),
+    ("system/bt/gd/rust/shim/Android.bp", "libbt_callbacks_cxx"),
+    ("system/core/init/Android.bp", "host_init_verifier"),
     # Bionic benchmarks and test libraries are not part of the NFC target.
     ("bionic/benchmarks/Android.bp", "bionic-benchmarks-glibc"),
     ("bionic/benchmarks/spawn/Android.bp", "libbionic_spawn_benchmark"),
