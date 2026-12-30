@@ -107,10 +107,34 @@ echo "== Generate Soong module graph and prune to libnfc-nci dependency closure 
   rm -f "$graph_json"
   export SOONG_DUMP_JSON_MODULE_GRAPH="$graph_json"
   export ALLOW_MISSING_DEPENDENCIES=true
-  m -j"$JOBS" json-module-graph
+  graph_log="$ARTIFACT_DIR/soong-module-graph-generation.log"
+  # Android 12L Soong can successfully write the requested graph and then
+  # return 1 because its optional metrics protobuf was never created. Do not
+  # let set -e skip the pruner in that case: validate the JSON itself below.
+  set +e
+  m -j"$JOBS" json-module-graph > "$graph_log" 2>&1
+  graph_gen_rc=$?
+  set -e
+  cat "$graph_log"
   unset ALLOW_MISSING_DEPENDENCIES
   unset SOONG_DUMP_JSON_MODULE_GRAPH
-  [[ -s "$graph_json" ]] || fail "Soong did not produce its JSON module graph."
+  [[ -s "$graph_json" ]] || fail "Soong did not produce its JSON module graph (exit $graph_gen_rc)."
+  python3 - "$graph_json" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+try:
+    data = json.loads(path.read_text(encoding="utf-8"))
+except Exception as exc:
+    raise SystemExit(f"ERROR: Soong graph output is not valid JSON: {exc}")
+if not isinstance(data, list) or not data or not all(
+    isinstance(m, dict) and isinstance(m.get("Name"), str) for m in data
+):
+    raise SystemExit("ERROR: Soong graph JSON has no valid module-node list.")
+print(f"Validated {len(data)} Soong graph variants ({path.stat().st_size} bytes).")
+PY
+  if [[ "$graph_gen_rc" != 0 ]]; then
+    echo "WARNING: json-module-graph exited $graph_gen_rc after writing valid JSON; continuing with the graph." >&2
+  fi
   python3 "$ROOT/android/nfc-native/prune-soong-to-target.py" \
     --top "$ANDROID_TOP" \
     --graph "$graph_json" \
