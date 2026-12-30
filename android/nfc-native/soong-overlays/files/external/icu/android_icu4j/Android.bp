@@ -1,0 +1,184 @@
+//
+// Copyright (C) 2017 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package {
+    default_visibility: ["//visibility:private"],
+    // See: http://go/android-license-faq
+    // A large-scale-change added 'default_applicable_licenses' to import
+    // all of the 'license_kinds' from "external_icu_license"
+    // to get the below license kinds:
+    //   SPDX-license-identifier-Apache-2.0
+    //   SPDX-license-identifier-BSD
+    //   SPDX-license-identifier-ICU
+    //   SPDX-license-identifier-MIT
+    //   SPDX-license-identifier-Unicode-DFS
+    //   legacy_unencumbered
+    default_applicable_licenses: ["external_icu_license"],
+}
+
+//==========================================================
+// build repackaged ICU for target
+//
+// This is done in the libcore/JavaLibraries.mk file as there are circular
+// dependencies between ICU and libcore
+//==========================================================
+filegroup {
+    name: "android_icu4j_public_api_files",
+    srcs: [
+        ":android_icu4j_repackaged_src_files",
+    ],
+    path: "src/main/java",
+}
+
+filegroup {
+    name: "android_icu4j_repackaged_src_files",
+    srcs: ["src/main/java/android/icu/**/*.java"],
+    path: "src/main/java",
+}
+
+// The files contains Android-specific codes to expose intra-core APIs
+// from ICU4J/ICU4C to libcore or core platform APIs to the framework.
+// The package is com.android.icu.* and should not expose any public APIs.
+filegroup {
+    name: "libcore_icu_bridge_src_files",
+    srcs: ["libcore_bridge/src/java/**/*.java"],
+    path: "libcore_bridge/src/java",
+}
+
+java_defaults {
+    name: "libcore_icu_bridge_defaults",
+    srcs: [
+        "libcore_bridge/src/java/**/*.java",
+        ":app-compat-annotations-source",
+    ],
+    jarjar_rules: "jarjar-rules.txt",
+    plugins: [
+        "compat-changeid-annotation-processor",
+    ],
+}
+
+// A host library containing time zone related classes. Used for
+// host-side tools and tests that have to deal with Android
+// time zone data.
+// core-repackaged-icu4j contains only the repackaged ICU4J that does not
+// use any internal or android specific code. If it ever did then it could depend on
+// art-module-intra-core-api-stubs-system-modules (a superset) instead.
+// It is important that core-icu4j is restricted to only use stable APIs from the ART module
+// since it is in a different APEX module that can be updated independently.
+// A separated core library that contains ICU4J because ICU4J will be in a different APEX module,
+// not in ART module.
+// Java library for use on host, e.g. by robolectric.
+platform_compat_config {
+    name: "icu4j-platform-compat-config",
+    src: ":core-icu4j",
+}
+
+// Generates stub source files for the intra-core API of the I18N module.
+// i.e. every class/member that is either in the public API or annotated with
+// @IntraCoreApi.
+//
+// The API specification .txt files managed by this only contain the additional
+// classes/members that are in the intra-core API but which are not the public
+// API.
+// Referenced implicitly from i18n.module.intra.core.api.
+filegroup {
+    name: "i18n.module.intra.core.api.api.public.latest",
+    srcs: [
+        "api/intra/last-api.txt",
+    ],
+}
+
+// Referenced implicitly from i18n.module.intra.core.api.
+filegroup {
+    name: "i18n.module.intra.core.api-removed.api.public.latest",
+    srcs: [
+        "api/intra/last-removed.txt",
+    ],
+}
+
+// Referenced implicitly from i18n.module.intra.core.api.
+filegroup {
+    name: "i18n.module.intra.core.api-incompatibilities.api.public.latest",
+    srcs: [
+        "api/intra/last-incompatibilities.txt",
+    ],
+}
+
+// Referenced implicitly from legacy.i18n.module.platform.api.
+filegroup {
+    name: "legacy.i18n.module.platform.api.api.public.latest",
+    srcs: [
+        "api/legacy_platform/last-api.txt",
+    ],
+}
+
+// Referenced implicitly from legacy.i18n.module.platform.api.
+filegroup {
+    name: "legacy.i18n.module.platform.api-removed.api.public.latest",
+    srcs: [
+        "api/legacy_platform/last-removed.txt",
+    ],
+}
+
+// Referenced implicitly from legacy.i18n.module.platform.api.
+filegroup {
+    name: "legacy.i18n.module.platform.api-incompatibilities.api.public.latest",
+    srcs: [
+        "api/legacy_platform/last-incompatibilities.txt",
+    ],
+}
+
+// Referenced implicitly from stable.i18n.module.platform.api.
+filegroup {
+    name: "stable.i18n.module.platform.api.api.public.latest",
+    srcs: [
+        "api/stable_platform/last-api.txt",
+    ],
+}
+
+// Referenced implicitly from stable.i18n.module.platform.api.
+filegroup {
+    name: "stable.i18n.module.platform.api-removed.api.public.latest",
+    srcs: [
+        "api/stable_platform/last-removed.txt",
+    ],
+}
+
+// Referenced implicitly from stable.i18n.module.platform.api.
+filegroup {
+    name: "stable.i18n.module.platform.api-incompatibilities.api.public.latest",
+    srcs: [
+        "api/stable_platform/last-incompatibilities.txt",
+    ],
+}
+
+// Generates stub source files for the core platform API of the I18N module.
+// i.e. every class/member that is either in the public API or annotated with
+// @CorePlatformApi.
+//
+// The API specification .txt files managed by this only contain the additional
+// classes/members that are in the intra-core API but which are not in the public
+// API.
+//
+// For notes on the legacy and stable versions see mmodules/core_platform_api/Android.bp.
+
+//==========================================================
+// build repackaged ICU tests
+//
+// Target builds against core-libart and core-oj so that it can access all the
+// repackaged android.icu classes and methods and not just the ones available
+// through the Android API.
+//==========================================================
