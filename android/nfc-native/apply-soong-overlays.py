@@ -93,13 +93,13 @@ def main() -> None:
             ch = source[i]
             nxt = source[i + 1] if i + 1 < len(source) else ""
             if state == "string":
-                if ch == "\\\\":
+                if ch == "\\":
                     i += 2
                     continue
                 if ch == '"':
                     state = "code"
             elif state == "line_comment":
-                if ch == "\\n":
+                if ch == "\n":
                     state = "code"
             elif state == "block_comment":
                 if ch == "*" and nxt == "/":
@@ -138,7 +138,7 @@ def main() -> None:
         module_name = prune["module_name"]
         matches = []
         for header in __import__("re").finditer(
-            r"(?m)^([A-Za-z0-9_]+)\\s*\\{\\s*$", source
+            r"(?m)^([A-Za-z0-9_]+)\s*\{\s*$", source
         ):
             if header.group(1) != module_type:
                 continue
@@ -146,7 +146,7 @@ def main() -> None:
             end = matching_brace(source, opening)
             block = source[header.start():end]
             name_match = __import__("re").search(
-                r'\\bname\\s*:\\s*"([^"]+)"', block
+                r'\bname\s*:\s*"([^"]+)"', block
             )
             if name_match and name_match.group(1) == module_name:
                 matches.append((header.start(), end))
@@ -156,11 +156,11 @@ def main() -> None:
             line = f"already-absent {rel} module={module_name}"
         else:
             start, end = matches[0]
-            while end < len(source) and source[end] in " \\t":
+            while end < len(source) and source[end] in " \t":
                 end += 1
-            if end < len(source) and source[end] == "\\r":
+            if end < len(source) and source[end] == "\r":
                 end += 1
-            if end < len(source) and source[end] == "\\n":
+            if end < len(source) and source[end] == "\n":
                 end += 1
             while end < len(source) and source[end] == "\\n":
                 end += 1
@@ -169,7 +169,7 @@ def main() -> None:
         report.append(line)
         print(line, flush=True)
 
-    report_text = "\\n".join(report) + "\\n"
+    report_text = "\n".join(report) + "\n"
     if len(sys.argv) == 3:
         report_path = pathlib.Path(sys.argv[2]).resolve()
         report_path.parent.mkdir(parents=True, exist_ok=True)
