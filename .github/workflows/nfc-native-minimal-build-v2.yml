@@ -104,6 +104,8 @@ jobs:
             external/jemalloc_new
             # Required by Bionic libc's libarm-optimized-routines-string.
             external/arm-optimized-routines
+            # libfs_avb has a real dependency on AVB static library libavb.
+            external/avb
             external/libchrome
             external/libevent
             external/modp_b64
