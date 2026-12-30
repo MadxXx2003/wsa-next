@@ -71,18 +71,6 @@
       ]
     },
     {
-      "path": "packages/modules/StatsD/framework/test/Android.bp",
-      "source_blob_sha": "e3fdfb9e82a9700fa0a0c60147042a87a36924b8",
-      "overlay_path": "android/nfc-native/soong-overlays/files/packages/modules/StatsD/framework/test/Android.bp",
-      "upstream_ref": "lineage-19.1",
-      "removed": [
-        {
-          "type": "android_test",
-          "name": "FrameworkStatsdTest"
-        }
-      ]
-    },
-    {
       "path": "bionic/tests/Android.bp",
       "source_blob_sha": "476b8f5fb1d49c992b6a816c099d55f30fac7194",
       "overlay_path": "android/nfc-native/soong-overlays/files/bionic/tests/Android.bp",
@@ -127,50 +115,6 @@
         {
           "type": "cc_defaults",
           "name": "libsurfaceflinger_defaults"
-        }
-      ]
-    },
-    {
-      "path": "packages/modules/StatsD/apex/Android.bp",
-      "source_blob_sha": "d7bc4267355901294d978d82bd74121d4a83fad6",
-      "overlay_path": "android/nfc-native/soong-overlays/files/packages/modules/StatsD/apex/Android.bp",
-      "upstream_ref": "lineage-19.1",
-      "removed": [
-        {
-          "type": "apex",
-          "name": "com.android.os.statsd"
-        },
-        {
-          "type": "sdk",
-          "name": "statsd-module-sdk"
-        },
-        {
-          "type": "bootclasspath_fragment",
-          "name": "com.android.os.statsd-bootclasspath-fragment"
-        }
-      ]
-    },
-    {
-      "path": "packages/modules/StatsD/apex/testing/Android.bp",
-      "source_blob_sha": "e5213262f570104949961bf1830f32dc196dbf05",
-      "overlay_path": "android/nfc-native/soong-overlays/files/packages/modules/StatsD/apex/testing/Android.bp",
-      "upstream_ref": "lineage-19.1",
-      "removed": [
-        {
-          "type": "apex_test",
-          "name": "test_com.android.os.statsd"
-        }
-      ]
-    },
-    {
-      "path": "packages/modules/StatsD/service/Android.bp",
-      "source_blob_sha": "a0d281d707dc16295540fea921522586904bf322",
-      "overlay_path": "android/nfc-native/soong-overlays/files/packages/modules/StatsD/service/Android.bp",
-      "upstream_ref": "lineage-19.1",
-      "removed": [
-        {
-          "type": "java_library",
-          "name": "service-statsd"
         }
       ]
     },
@@ -233,6 +177,44 @@
           "name": "runtime-module-host-exports"
         }
       ]
+    }
+  ],
+  "post_sync_prunes": [
+    {
+      "path": "packages/modules/StatsD/framework/test/Android.bp",
+      "module_type": "android_test",
+      "module_name": "FrameworkStatsdTest",
+      "upstream_ref": "refs/tags/android-12.1.0_r22"
+    },
+    {
+      "path": "packages/modules/StatsD/apex/Android.bp",
+      "module_type": "apex",
+      "module_name": "com.android.os.statsd",
+      "upstream_ref": "refs/tags/android-12.1.0_r22"
+    },
+    {
+      "path": "packages/modules/StatsD/apex/Android.bp",
+      "module_type": "sdk",
+      "module_name": "statsd-module-sdk",
+      "upstream_ref": "refs/tags/android-12.1.0_r22"
+    },
+    {
+      "path": "packages/modules/StatsD/apex/Android.bp",
+      "module_type": "bootclasspath_fragment",
+      "module_name": "com.android.os.statsd-bootclasspath-fragment",
+      "upstream_ref": "refs/tags/android-12.1.0_r22"
+    },
+    {
+      "path": "packages/modules/StatsD/apex/testing/Android.bp",
+      "module_type": "apex_test",
+      "module_name": "test_com.android.os.statsd",
+      "upstream_ref": "refs/tags/android-12.1.0_r22"
+    },
+    {
+      "path": "packages/modules/StatsD/service/Android.bp",
+      "module_type": "java_library",
+      "module_name": "service-statsd",
+      "upstream_ref": "refs/tags/android-12.1.0_r22"
     }
   ]
 }
