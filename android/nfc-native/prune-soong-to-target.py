@@ -41,38 +41,62 @@ def load_graph(path: pathlib.Path) -> list[dict]:
     return valid
 
 
-def module_dependencies(module: dict) -> list[str]:
-    deps = module.get("Deps", [])
-    if not isinstance(deps, list):
-        fail(f"invalid Deps field in module {module.get('Name')}")
-    result = []
-    for dep in deps:
-        if isinstance(dep, str):
-            result.append(dep)
-        elif isinstance(dep, dict) and isinstance(dep.get("Name"), str):
-            result.append(dep["Name"])
-        else:
-            fail(f"unrecognized dependency entry in {module.get('Name')}: {dep!r}")
-    return result
+def variation_key(value):
+    # Soong's JSON graph records the exact selected target variation on each
+    # dependency edge in Deps[].Variations. DependencyVariations describes
+    # the variation requested before mutators and is NOT the target node key.
+    if value is None:
+        return ()
+    if not isinstance(value, dict):
+        fail(f"invalid Soong variation map: {value!r}")
+    return tuple(sorted(value.items()))
 
 
-def dependency_closure(modules: list[dict], root: str) -> set[str]:
-    by_name: dict[str, list[dict]] = {}
-    for module in modules:
-        by_name.setdefault(module["Name"], []).append(module)
+def dependency_closure(modules: list[dict], root: str) -> tuple[set[str], dict[str, list[str]]]:
+    by_name: dict[str, list[int]] = {}
+    by_variant: dict[tuple[str, tuple], int] = {}
+    for index, module in enumerate(modules):
+        name = module["Name"]
+        by_name.setdefault(name, []).append(index)
+        key = (name, variation_key(module.get("Variations")))
+        if key in by_variant:
+            fail(f"duplicate Soong graph node for {key!r}; refusing ambiguous traversal")
+        by_variant[key] = index
     if root not in by_name:
         similar = sorted(n for n in by_name if root.lower() in n.lower() or n.lower() in root.lower())
         fail(f"target module {root!r} absent from graph; similar names: {similar[:20]}")
-    reachable: set[str] = set()
-    queue = [root]
+
+    roots = by_name[root]
+    # The selected product's root is normally one shared/device variant. If
+    # several root variants are exported, start from all of them; dependency
+    # edges remain variant-exact from this point onward.
+    queue = [(i, [root]) for i in roots]
+    visited: set[int] = set()
+    paths: dict[str, list[str]] = {}
     while queue:
-        name = queue.pop()
-        if name in reachable:
+        index, path = queue.pop()
+        if index in visited:
             continue
-        reachable.add(name)
-        for variant in by_name.get(name, []):
-            queue.extend(dep for dep in module_dependencies(variant) if dep not in reachable)
-    return reachable
+        visited.add(index)
+        module = modules[index]
+        paths.setdefault(module["Name"], path)
+        deps = module.get("Deps", [])
+        if not isinstance(deps, list):
+            fail(f"invalid Deps field in module {module.get('Name')}")
+        for dep in deps:
+            if not isinstance(dep, dict) or not isinstance(dep.get("Name"), str):
+                fail(f"unrecognized Soong dependency entry in {module.get('Name')}: {dep!r}")
+            target_key = (dep["Name"], variation_key(dep.get("Variations")))
+            target_index = by_variant.get(target_key)
+            if target_index is None:
+                fail(
+                    f"graph edge has no exact target node: {module['Name']} "
+                    f"-> {dep['Name']} variations={dep.get('Variations')!r}"
+                )
+            queue.append((target_index, path + [dep["Name"]]))
+
+    reachable = {modules[i]["Name"] for i in visited}
+    return reachable, paths
 
 
 def matching_brace(source: str, opening: int) -> int:
@@ -163,7 +187,7 @@ def main() -> None:
     if not (top / "build/envsetup.sh").is_file():
         fail(f"not an Android source tree: {top}")
     modules = load_graph(args.graph.resolve())
-    reachable = dependency_closure(modules, args.target)
+    reachable, paths = dependency_closure(modules, args.target)
 
     inventory = top / "out/.module_paths/Android.bp.list"
     if not inventory.is_file():
@@ -189,6 +213,16 @@ def main() -> None:
         f"target={args.target}", f"graph_variants={len(modules)}",
         f"reachable_module_names={len(reachable)}", f"android_bp_files={len(set(paths))}",
     ]
+    # Emit representative dependency paths for the ICU modules implicated by
+    # previous strict-Soong failures. These prove whether each declaration is
+    # truly required by this target's selected variant graph.
+    for name in ("icu4j", "icu4j-icutzdata-jarjar", "currysrc", "libicuuc", "libicui18n"):
+        if name in paths:
+            report.append(f"reachable_path {name}=" + " -> ".join(paths[name]))
+        else:
+            report.append(f"not_reachable {name}")
+
+    declaration_names = set()
     for path in sorted(set(paths)):
         source = path.read_text(encoding="utf-8")
         blocks = list(top_level_blocks(source))
@@ -196,6 +230,7 @@ def main() -> None:
         for start, end, module_type, module_name in blocks:
             if module_name is None or module_type in KEEP_TYPES:
                 continue
+            declaration_names.add(module_name)
             if module_name in reachable:
                 retained += 1
             else:
@@ -211,6 +246,9 @@ def main() -> None:
         for _, _, module_type, module_name in removals:
             report.append(f"removed {path.relative_to(top)} type={module_type} name={module_name}")
 
+    # Native ICU4C is retained only when the target graph actually depends on
+    # it; ICU4J/currysrc must never be kept merely because another host variant
+    # of a shared module name points at them.
     report.extend([
         f"removed_modules={removed}", f"removed_files={changed_files}",
         f"retained_named_declarations={retained}",
