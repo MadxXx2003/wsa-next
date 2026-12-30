@@ -16,6 +16,26 @@ KEEP_TYPES = {
     "soong_config_bool_variable", "soong_config_value_variable",
 }
 
+# Empty defaults in the NFC overlay satisfy declarations that Soong expands
+# while parsing globally, even though their generated/test modules are not
+# dependencies of libnfc-nci. hidl_interface emits VTS driver/profiler/fuzzer
+# modules that reference the first three defaults.
+# Keep every overlay placeholder so pruning cannot reintroduce parse-time
+# undefined-module errors.
+PARSER_REQUIRED_MODULES = {
+    "VtsHalDriverDefaults",
+    "VtsHalProfilerDefaults",
+    "vts_proto_fuzzer_default",
+    "neuralnetworks_utils_defaults",
+    "skia_deps",
+    "libapexd-deps",
+    "cts_defaults",
+    "art_module_source_build_defaults",
+    "art_module_source_build_java_defaults",
+    "framework-module-defaults",
+    "use_libaidlvintf_gtest_helper_static",
+}
+
 
 def fail(message: str) -> None:
     raise SystemExit("ERROR: " + message)
@@ -229,6 +249,7 @@ def main() -> None:
         fail("Soong Android.bp inventory contains no Android.bp files")
 
     removed, changed_files, retained = 0, 0, 0
+    parser_required_retained = 0
     by_type: dict[str, int] = {}
     report = [
         f"target={args.target}", f"bootstrap_root=soong_build",
@@ -258,6 +279,13 @@ def main() -> None:
             declaration_names.add(module_name)
             if module_name in reachable:
                 retained += 1
+            elif module_name in PARSER_REQUIRED_MODULES:
+                retained += 1
+                parser_required_retained += 1
+                report.append(
+                    f"retained_parse_time_provider {path.relative_to(top)} "
+                    f"type={module_type} name={module_name}"
+                )
             else:
                 removals.append((start, end, module_type, module_name))
         if not removals:
@@ -277,6 +305,7 @@ def main() -> None:
     report.extend([
         f"removed_modules={removed}", f"removed_files={changed_files}",
         f"retained_named_declarations={retained}",
+        f"retained_parse_time_providers={parser_required_retained}",
         "removed_by_type=" + json.dumps(by_type, sort_keys=True),
     ])
     args.report.parent.mkdir(parents=True, exist_ok=True)
