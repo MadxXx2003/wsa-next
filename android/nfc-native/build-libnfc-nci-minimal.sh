@@ -340,6 +340,9 @@ explicit_non_target = {
     ("build/make/tools/fs_config/Android.bp", "fs_config"),
     ("system/core/fs_mgr/liblp/Android.bp", "liblp"),
     ("system/bt/gd/rust/shim/Android.bp", "libbt_callbacks_cxx"),
+    # Bluetooth Rust shim and its C++ interop consumer are outside the NFC product graph.
+    ("system/bt/gd/rust/shim/Android.bp", "libbt_shim_ffi"),
+    ("system/bt/gd/rust/shim/Android.bp", "libbluetooth_rust_interop"),
     # Host-side packaging, diagnostics, unwinding tools, and fuzzers are outside NFC.
     ("build/make/tools/zipalign/Android.bp", "zipalign"),
     ("system/core/fs_mgr/libsnapshot/Android.bp", "inspect_cow"),
