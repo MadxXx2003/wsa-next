@@ -11,7 +11,10 @@ import tempfile
 
 
 KEEP_TYPES = {
-    "package", "license", "soong_config_module_type",
+    # License kinds are global policy metadata, not ordinary build dependencies.
+    # Soong license modules reference these by name without graph dependency edges;
+    # pruning them makes otherwise-retained license declarations invalid.
+    "package", "license", "license_kind", "soong_config_module_type",
     "soong_config_module_type_import", "soong_config_string_variable",
     "soong_config_bool_variable", "soong_config_value_variable",
 }
