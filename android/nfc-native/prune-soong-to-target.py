@@ -41,6 +41,14 @@ PARSER_REQUIRED_MODULES = {
     # MinGW runtime dependency is not reachable from the Linux libnfc-nci
     # build graph, but its declaration must remain present for graph parsing.
     "libwinpthread",
+    # The NFC HIDL Android.bp files are parsed even though libnfc-nci's
+    # selected native dependency graph does not need the generated HIDL
+    # interface wrappers. Keep the source hidl_interface declaration so
+    # Soong can resolve its generated *_interface module references.
+    "android.hidl.base@1.0",
+    # The hidl_interfaces_metadata singleton is a global provider referenced
+    # by generated HIDL lint/VTS/metadata modules during graph construction.
+    "hidl_metadata_json",
 }
 
 
