@@ -56,8 +56,9 @@ jobs:
             ${{ env.ANDROID_TOP }}/.repo/project-objects
             ${{ env.ANDROID_TOP }}/.repo/projects
             ${{ env.ANDROID_TOP }}/.repo/repo
-          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v4
+          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v5
           restore-keys: |
+            android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v4
             android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v3
             android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v2
 
@@ -142,6 +143,10 @@ jobs:
             prebuilts/build-tools
             prebuilts/clang/host/linux-x86
             prebuilts/clang-tools
+            # Soong's Windows host variants reference libwinpthread even on Linux.
+            # Keep the tiny MinGW host-toolchain project so that module and its
+            # mingw-libwinpthread-notice license declaration are present.
+            prebuilts/gcc/linux-x86/host/x86_64-w64-mingw32-4.8
             prebuilts/go/linux-x86
             prebuilts/jdk/jdk11
             system/core
@@ -216,7 +221,7 @@ jobs:
             ${{ env.ANDROID_TOP }}/.repo/project-objects
             ${{ env.ANDROID_TOP }}/.repo/projects
             ${{ env.ANDROID_TOP }}/.repo/repo
-          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v4
+          key: android12l-nfc-${{ runner.os }}-${{ env.LINEAGE_MANIFEST_COMMIT }}-closure-v5
 
       - name: Install isolated NFC product and pin NFC source
         shell: bash
