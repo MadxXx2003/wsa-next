@@ -37,6 +37,10 @@ PARSER_REQUIRED_MODULES = {
     "art_module_source_build_java_defaults",
     "framework-module-defaults",
     "use_libaidlvintf_gtest_helper_static",
+    # Soong parses Windows host-toolchain variants even on Linux. Their
+    # MinGW runtime dependency is not reachable from the Linux libnfc-nci
+    # build graph, but its declaration must remain present for graph parsing.
+    "libwinpthread",
 }
 
 
